@@ -1,24 +1,20 @@
-/* Iris Voice Mode Overlay & Luminous Plasma-Cloud Sphere Orb */
-.iris-voice-backdrop {
-  background: radial-gradient(
-    circle at 50% 42%,
-    rgba(16, 24, 52, 0.88),
-    rgba(6, 7, 11, 0.96) 72%
-  );
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
-  color: #f4f4f7;
-  animation: iris-overlay-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+/* A translucent voice stage over the current conversation. */
+.workspace-overlay.iris-voice-backdrop {
+  z-index: 80;
+  padding: 0;
+  background: var(--iris-voice-glass);
+  color: var(--workspace-ink);
+  isolation: isolate;
+  backdrop-filter: blur(22px) saturate(118%);
+  -webkit-backdrop-filter: blur(22px) saturate(118%);
+  animation: iris-overlay-in 210ms var(--ease) both;
 }
-
-:root:not(.dark) .iris-voice-backdrop {
-  background: radial-gradient(
-    circle at 50% 42%,
-    rgba(240, 246, 255, 0.92),
-    rgba(232, 238, 248, 0.96) 74%
-  );
-  color: #14161f;
+.workspace-overlay.iris-voice-backdrop.is-leaving {
+  pointer-events: none;
+  animation: iris-overlay-out 180ms ease both;
 }
+@keyframes iris-overlay-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes iris-overlay-out { from { opacity: 1; } to { opacity: 0; } }
 
 .iris-voice-stage {
   width: 100%;
@@ -60,22 +56,9 @@
   transition: opacity 180ms ease, color 180ms ease;
 }
 
-.iris-voice-state.is-listening {
-  color: #38bdf8;
-  opacity: 0.95;
-}
-
-.iris-voice-state.is-speaking {
-  color: #a78bfa;
-  opacity: 0.95;
-}
-
-:root:not(.dark) .iris-voice-state.is-listening {
-  color: #0284c7;
-}
-
-:root:not(.dark) .iris-voice-state.is-speaking {
-  color: #6d28d9;
+.iris-voice-state.is-listening, .iris-voice-state.is-speaking {
+  color: var(--workspace-accent);
+  opacity: 1;
 }
 
 .iris-voice-top-actions {
@@ -240,9 +223,10 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 28px;
+  justify-content: safe center;
+  gap: clamp(10px, 3dvh, 28px);
   padding: 12px 0;
+  overflow-y: auto;
 }
 
 .iris-orb-stage {
@@ -252,200 +236,44 @@
   flex-shrink: 0;
 }
 
-/* Luminous Plasma-Cloud Sphere Orb */
+/* The projected points sit over a static gradient and an outer pulse ring. */
 .iris-voice-orb {
+  --orb-size: clamp(140px, 29dvh, 260px);
+  width: var(--orb-size);
+  height: var(--orb-size);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
   position: relative;
-  border-radius: 999px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transform: scale(var(--orb-scale, 1));
-  transition: transform 95ms cubic-bezier(0.22, 1, 0.36, 1);
+  isolation: isolate;
+  border-radius: 50%;
+  transition: transform 180ms var(--ease);
 }
-
-.iris-voice-orb.is-hero {
-  width: 216px;
-  height: 216px;
-}
-
-.iris-voice-orb.is-mini {
-  width: 34px;
-  height: 34px;
-}
-
-.iris-voice-orb:hover:not(:disabled) {
-  filter: brightness(1.06);
-}
-
-.iris-voice-orb:active:not(:disabled) {
-  transform: scale(calc(var(--orb-scale, 1) * 0.96));
-}
-
+.iris-voice-orb:active:not(:disabled) { transform: scale(.97); }
+.iris-voice-orb:disabled { cursor: default; }
+.iris-voice-orb canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
+.iris-orb-halo, .iris-orb-ripple { position: absolute; pointer-events: none; }
 .iris-orb-halo {
-  position: absolute;
-  inset: -26px;
-  border-radius: 999px;
-  background: radial-gradient(
-    circle,
-    rgba(56, 189, 248, 0.34) 0%,
-    rgba(139, 92, 246, 0.22) 48%,
-    rgba(56, 189, 248, 0) 74%
-  );
-  filter: blur(20px);
-  opacity: calc(0.55 + var(--orb-level, 0) * 0.45);
-  animation: iris-halo-breathe 4.4s ease-in-out infinite;
-  pointer-events: none;
-}
-
-.iris-orb-ripple {
-  position: absolute;
-  inset: -8px;
-  border-radius: 999px;
-  border: 1.5px solid rgba(125, 211, 252, 0.28);
-  opacity: 0;
-  pointer-events: none;
-}
-
-.iris-voice-orb.is-listening .iris-orb-ripple,
-.iris-voice-orb.is-speaking .iris-orb-ripple {
-  animation: iris-orb-pulse-ring 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
-}
-
-.iris-orb-sphere {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: 999px;
-  overflow: hidden;
-  background: radial-gradient(
-    circle at 50% 54%,
-    #050712 0%,
-    #0b1437 52%,
-    #2d46c8 86%,
-    #60a5fa 100%
-  );
-  box-shadow:
-    0 20px 60px rgba(37, 99, 235, 0.28),
-    0 0 42px rgba(139, 92, 246, 0.2),
-    inset 0 0 28px rgba(125, 211, 252, 0.35);
-}
-
-/* Soft Sky-Blue Cloud Mist (Image 1 inspiration) */
-.iris-orb-cloud-layer {
-  position: absolute;
-  inset: -20%;
-  border-radius: 999px;
+  inset: -28%;
   background:
-    radial-gradient(circle at 30% 24%, rgba(240, 249, 255, 0.92) 0%, rgba(125, 211, 252, 0.62) 32%, transparent 64%),
-    radial-gradient(circle at 68% 78%, rgba(56, 189, 248, 0.55) 0%, rgba(99, 102, 241, 0.3) 44%, transparent 72%);
-  filter: blur(12px);
-  opacity: 0.84;
-  animation: iris-drift-cloud 11s ease-in-out infinite alternate;
+    radial-gradient(ellipse 39% 34% at 40% 40%, var(--iris-orb-light), transparent),
+    radial-gradient(ellipse 39% 38% at 60% 56%, color-mix(in srgb, var(--iris-orb-light) 64%, transparent), transparent);
+  opacity: .78;
+  transition: opacity 250ms ease, transform 350ms var(--ease);
+  z-index: -1;
 }
-
-/* Swirling Electric Cyan & Violet Plasma Waves (Image 2 inspiration) */
-.iris-orb-plasma-a,
-.iris-orb-plasma-b {
-  position: absolute;
-  inset: -14%;
-  border-radius: 44% 56% 52% 48% / 48% 44% 56% 52%;
-  mix-blend-mode: screen;
-  pointer-events: none;
+.iris-voice-orb:hover:not(:disabled) .iris-orb-halo,
+.iris-voice-orb[data-phase="speaking"] .iris-orb-halo,
+.iris-voice-orb[data-phase="listening"] .iris-orb-halo { opacity: 1; transform: scale(1.1); }
+.iris-orb-ripple {
+  inset: 8%;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--workspace-accent) 48%, transparent);
+  opacity: 0;
 }
-
-.iris-orb-plasma-a {
-  background: conic-gradient(
-    from 20deg,
-    transparent 0deg,
-    rgba(56, 189, 248, 0.85) 65deg,
-    rgba(224, 242, 254, 0.9) 110deg,
-    transparent 175deg,
-    rgba(139, 92, 246, 0.78) 260deg,
-    transparent 340deg
-  );
-  filter: blur(14px);
-  animation: iris-swirl-a 9s linear infinite;
-}
-
-.iris-orb-plasma-b {
-  background: conic-gradient(
-    from 190deg,
-    transparent 0deg,
-    rgba(168, 85, 247, 0.85) 75deg,
-    rgba(96, 165, 250, 0.7) 140deg,
-    transparent 210deg,
-    rgba(56, 189, 248, 0.8) 295deg,
-    transparent 350deg
-  );
-  filter: blur(16px);
-  animation: iris-swirl-b 13s linear infinite reverse;
-}
-
-.iris-orb-core-glow {
-  position: absolute;
-  inset: 14%;
-  border-radius: 999px;
-  background: radial-gradient(
-    circle at 52% 52%,
-    rgba(5, 8, 22, 0.76) 0%,
-    rgba(15, 23, 62, 0.32) 55%,
-    transparent 82%
-  );
-  transition: transform 240ms ease, opacity 240ms ease;
-}
-
-.iris-orb-rim {
-  position: absolute;
-  inset: 0;
-  border-radius: 999px;
-  border: 1.5px solid rgba(224, 242, 254, 0.45);
-  box-shadow:
-    inset 0 8px 22px rgba(240, 249, 255, 0.5),
-    inset 0 -10px 26px rgba(139, 92, 246, 0.48);
-  pointer-events: none;
-}
-
-/* Phase Dynamics */
-.iris-voice-orb.is-listening .iris-orb-plasma-a {
-  animation-duration: 5.5s;
-}
-
-.iris-voice-orb.is-listening .iris-orb-halo {
-  background: radial-gradient(
-    circle,
-    rgba(56, 189, 248, 0.48) 0%,
-    rgba(59, 130, 246, 0.24) 50%,
-    transparent 76%
-  );
-}
-
-.iris-voice-orb.is-thinking .iris-orb-plasma-a,
-.iris-voice-orb.is-working .iris-orb-plasma-a,
-.iris-voice-orb.is-transcribing .iris-orb-plasma-a {
-  animation-duration: 2.8s;
-}
-
-.iris-voice-orb.is-thinking .iris-orb-plasma-b,
-.iris-voice-orb.is-working .iris-orb-plasma-b,
-.iris-voice-orb.is-transcribing .iris-orb-plasma-b {
-  animation-duration: 3.6s;
-}
-
-.iris-voice-orb.is-speaking .iris-orb-halo {
-  background: radial-gradient(
-    circle,
-    rgba(125, 211, 252, 0.42) 0%,
-    rgba(168, 85, 247, 0.34) 50%,
-    transparent 76%
-  );
-}
-
-.iris-voice-orb.is-speaking .iris-orb-core-glow {
-  opacity: 0.45;
-  transform: scale(0.88);
+.iris-voice-orb[data-phase="listening"] .iris-orb-ripple,
+.iris-voice-orb[data-phase="speaking"] .iris-orb-ripple {
+  animation: iris-orb-pulse-ring 2.4s var(--ease) infinite;
 }
 
 /* Clean Readout & Immediate Response */
@@ -531,26 +359,7 @@
   margin: 6px auto;
 }
 
-.iris-inline-ref {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  margin: 0 2px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.1);
-  font-size: 0.86em;
-  vertical-align: baseline;
-  transition: background-color 150ms ease;
-}
 
-:root:not(.dark) .iris-inline-ref {
-  background: rgba(15, 23, 42, 0.08);
-}
-
-.iris-inline-ref:hover {
-  background: rgba(96, 165, 250, 0.22);
-}
 
 .iris-action-pills {
   display: flex;
@@ -715,39 +524,12 @@
   background: rgba(239, 68, 68, 0.28);
 }
 
-@keyframes iris-overlay-in {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-@keyframes iris-halo-breathe {
-  0%, 100% { transform: scale(0.96); }
-  50% { transform: scale(1.06); }
-}
-
-@keyframes iris-drift-cloud {
-  0% { transform: translate(-4%, -3%) rotate(0deg) scale(1); }
-  100% { transform: translate(5%, 4%) rotate(18deg) scale(1.08); }
-}
-
-@keyframes iris-swirl-a {
-  to { transform: rotate(360deg); }
-}
-
-@keyframes iris-swirl-b {
-  to { transform: rotate(-360deg); }
-}
-
 @keyframes iris-orb-pulse-ring {
   0% { transform: scale(0.96); opacity: 0.6; }
   100% { transform: scale(1.26); opacity: 0; }
 }
 
 @media (max-width: 640px) {
-  .iris-voice-orb.is-hero {
-    width: 176px;
-    height: 176px;
-  }
   .iris-caption-text {
     font-size: 16px;
   }
@@ -757,12 +539,10 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .iris-voice-backdrop,
-  .iris-orb-halo,
-  .iris-orb-ripple,
-  .iris-orb-cloud-layer,
-  .iris-orb-plasma-a,
-  .iris-orb-plasma-b {
+  .workspace-overlay.iris-voice-backdrop,
+  .workspace-overlay.iris-voice-backdrop.is-leaving,
+  .iris-voice-orb, .iris-orb-halo, .iris-orb-ripple {
     animation: none !important;
+    transition: none;
   }
 }

@@ -9,10 +9,9 @@ import React, {
 } from "react";
 import {
   ArrowUp,
-  ArrowUpRight,
   Check,
   Keyboard,
-  Maximize2,
+  MessageCircle,
   Mic,
   MicOff,
   RotateCcw,
@@ -25,12 +24,12 @@ import type { AIMessage, BrainState } from "../types";
 import type { BrainConversation } from "../hooks/useBrainConversation";
 import { useIrisVoice } from "../hooks/useIrisVoice";
 import { IRIS_VOICE_CHANNEL_NOTE, type IrisVoiceMode } from "../utils/irisVoice";
-import { referenceTitle, type ChatSource } from "../utils/chatPresentation";
+import type { ChatSource } from "../utils/chatPresentation";
 import { repairLeakedToolCalls } from "../utils/irisUi";
 import { DialogBackdrop } from "./workspace/DialogBackdrop";
 import { IrisOrb, type IrisOrbPhase } from "./IrisOrb";
 import { MarkdownView } from "./MarkdownView";
-import { RecordIcon, RecordPreview } from "./SourceReferences";
+import { InlineRecordReference, RecordPreview } from "./SourceReferences";
 import { ApprovalCard } from "./ApprovalCard";
 import { AskUserCard } from "./AskUserCard";
 import { BrowserConfirmCard } from "./BrowserConfirmCard";
@@ -55,6 +54,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   messages,
   externalError,
 }) => {
+  const [present, setPresent] = useState(false);
   const [typedInput, setTypedInput] = useState("");
   const [showTextInput, setShowTextInput] = useState(false);
   const [audioMenuOpen, setAudioMenuOpen] = useState(false);
@@ -68,6 +68,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
 
   const inputRef = useRef<HTMLInputElement>(null);
   const audioMenuRef = useRef<HTMLDivElement>(null);
+  const handsFreeTimer = useRef<number | undefined>(undefined);
   const conversationRef = useRef(conversation);
   conversationRef.current = conversation;
 
@@ -96,7 +97,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
     apiKey: state.openRouterKey,
     state,
     onTranscriptCommit: (text) => {
-      if (!text.trim()) return;
+      if (!isOpenRef.current || !text.trim()) return;
       void runPromptRef.current(text.trim(), true);
     },
     onSpeakComplete: () => {
@@ -109,8 +110,10 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
         !c.browserConfirm &&
         !c.userQuestion
       ) {
-        window.setTimeout(() => {
-          if (isOpenRef.current && !conversationRef.current.busy) {
+        window.clearTimeout(handsFreeTimer.current);
+        handsFreeTimer.current = window.setTimeout(() => {
+          const current = voiceRef.current;
+          if (isOpenRef.current && current?.prefs.handsFreeLoop && current.status === "idle" && !conversationRef.current.busy && !inputRef.current) {
             void voiceRef.current?.startListening();
           }
         }, 280);
@@ -122,8 +125,10 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   const runPrompt = useCallback(
     async (rawPrompt: string, viaMic: boolean) => {
       const prompt = rawPrompt.trim();
-      if (!prompt || conversation.busy) return;
+      if (!isOpenRef.current || !prompt || conversation.busy) return;
       setError("");
+      window.clearTimeout(handsFreeTimer.current);
+      voice.cancelListening();
       voice.stopSpeaking();
 
       const mode = voice.prefs.voiceMode;
@@ -170,27 +175,40 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   // Auto-arm microphone when Cmd+K opens Iris Voice Mode.
   useEffect(() => {
     if (!isOpen) {
+      window.clearTimeout(handsFreeTimer.current);
       voice.cancelListening();
       voice.stopSpeaking();
       setAudioMenuOpen(false);
       setShowTextInput(false);
       setTypedInput("");
       setError("");
+      voice.clearError();
+      setSelectedSource(null);
       shouldSpeakTurnRef.current = false;
       activeSpeakDraftIdRef.current = null;
       return;
     }
 
+    setPresent(true);
     setTurnBaselineCount(visibleMessages.length);
     if (!conversationRef.current.busy && voiceRef.current?.sttSupported) {
       const timer = window.setTimeout(() => {
-        if (isOpenRef.current && !conversationRef.current.busy) {
+        if (isOpenRef.current && !conversationRef.current.busy && !inputRef.current) {
           void voiceRef.current?.startListening();
         }
       }, 90);
       return () => window.clearTimeout(timer);
     }
   }, [isOpen]);
+
+  useEffect(() => {
+    if (isOpen || !present) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const timer = window.setTimeout(() => setPresent(false), reduced ? 0 : 190);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, present]);
+
+  useEffect(() => () => window.clearTimeout(handsFreeTimer.current), []);
 
   // Close audio settings popover when clicking outside.
   useEffect(() => {
@@ -205,12 +223,12 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   }, [audioMenuOpen]);
 
   useEffect(() => {
-    if (showTextInput) {
-      window.setTimeout(() => inputRef.current?.focus(), 40);
-    }
+    if (!showTextInput) return;
+    const frame = requestAnimationFrame(() => inputRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
   }, [showTextInput]);
 
-  if (!isOpen) return null;
+  if (!isOpen && !present) return null;
 
   const sessionMessages = visibleMessages.slice(turnBaselineCount);
   const latestUser = [...sessionMessages].reverse().find((m) => m.role === "user");
@@ -229,19 +247,19 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
       ? "transcribing"
       : conversation.browserConfirm || conversation.userQuestion
         ? "waiting"
-        : conversation.busy
-          ? runningTool && runningTool.kind !== "think" && runningTool.kind !== "write"
-            ? "working"
-            : "thinking"
-          : voice.isSpeaking
-            ? "speaking"
+        : voice.isSpeaking
+          ? "speaking"
+          : conversation.busy
+            ? runningTool && runningTool.kind !== "think" && runningTool.kind !== "write"
+              ? "working"
+              : "thinking"
             : "idle";
 
   const statusLabel =
     phase === "listening"
       ? "Listening"
       : phase === "transcribing"
-        ? "Hearing you…"
+        ? "Transcribing…"
         : phase === "waiting"
           ? "Waiting for confirmation"
           : phase === "working"
@@ -250,7 +268,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
               ? conversation.progress || "Thinking…"
               : phase === "speaking"
                 ? "Speaking"
-                : "Tap orb to talk";
+                : "Ready";
 
   const displayAnswer = draft?.content
     ? repairLeakedToolCalls(draft.content)
@@ -262,31 +280,25 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   const displayActions = !conversation.busy ? latestAssistant?.actions : undefined;
   const displayApprovals = !conversation.busy ? latestAssistant?.approvals : undefined;
 
-  const handleOrbClick = () => {
-    if (voice.isSpeaking) {
-      voice.stopSpeaking();
-      if (!conversation.busy) void voice.startListening();
-      return;
-    }
+  const handleMicToggle = () => {
+    window.clearTimeout(handsFreeTimer.current);
     if (voice.isListening) {
-      if (voice.liveTranscript) voice.stopListening(true);
-      else voice.cancelListening();
-      return;
+      voice.stopListening(true);
+    } else if (!conversation.busy && !voice.isTranscribing) {
+      void voice.startListening();
     }
-    if (conversation.busy) {
-      conversation.stop();
-      return;
-    }
-    void voice.startListening();
   };
 
-  const handleMicToggle = () => {
-    if (voice.isListening) {
-      if (voice.liveTranscript) voice.stopListening(true);
-      else voice.cancelListening();
-      return;
+  const handleOrbClick = () => {
+    if (voice.isSpeaking) {
+      shouldSpeakTurnRef.current = false;
+      voice.stopSpeaking();
+      if (!conversation.busy) handleMicToggle();
+    } else if (conversation.busy) {
+      conversation.stop();
+    } else {
+      handleMicToggle();
     }
-    void voice.startListening();
   };
 
   const handleTextSubmit = (e?: FormEvent) => {
@@ -327,6 +339,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
     if (voice.prefs.voiceMode === "off") {
       voice.updatePrefs({ voiceMode: "always" });
     } else {
+      shouldSpeakTurnRef.current = false;
       voice.stopSpeaking();
       voice.updatePrefs({ voiceMode: "off" });
     }
@@ -339,7 +352,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
       onClose={onClose}
       label="Iris Voice Assistant"
       onKeyDown={handleKeyDown}
-      className="iris-voice-backdrop fixed inset-0 z-50 flex flex-col"
+      active={isOpen}
+      className={`iris-voice-backdrop fixed inset-0 flex flex-col ${isOpen ? "" : "is-leaving"}`}
     >
       <div className="iris-voice-stage">
         {/* Minimal Corner Top Bar */}
@@ -373,7 +387,10 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                           type="button"
                           className={voice.prefs.voiceMode === mode ? "is-selected" : ""}
                           onClick={() => {
-                            if (mode === "off") voice.stopSpeaking();
+                            if (mode === "off") {
+                              shouldSpeakTurnRef.current = false;
+                              voice.stopSpeaking();
+                            }
                             voice.updatePrefs({ voiceMode: mode });
                           }}
                         >
@@ -476,10 +493,10 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                 onClose();
                 onOpenFullChat();
               }}
-              aria-label="Open full workspace"
-              title="Open in Iris workspace"
+              aria-label="Back to chat"
+              title="Back to chat"
             >
-              <Maximize2 size={15} />
+              <MessageCircle size={16} />
             </button>
           </div>
         </header>
@@ -490,7 +507,9 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
             <IrisOrb
               phase={phase}
               level={voice.level}
-              size="hero"
+              paused={!isOpen}
+              disabled={voice.isTranscribing || phase === "waiting"}
+              label={voice.isListening ? "Send recording" : voice.isSpeaking ? "Interrupt spoken reply" : conversation.busy ? "Stop response" : "Speak to Iris"}
               onClick={handleOrbClick}
             />
           </div>
@@ -525,9 +544,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                       </span>
                     )}
                   </p>
-                ) : (
-                  <p className="iris-caption-hint">Speak naturally — I'm listening</p>
-                )}
+                ) : null}
               </div>
             ) : conversation.busy && !displayAnswer ? (
               <div className="iris-working-status">
@@ -541,26 +558,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                 <MarkdownView
                   className="iris-response-prose"
                   content={displayAnswer}
-                  renderReference={(type, id) => {
-                    const source =
-                      displaySources?.find((s) => s.type === type && s.id === id) || {
-                        type,
-                        id,
-                        title: referenceTitle(type, id, displaySources, state),
-                      };
-                    const title = referenceTitle(type, id, displaySources, state);
-                    return (
-                      <button
-                        type="button"
-                        className="iris-inline-ref"
-                        onClick={() => setSelectedSource(source)}
-                      >
-                        <RecordIcon type={type} className="w-3 h-3 shrink-0" />
-                        <span>{title}</span>
-                        <ArrowUpRight size={11} className="opacity-65 shrink-0" />
-                      </button>
-                    );
-                  }}
+                  renderReference={(type, id, before) => <InlineRecordReference type={type} id={id}
+                    before={before} sources={displaySources} state={state} onSelect={setSelectedSource} />}
                 />
 
                 {!!displayActions?.length && (
@@ -598,7 +597,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
               </div>
             ) : (
               <p className="iris-caption-hint">
-                Tap the orb and speak — I'll respond right back.
+                {voice.isTranscribing ? "Transcribing…" : voice.sttSupported ? "Tap to speak" : "Use the keyboard to send a message"}
               </p>
             )}
 
@@ -664,8 +663,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
               className={`iris-ctrl-primary ${voice.isListening ? "is-listening" : ""}`}
               onClick={handleMicToggle}
               disabled={conversation.busy || voice.isTranscribing}
-              aria-label={voice.isListening ? "Mute or send microphone" : "Speak to Iris"}
-              title={voice.isListening ? "Listening (tap to send/mute)" : "Tap to speak"}
+              aria-label={voice.isListening ? "Send recording" : "Start microphone"}
+              title={voice.isListening ? "Send recording" : "Start microphone"}
             >
               {voice.isListening ? <Mic size={22} /> : <MicOff size={22} />}
             </button>
@@ -673,7 +672,13 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
             <button
               type="button"
               className={`iris-ctrl-btn ${showTextInput ? "is-active" : ""}`}
-              onClick={() => setShowTextInput((prev) => !prev)}
+              onClick={() => {
+                if (!showTextInput) {
+                  window.clearTimeout(handsFreeTimer.current);
+                  voice.cancelListening();
+                }
+                setShowTextInput(!showTextInput);
+              }}
               aria-label="Toggle keyboard input"
               title="Type instead"
             >
@@ -693,7 +698,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
         </footer>
       </div>
 
-      {selectedSource && (
+      {isOpen && selectedSource && (
         <RecordPreview
           key={`${selectedSource.type}:${selectedSource.id}`}
           source={selectedSource}

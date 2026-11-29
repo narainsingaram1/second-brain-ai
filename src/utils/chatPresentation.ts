@@ -38,6 +38,20 @@ export function referenceTitle(type: string, id: string, sources?: AIMessage["so
   }
   return sources?.find(s => s.type === type && s.id === id)?.title || `Unavailable ${type === "knowledge" ? "note" : type.replace(/_/g, " ")}`;
 }
+/** Citations after dates or other details can still refer to a title already written on that line. */
+export function mentionsRecordTitle(text: string, title: string): boolean {
+  const normalize = (value: string) => value.normalize("NFKC").toLocaleLowerCase()
+    .replace(/[*`]/g, "").replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, " ").trim();
+  const line = normalize(text.replace(REFERENCE_PATTERN, ""));
+  const name = normalize(title);
+  if (!name) return false;
+  const word = /[\p{L}\p{N}_]/u;
+  for (let index = line.indexOf(name); index >= 0; index = line.indexOf(name, index + name.length)) {
+    if (!word.test(line[index - 1] || "") && !word.test(line[index + name.length] || "")) return true;
+  }
+  return false;
+}
+
 export function readableMessage(message: Pick<AIMessage, "content" | "sources">, state?: BrainState | null): string {
   return plainIrisUi(repairLeakedToolCalls(message.content)).replace(REFERENCE_PATTERN, (_, type: string, id: string) => referenceTitle(type, id, message.sources, state));
 }

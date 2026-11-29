@@ -14,6 +14,7 @@ const { describeCall, describeResult, pastTense, ActivityTracker, splitStepItem 
 const state = { tasks: [{ id: 'task-123', title: 'Prepare presentation', dueDate: '2026-11-02', status: 'in_progress', completed: false, priority: 'high', section: 'Career' }], goals: [], habits: [], journalEntries: [], events: [{ id: 'event-456', title: 'Research opportunity', date: '2026-11-03' }], knowledgeItems: [], chatHistory: [], conversations: [], selectedModel: 'test/model' };
 const message = { id: 'answer', role: 'assistant', content: 'Start with [task:task-123]. Then review [event:event-456].', timestamp: '', sources: [{ id: 'task-123', type: 'task', title: 'Prepare presentation' }, { id: 'event-456', type: 'event', title: 'Research opportunity' }] };
 const conversation = { busy: false, progress: '', run: async () => {}, stop() {}, startNew() {}, resume() {} };
+const voiceProps = { voiceOpen: false, onOpenVoice() {} };
 
 test('existing task and event citations render as readable inline references', () => {
   const html = renderToStaticMarkup(React.createElement(ConversationMessage, { message, state }));
@@ -22,6 +23,20 @@ test('existing task and event citations render as readable inline references', (
   assert.match(html, /Research opportunity/);
   assert.doesNotMatch(html, /\[task:task-123\]|\[event:event-456\]/);
   assert.doesNotMatch(html, />task-123<|>event-456</);
+});
+test('task citations after metadata keep one visible title and collapse record sources', () => {
+  const reply = {
+    ...message,
+    content: '- **Prepare presentation** — due Monday, Academic, high [task:task-123]\n- Review [event:event-456]',
+    sources: [...message.sources, message.sources[0]],
+  };
+  const html = renderToStaticMarkup(React.createElement(ConversationMessage, { message: reply, state }));
+  assert.equal((html.match(/>Prepare presentation</g) || []).length, 1);
+  assert.match(html, /is-citation" aria-label="Open task: Prepare presentation"/);
+  assert.match(html, />Research opportunity</);
+  assert.match(html, /aria-expanded="false"[^>]*aria-controls=/);
+  assert.match(html, />2 workspace sources</);
+  assert.doesNotMatch(html, /class="chat-source-chip"/);
 });
 test('web sources render as visible links, and a reply shows its time, tokens and cost', () => {
   const reply = { id: 'web-answer', role: 'assistant', content: 'One report mentions three sections.', timestamp: '',
@@ -41,15 +56,15 @@ test('copy and save text use record titles rather than implementation identifier
 });
 test('chat uses one scroll viewport and a single composer without the duplicate result card', () => {
   const messages = [{ id: 'question', role: 'user', content: 'Help me plan', timestamp: '' }, message];
-  const html = renderToStaticMarkup(React.createElement(ChatWorkspace, { conversation, state, messages }));
+  const html = renderToStaticMarkup(React.createElement(ChatWorkspace, { ...voiceProps, conversation, state, messages }));
   assert.equal((html.match(/data-testid="chat-scroll"/g) || []).length, 1);
   assert.equal((html.match(/<textarea/g) || []).length, 1);
   assert.match(html, /Ask a follow-up/);
   assert.doesNotMatch(html, /Response added to the conversation above|Vault Context|What’s on/);
 });
 test('initial assistant greeting does not turn welcome into an active chat', () => {
-  const html = renderToStaticMarkup(React.createElement(ChatWorkspace, { conversation, state, messages: [{ id: 'greeting', role: 'assistant', content: 'Welcome', timestamp: '' }] }));
-  assert.match(html, /<h1>Ask Iris<\/h1>/); assert.match(html, /chat-suggestions/); assert.doesNotMatch(html, /chat-toolbar/);
+  const html = renderToStaticMarkup(React.createElement(ChatWorkspace, { ...voiceProps, conversation, state, messages: [{ id: 'greeting', role: 'assistant', content: 'Welcome', timestamp: '' }] }));
+  assert.match(html, /<h1>How can I help\?<\/h1>/); assert.match(html, /chat-suggestions/); assert.doesNotMatch(html, /chat-toolbar/);
 });
 test('new chat renders even when a cached starter has a retired category', () => {
   const previousStorage = globalThis.localStorage;
@@ -61,9 +76,9 @@ test('new chat renders even when a cached starter has a retired category', () =>
   };
   globalThis.localStorage = { getItem: key => key === 'synapse_chat_starters_guest' ? JSON.stringify(cache) : null };
   try {
-    const html = renderToStaticMarkup(React.createElement(ChatWorkspace, { conversation, state, messages: [] }));
-    assert.match(html, /<h1>Ask Iris<\/h1>/);
-    assert.match(html, /data-kind="idea"/);
+    const html = renderToStaticMarkup(React.createElement(ChatWorkspace, { ...voiceProps, conversation, state, messages: [] }));
+    assert.match(html, /<h1>How can I help\?<\/h1>/);
+    assert.match(html, /lucide-lightbulb/);
     assert.match(html, /Review project milestones/);
   } finally {
     globalThis.localStorage = previousStorage;

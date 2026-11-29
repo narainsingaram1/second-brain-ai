@@ -239,7 +239,7 @@ export const TaskCalendarView: React.FC<TaskCalendarViewProps> = ({
   return (
     <div className="w-full space-y-6 animate-fade-in">
       {/* Calendar Top Controls Header */}
-      <div className="bg-panel backdrop-blur-xl rounded-3xl sm:rounded-4xl p-3.5 sm:p-5 border border-line shadow-card flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 sm:gap-4">
+      <div className="task-glass-panel rounded-2xl p-3.5 sm:p-5 border border-line shadow-card flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 sm:gap-4">
         {/* Month Title & Navigation */}
         <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
           <div className="flex items-center gap-1 bg-raised p-1 rounded-2xl border border-slate-200/60 dark:border-slate-700/60 shrink-0">
@@ -357,7 +357,7 @@ export const TaskCalendarView: React.FC<TaskCalendarViewProps> = ({
       {/* Main Grid & Sidebar Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Calendar Month Grid */}
-        <div className="lg:col-span-8 bg-panel rounded-3xl sm:rounded-4xl border border-line shadow-sm p-2.5 sm:p-6 overflow-hidden">
+        <div className="lg:col-span-8 task-glass-panel rounded-2xl border border-line shadow-sm p-2.5 sm:p-6 overflow-hidden">
           {/* Weekday headers */}
           <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-2 text-center text-[11px] sm:text-xs font-bold text-slate-400 uppercase tracking-wider">
             {WEEKDAY_NAMES.map((day) => (
@@ -543,7 +543,7 @@ export const TaskCalendarView: React.FC<TaskCalendarViewProps> = ({
         {/* Selected Day Agenda & Overdue Sidebar */}
         <div className="lg:col-span-4 space-y-4">
           {/* Selected Date Card */}
-          <div className="bg-panel rounded-4xl border border-line shadow-sm p-5 space-y-4">
+          <div className="task-glass-panel rounded-2xl border border-line p-5 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
                 <CalendarIcon className="w-4 h-4 task-theme-text" />

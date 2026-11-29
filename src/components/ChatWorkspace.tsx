@@ -1,6 +1,6 @@
 import "../memory.css";
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpRight, Box, Briefcase, CalendarDays, CheckSquare, ChevronDown, Clock3, Flame, GraduationCap, Image as ImageIcon, Lightbulb, Mail, MessageCircle, Mic, MicOff, PanelLeft, Paperclip, Plus, Quote, RefreshCw, SlidersHorizontal, Square, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, Briefcase, CalendarDays, CheckSquare, ChevronDown, Flame, GraduationCap, Lightbulb, Mail, Mic, MicOff, Paperclip, Quote, RefreshCw, Square, type LucideIcon } from "lucide-react";
 import { googleStatus, serverFeatures } from "../services/serverApi";
 import { OPENROUTER_MODELS, resolveModel } from "../services/openrouter";
 import { AIMessage, BrainState, KnowledgeItem } from "../types";
@@ -8,24 +8,13 @@ import { BrainConversation } from "../hooks/useBrainConversation";
 import { BrowserConfirmCard } from "./BrowserConfirmCard";
 import { AskUserCard } from "./AskUserCard";
 import { AgentToasts } from "./AgentToasts";
-import { conversationTitle, isNearBottom } from "../utils/chatPresentation";
+import { isNearBottom } from "../utils/chatPresentation";
 import { ConversationMessage } from "./ConversationMessage";
 import { useConversationStarters } from "../hooks/useConversationStarters";
 import type { StarterKind } from "../services/chatSuggestions";
 import { AttachmentTray, useImageAttachments } from "./ImageAttachments";
 import { withQuote } from "../utils/chatFiles";
-import { ChatHistoryRail, ChatRunningDot } from "./ChatHistoryRail";
-
-const RAIL_KEY = "synapse.chatHistoryRail";
-const readRail = () => {
-  try {
-    if (typeof window !== "undefined" && window.innerWidth <= 900) return false;
-    const saved = localStorage.getItem(RAIL_KEY);
-    return saved ? saved === "1" : window.innerWidth >= 1100;
-  } catch {
-    return false;
-  }
-};
+import { IrisOrb } from "./IrisOrb";
 
 interface ChatWorkspaceProps {
   conversation: BrainConversation;
@@ -33,20 +22,17 @@ interface ChatWorkspaceProps {
   messages: AIMessage[];
   onSaveNote?: (note: KnowledgeItem) => void;
   onOpenSettings?: () => void;
-  compact?: boolean;
+  voiceOpen: boolean;
+  onOpenVoice: () => void;
   externalError?: string;
 }
 const STARTER_ICONS: Record<StarterKind, LucideIcon> = { task: CheckSquare, class: GraduationCap, career: Briefcase, habit: Flame, calendar: CalendarDays, email: Mail, idea: Lightbulb };
-export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpenSettings, compact = false, externalError }: ChatWorkspaceProps) {
+export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpenSettings, voiceOpen, onOpenVoice, externalError }: ChatWorkspaceProps) {
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
   useEffect(() => { setError(externalError || ""); }, [externalError]);
   const [showJump, setShowJump] = useState(false);
   const [recording, setRecording] = useState(false);
-  const [showAllRecent, setShowAllRecent] = useState(false);
-  const [railOpen, setRailOpen] = useState(readRail);
-  const toggleRail = (open: boolean) => { setRailOpen(open); try { localStorage.setItem(RAIL_KEY, open ? "1" : "0"); } catch { /* Only a convenience. */ } };
-  const runningIds = conversation.runningIds || [];
   const attachments = useImageAttachments(setError, { documents: true });
   const [selectionQuote, setSelectionQuote] = useState<{ text: string; top: number; left: number } | null>(null);
   const region = useRef<HTMLDivElement>(null);
@@ -67,8 +53,6 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
   // A reply the reader watched stream in should not jump back to its beginning when it completes.
   const streamedId = useRef<string | undefined>(undefined);
   if (draft) streamedId.current = draft.id;
-  const title = conversationTitle(messages);
-  const archives = conversation.temporary ? [] : state?.conversations || [];
   const [google, setGoogle] = useState<{ calendar: boolean; gmail: boolean }>({ calendar: false, gmail: false });
   useEffect(() => {
     let live = true;
@@ -112,17 +96,25 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
     else setShowJump(!isNearBottom(element.scrollHeight, element.scrollTop, element.clientHeight));
   }, [last?.id, last?.content, conversation.busy]);
   useEffect(() => {
-    if (!viewport.current || !content.current) return;
+    if (!active || !viewport.current || !content.current) return;
     const observer = new ResizeObserver(() => { if (pinned.current) bottom(); });
     observer.observe(viewport.current);
     observer.observe(content.current);
     return () => observer.disconnect();
-  }, []);
+  }, [active]);
   useLayoutEffect(() => {
     const element = textarea.current;
     if (element) { element.style.height = "0px"; element.style.height = `${Math.min(element.scrollHeight, 160)}px`; }
   }, [input]);
   useEffect(() => () => speech.current?.abort(), []);
+  useEffect(() => {
+    if (voiceOpen && speech.current) {
+      const recognition = speech.current;
+      speech.current = null;
+      recognition.abort();
+      setRecording(false);
+    }
+  }, [voiceOpen]);
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     const prompt = input.trim();
@@ -207,6 +199,7 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
     if (conversation.busy) return;
     setError("");
     pinned.current = true;
+    textarea.current?.focus({ preventScroll: true });
     try { await conversation.run(text); }
     catch (err) { setError(err instanceof Error ? err.message : "The request failed. Try again."); setInput(text); }
   };
@@ -220,125 +213,96 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
     const recognition = new Recognition();
     recognition.lang = navigator.language || "en-US";
     recognition.interimResults = false;
-    recognition.onresult = (event: any) => setInput(previous => `${previous}${previous ? " " : ""}${event.results[0][0].transcript}`);
-    recognition.onend = () => setRecording(false);
-    recognition.onerror = () => { setRecording(false); setError("Voice input stopped. Check microphone access or type your message."); };
+    recognition.onresult = (event: any) => {
+      if (speech.current === recognition) setInput(previous => `${previous}${previous ? " " : ""}${event.results[0][0].transcript}`);
+    };
+    recognition.onend = () => {
+      if (speech.current !== recognition) return;
+      speech.current = null;
+      setRecording(false);
+    };
+    recognition.onerror = () => {
+      if (speech.current !== recognition) return;
+      setRecording(false);
+      setError("Voice input stopped. Check microphone access or type your message.");
+    };
     speech.current = recognition;
-    try { recognition.start(); setRecording(true); } catch { setError("Could not start voice input."); }
+    try { recognition.start(); setRecording(true); } catch { speech.current = null; setError("Could not start voice input."); }
   };
   const composer = (
     <div className="chat-composer-dock">
       <div className="chat-composer-width">
-        {conversation.temporary && !active && <p className="chat-composer-hint">Temporary chat: saved memory is off and this transcript is not saved.</p>}{error && <p role="alert" className="chat-error">{error}</p>}
+        {conversation.temporary && <p className="chat-composer-hint" title="Saved memory is off and this transcript is not saved">Temporary chat</p>}
+        {error && <p role="alert" className="chat-error">{error}</p>}
         <form onSubmit={submit} className={`chat-composer ${attachments.dragging ? "is-dragging" : ""}`} {...attachments.dropProps}>
           {attachments.picker}
           <AttachmentTray images={attachments.images} files={attachments.files} processing={attachments.processing} onRemove={attachments.remove} />
-          <textarea ref={textarea} rows={1} value={input} onChange={event => setInput(event.target.value)} onKeyDown={keyDown} onPaste={attachments.onPaste} aria-label="Message Iris" placeholder={attachments.files.length ? "Ask about the file, or send to get a summary…" : attachments.images.length ? "Ask about the image, or send to analyze / add as tasks…" : active ? "Ask a follow-up…" : "Ask about your tasks, notes or courses"} />
-          <div className="chat-composer-toolbar">
-            <div className="chat-composer-left flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-              <button
-                type="button"
-                className="chat-icon-button"
-                onClick={attachments.openPicker}
-                disabled={conversation.busy}
-                aria-label="Attach file"
-                title="Attach a PDF, Word, Excel, PowerPoint, CSV, text file or image"
-              >
-                <Paperclip size={17} strokeWidth={1.8} />
-              </button>
-              <button
-                type="button"
-                className="chat-model-pill"
-                onClick={onOpenSettings}
-                title={activeModelId}
-              >
-                <Box size={13} className="text-zinc-500 shrink-0" strokeWidth={1.8} />
-                <span className="chat-model-name truncate">
-                  {activeModelLabel}
-                </span>
-                <ChevronDown size={12} className="text-zinc-400 shrink-0" />
-              </button>
-              {onOpenSettings && (
+          <div className="chat-compose-row">
+            <textarea ref={textarea} rows={1} value={input} onChange={event => setInput(event.target.value)} onKeyDown={keyDown} onPaste={attachments.onPaste} aria-label="Message Iris" placeholder={attachments.files.length ? "Ask about the file, or send to get a summary…" : attachments.images.length ? "Ask about the image, or send to analyze / add as tasks…" : active ? "Ask a follow-up…" : "Ask about your tasks, notes or courses"} />
+            <div className="chat-composer-toolbar">
+              <div className="chat-composer-left flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
                 <button
                   type="button"
-                  className="chat-icon-button chat-composer-settings"
-                  onClick={onOpenSettings}
-                  aria-label="Configure AI parameters"
-                  title="Configure AI parameters"
+                  className="chat-icon-button"
+                  onClick={attachments.openPicker}
+                  disabled={conversation.busy}
+                  aria-label="Attach file"
+                  title="Attach a PDF, Word, Excel, PowerPoint, CSV, text file or image"
                 >
-                  <SlidersHorizontal size={15} strokeWidth={1.8} />
+                  <Paperclip size={17} strokeWidth={1.8} />
                 </button>
-              )}
-            </div>
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-              <button
-                type="button"
-                className="chat-icon-button"
-                onClick={attachments.openImagePicker}
-                disabled={conversation.busy}
-                aria-label="Attach images"
-                title="Attach images"
-              >
-                <ImageIcon size={17} strokeWidth={1.8} />
-              </button>
-              <button
-                type="button"
-                onClick={dictate}
-                className={`chat-icon-button ${recording ? "text-red-500" : ""}`}
-                aria-label={recording ? "Stop dictation" : "Voice input"}
-                aria-pressed={recording}
-              >
-                {recording ? <MicOff size={17} strokeWidth={1.8} /> : <Mic size={17} strokeWidth={1.8} />}
-              </button>
-              {conversation.busy ? (
-                <button type="button" onClick={conversation.stop} className="chat-send is-stop" aria-label="Stop response">
-                  <Square size={13} fill="currentColor" />
-                </button>
-              ) : (
                 <button
-                  type="submit"
-                  className="chat-send"
-                  disabled={(!input.trim() && !attachments.images.length && !attachments.files.length) || attachments.processing}
-                  aria-label="Send message"
+                  type="button"
+                  className="chat-model-pill"
+                  onClick={onOpenSettings}
+                  title={activeModelId}
                 >
-                  <ArrowUp size={18} strokeWidth={2.4} />
+                  <span className="chat-model-name truncate">
+                    {activeModelLabel}
+                  </span>
+                  <ChevronDown size={12} className="shrink-0" />
                 </button>
-              )}
+              </div>
+              <div className="chat-composer-actions">
+                {active && showJump && (
+                  <button type="button" className="chat-icon-button chat-jump-button" title="Jump to latest message"
+                    aria-label="Jump to latest message" onClick={() => bottom(true)}>
+                    <ArrowDown size={16} strokeWidth={1.8} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={dictate}
+                  className={`chat-icon-button ${recording ? "text-red-500" : ""}`}
+                  aria-label={recording ? "Stop dictation" : "Dictate message"}
+                  title={recording ? "Stop dictation" : "Dictate message"}
+                  aria-pressed={recording}
+                >
+                  {recording ? <MicOff size={17} strokeWidth={1.8} /> : <Mic size={17} strokeWidth={1.8} />}
+                </button>
+                {conversation.busy ? (
+                  <button type="button" onClick={conversation.stop} className="chat-send is-stop" aria-label="Stop response">
+                    <Square size={13} fill="currentColor" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    className="chat-send"
+                    disabled={(!input.trim() && !attachments.images.length && !attachments.files.length) || attachments.processing}
+                    aria-label="Send message"
+                  >
+                    <ArrowUp size={18} strokeWidth={2.4} />
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </form>
-        <p className={`chat-composer-hint ${conversation.busy ? "is-busy" : ""}`}>{conversation.busy ? "Working with your records. You can stop at any time." : "Enter to send · Shift + Enter for a new line · Paste or drop images and files"}</p>
       </div>
     </div>
   );
-  return <section className={`chat-workspace ${active ? "is-conversation" : "is-welcome"} ${compact ? "is-compact" : ""} ${active && railOpen ? "has-rail" : ""}`} aria-label="AI conversation">
-    {active && railOpen && <div className="chat-rail-backdrop" onClick={() => toggleRail(false)} aria-hidden="true" />}
-    {active && railOpen && <ChatHistoryRail openId={conversation.openId || state?.conversationId} openMessages={messages} archives={archives}
-      runningIds={runningIds} temporary={conversation.temporary} onOpen={id => { conversation.resume(id); if (typeof window !== "undefined" && window.innerWidth <= 900) toggleRail(false); }} onNew={() => { conversation.startNew(); if (typeof window !== "undefined" && window.innerWidth <= 900) toggleRail(false); }} onClose={() => toggleRail(false)} />}
+  return <section className={`chat-workspace ${active ? "is-conversation" : "is-welcome"}`} aria-label="AI conversation">
     <div className="chat-main">
-    {active && <header className="chat-toolbar">
-      <div className="flex items-center gap-2 min-w-0">
-      {!railOpen && <button type="button" className="chat-icon-button shrink-0" onClick={() => toggleRail(true)} aria-label="Show chat history" title="Show chat history">
-        <PanelLeft size={16} strokeWidth={1.8} />
-        {runningIds.some(id => id !== conversation.openId) && <span className="chat-rail-badge" aria-hidden="true" />}
-      </button>}
-      <div className="min-w-0">
-        <h1 className="chat-thread-title truncate" title={title}>{title}</h1>
-        <p className="chat-thread-sub">{conversation.temporary ? "Temporary · memory off · transcript not saved" : "Iris"}</p>
-      </div>
-      </div>
-      <div className="flex items-center gap-2 shrink-0">
-        <button type="button" onClick={conversation.startNew} disabled={conversation.temporary && conversation.busy} className="chat-new-button" aria-label="New chat">
-          <Plus size={14} strokeWidth={2} />
-          <span>New chat</span>
-        </button>
-        {onOpenSettings && (
-          <button type="button" onClick={onOpenSettings} className="chat-icon-button" aria-label="AI settings" title="AI settings">
-            <SlidersHorizontal size={16} strokeWidth={1.8} />
-          </button>
-        )}
-      </div>
-    </header>}
     <div ref={region} className="chat-message-region">
       <div ref={viewport} className="chat-scroll" data-testid="chat-scroll" tabIndex={0} aria-label={active ? "Conversation messages" : "Welcome"}
         onWheel={() => { scrollingToBottom.current = false; }} onTouchStart={() => { scrollingToBottom.current = false; }} onPointerDown={() => { scrollingToBottom.current = false; }} onKeyDown={() => { scrollingToBottom.current = false; }}
@@ -368,25 +332,25 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
             {conversation.busy && !!conversation.agentToasts?.length &&
               <AgentToasts toasts={conversation.agentToasts} onDismiss={id => conversation.dismissAgentToast?.(id)} onStop={conversation.stop} />}
           </> : <div className="chat-welcome-inner">
-            <span className="chat-welcome-mark" aria-hidden="true" />
-            <h1>Ask Iris</h1>
-            <p className="chat-welcome-subtitle">Iris has read your tasks, notes, journal and course materials, and can change them when you ask</p>
-            {composer}
+            <div className="chat-welcome-orb">
+              <IrisOrb phase="idle" level={0} paused={voiceOpen} onClick={onOpenVoice} label="Open Iris voice mode" />
+            </div>
+            <h1>How can I help?</h1>
             <section className="chat-starters" aria-label="Conversation starters">
-              <div className="chat-starters-head">
-                <h2>For you</h2>
-                {canRefresh && <button type="button" onClick={refresh} disabled={refreshing} aria-label="Suggest something else" title="Suggest something else"><RefreshCw size={13} className={refreshing ? "is-spinning" : ""} /></button>}
-              </div>
               <div className="chat-suggestions" key={starters.map(s => s.title).join("|")}>{starters.map((starter, index) => {
                 const Icon = STARTER_ICONS[starter.kind];
-                return <button type="button" key={starter.title} data-kind={starter.kind} style={{ animationDelay: `${index * 40}ms` }} onClick={() => void send(starter.prompt)} className="chat-suggestion">
+                return <button type="button" key={starter.title} title={starter.detail} disabled={conversation.busy} style={{ animationDelay: `${index * 40}ms` }} onClick={() => void send(starter.prompt)} className="chat-suggestion">
                   <span className="chat-suggestion-icon"><Icon size={15} aria-hidden="true" /></span>
                   <strong>{starter.title}</strong>
-                  <span className="chat-suggestion-detail">{starter.detail}</span>
+                  <ArrowUpRight size={14} className="chat-suggestion-arrow" aria-hidden="true" />
                 </button>;
               })}</div>
+              {canRefresh && <div className="chat-starters-head">
+                <button type="button" onClick={refresh} disabled={refreshing} aria-label="Refresh suggestions" title="Refresh suggestions">
+                  <RefreshCw size={14} className={refreshing ? "is-spinning" : ""} />
+                </button>
+              </div>}
             </section>
-            <section className="chat-recents" aria-label="Recent conversations"><div className="flex items-center justify-between mb-3"><h2 className="text-[15px] font-medium">Recent conversations</h2>{archives.length > 3 && <button type="button" className="text-xs text-muted" onClick={() => setShowAllRecent(!showAllRecent)}>{showAllRecent ? "Show less" : "View all"}</button>}</div><div className="chat-recent-list">{archives.slice(0, showAllRecent ? archives.length : 3).map(thread => <button type="button" key={thread.id} onClick={() => conversation.resume(thread.id)} className="chat-recent"><span className="chat-recent-icon">{runningIds.includes(thread.id) ? <ChatRunningDot /> : <Clock3 size={16} strokeWidth={1.5} />}</span><span className="min-w-0 flex-1"><strong>{thread.title}</strong><span>{runningIds.includes(thread.id) ? "Answering… · " : ""}{thread.messages.filter(m => m.role === "user").length} messages · {new Date(thread.updatedAt).toLocaleDateString("en-US", { month: "short", day: "2-digit" })}</span></span><ArrowUpRight size={16} className="text-slate-400 shrink-0" /></button>)}{archives.length === 0 && <div className="chat-empty-recents"><MessageCircle size={16} strokeWidth={1.5} /><div><strong>No past conversations</strong><p>Finished chats are kept here so you can pick them up again</p></div></div>}</div></section>
           </div>}
         </div>
       </div>
@@ -397,14 +361,9 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
           <span>Quote</span>
         </button>
       )}
-      {active && showJump && (
-        <button type="button" className="chat-jump" onClick={() => bottom(true)} aria-label="Jump to latest message">
-          <ArrowDown size={13} strokeWidth={2} />
-          <span>Latest</span>
-        </button>
-      )}
+
     </div>
-    {active && composer}
+    {composer}
     </div>
   </section>;
 }

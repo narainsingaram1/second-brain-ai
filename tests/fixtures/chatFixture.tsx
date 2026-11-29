@@ -4,16 +4,22 @@ import { createRoot } from "react-dom/client";
 import "../../src/chat.css";
 import "../../src/index.css";
 import "../../src/redesign.css";
+import "../../src/iris-voice.css";
+import "../../src/iris-shell.css";
+import "../../src/iris-pages.css";
+import { ChatHistoryRail } from "../../src/components/ChatHistoryRail";
+import { IrisVoiceOverlay } from "../../src/components/IrisVoiceOverlay";
 import { ChatWorkspace } from "../../src/components/ChatWorkspace";
 import { Sidebar } from "../../src/components/Sidebar";
 import { TopHeader } from "../../src/components/TopHeader";
+import { conversationTitle } from "../../src/utils/chatPresentation";
 import { useBrainConversation } from "../../src/hooks/useBrainConversation";
 import { AIMessage, BrainState } from "../../src/types";
 const lc3Note = { id: "fixture-note-lc3", title: "CS 2110 — LC-3 TRAP routines", subject: "CS 2110", content: "TRAP x20 GETC, x21 OUT, x22 PUTS, x25 HALT. Use JSR/RET for subroutines and save R7.", summary: "LC-3 TRAP routines", status: "Synthesized" as const, startDate: "2026-11-01", endDate: "2026-11-01" };
 const tasks = Array.from({ length: 7 }, (_, i) => ({ id: `fixture-task-${i}`, title: ["Prepare project presentation", "Review lecture notes", "Complete problem set", "Practice interview questions", "Draft research proposal", "Review experiment results", "Submit weekly reflection"][i], dueDate: `2026-11-0${i + 1}`, section: "Academic", subsection: "General", priority: "medium" as const, status: "in_progress" as const, completed: false }));
 const events = [{ id: "fixture-event", title: "Research lab meeting", kind: "meeting" as const, date: "2026-11-12", startTime: "14:00", createdAt: "2026-10-01", updatedAt: "2026-10-01" }];
 const sources = [...tasks.map(t => ({ type: "task", id: t.id, title: t.title })), { type: "event", id: events[0].id, title: events[0].title }];
-const answer = `## Your week at a glance\n\nHere are seven upcoming tasks, sorted by deadline.\n\n${tasks.map(t => `- **${t.title}** [task:${t.id}] — due ${t.dueDate}. Complete the next concrete step before starting another task.`).join("\n")}\n\n### A clearer next step\n\nBefore [event:fixture-event], start with your existing shortlist of labs and prepare a short research introduction.\n\nKeep the introduction specific to the lab’s current work, and use your robotics project as evidence of your interest.\n\n### What to prioritize\n\nFinish the presentation first, then work through the problem set. Leave a buffer before each deadline. These are recommendations; no records were changed.`;
+const answer = `## Your week at a glance\n\nHere are seven upcoming tasks, sorted by deadline.\n\n${tasks.map(t => `- **${t.title}** — due ${t.dueDate}, ${t.section}, ${t.priority} [task:${t.id}]`).join("\n")}\n\n### A clearer next step\n\nBefore [event:fixture-event], start with your existing shortlist of labs and prepare a short research introduction.\n\nKeep the introduction specific to the lab’s current work, and use your robotics project as evidence of your interest.\n\n### What to prioritize\n\nFinish the presentation first, then work through the problem set. Leave a buffer before each deadline. These are recommendations; no records were changed.`;
 function makeMessage(role: "user" | "assistant", content: string): AIMessage { return { id: crypto.randomUUID(), role, content, timestamp: "3:30 PM", sources: role === "assistant" ? sources : undefined }; }
 const sseResponse = (...events: unknown[]) => new Response(events.map(e => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
 // Streams the synthetic answer a few words at a time, like a provider's server-sent events. A message
@@ -85,21 +91,37 @@ window.fetch = async (_url, init) => {
 };
 function Fixture() {
   const [state, setState] = useState<BrainState | null>({ userId: "ui-fixture", tasks, events, habits: [], journalEntries: [], knowledgeItems: [lc3Note], sections: ["Academic"], subsections: { Academic: ["General"] }, chatHistory: [], conversations: [], selectedModel: "fixture/synthetic-model", openRouterKey: "fixture-only", theme: "light" });
-  const [collapsed, setCollapsed] = useState(window.innerWidth < 768);
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
   const conversation = useBrainConversation(state, setState, () => {});
   (window as unknown as { __fixtureTasks: () => string[] }).__fixtureTasks = () => state?.tasks.map(t => t.title) || [];
   if (!state) return null;
-  const active = state.chatHistory.some(m => m.role === "user");
-  return <div className="h-[100dvh] overflow-hidden flex bg-[#f8f9fd] text-slate-900 dark:text-slate-100 dark:bg-[#090b14]">
+  const messages = conversation.messages || state.chatHistory;
+  const openVoice = () => setVoiceOpen(true);
+  const toggleTheme = () => {
+    const dark = document.documentElement.classList.toggle("dark");
+    setState(prev => prev && ({ ...prev, theme: dark ? "dark" : "light" }));
+  };
+  return <div className="synapse-app h-[var(--app-viewport-height,100dvh)] overflow-hidden flex" inert={voiceOpen}>
     <div data-test-controls className="fixed left-0 bottom-0 z-50 flex gap-1 p-1 text-[9px] bg-white border rounded">
       <button type="button" onClick={() => setState(prev => prev && ({ ...prev, chatHistory: Array.from({ length: 12 }, (_, i) => [makeMessage("user", `Review my week, question ${i + 1}`), makeMessage("assistant", answer)]).flat() }))}>Load long thread</button>
       <button type="button" onClick={() => setState(prev => prev && ({ ...prev, chatHistory: [...prev.chatHistory, makeMessage("assistant", "A new answer arrived while you were reading earlier messages.")] }))}>Add incoming</button>
-      <button type="button" onClick={() => document.documentElement.classList.toggle("dark")}>Dark</button>
+      <button type="button" onClick={toggleTheme}>Dark</button>
     </div>
-    <Sidebar activeTab="home" setActiveTab={() => {}} collapsed={collapsed} onToggleCollapse={() => setCollapsed(!collapsed)} onNewChat={() => {}} counts={{ tasks: tasks.length, notes: 0 }} />
-    <div className="flex-1 flex flex-col min-w-0 min-h-0">{!active && <TopHeader theme="light" onToggleTheme={() => document.documentElement.classList.toggle("dark")} onOpenGlobalSearch={() => {}} onOpenAuth={() => {}} onOpenNotifications={() => {}} />}
-      <main className="flex-1 min-h-0 flex flex-col overflow-hidden"><ChatWorkspace conversation={conversation} state={state} messages={state.chatHistory} onSaveNote={note => setState(prev => prev && ({ ...prev, knowledgeItems: [...prev.knowledgeItems, note] }))} onOpenSettings={() => {}} /></main>
+    <Sidebar activeTab="home" setActiveTab={() => {}} collapsed={collapsed} onToggleCollapse={() => setCollapsed(!collapsed)}
+      onNewChat={conversation.startNew} mobileOpen={mobileOpen} onCloseMobile={() => setMobileOpen(false)}
+      history={<ChatHistoryRail openId={conversation.openId} openMessages={messages} archives={state.conversations || []}
+        runningIds={conversation.runningIds || []} onOpen={conversation.resume} />} />
+    <div className="flex-1 flex flex-col min-w-0 min-h-0">
+      <TopHeader activeTab="home" pageTitle={messages.some(message => message.role === "user") ? conversationTitle(messages) : undefined} theme={state.theme} onToggleTheme={toggleTheme} onOpenVoice={openVoice}
+        onOpenMobileNav={() => setMobileOpen(true)} onOpenAuth={() => {}} onOpenNotifications={() => {}} />
+      <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
+        <ChatWorkspace conversation={conversation} state={state} messages={messages} voiceOpen={voiceOpen} onOpenVoice={openVoice}
+          onSaveNote={note => setState(prev => prev && ({ ...prev, knowledgeItems: [...prev.knowledgeItems, note] }))} onOpenSettings={() => {}} />
+      </main>
     </div>
+    <IrisVoiceOverlay isOpen={voiceOpen} onClose={() => setVoiceOpen(false)} onOpenFullChat={() => {}} conversation={conversation} state={state} messages={messages} />
   </div>;
 }
 createRoot(document.getElementById("root")!).render(<Fixture />);

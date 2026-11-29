@@ -75,7 +75,6 @@ test("Sidebar and TopHeader reflect the dedicated settings page", () => {
       collapsed: false,
       onToggleCollapse() {},
       onNewChat() {},
-      counts: { tasks: 0, notes: 0 },
     }),
   );
   assert.match(sidebarHtml, /class="sidebar-settings"[^>]*aria-current="page"/);
@@ -83,7 +82,7 @@ test("Sidebar and TopHeader reflect the dedicated settings page", () => {
   const headerHtml = renderToStaticMarkup(
     React.createElement(TopHeader, {
       activeTab: "settings",
-      onOpenGlobalSearch() {},
+      onOpenVoice() {},
       theme: "light",
       onToggleTheme() {},
       onOpenAuth() {},

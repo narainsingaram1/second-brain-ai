@@ -21,9 +21,9 @@ export function rememberTab(tab: string) {
 
 /** Applies the last theme right away, because the saved one only arrives with the user's data. */
 export function applyRememberedTheme() {
-  try { document.documentElement.classList.toggle("dark", localStorage.getItem(THEME_KEY) === "dark"); } catch { /* Stays light until the data loads. */ }
+  try { document.documentElement.classList.toggle("dark", localStorage.getItem(THEME_KEY) !== "light"); } catch { document.documentElement.classList.add("dark"); }
 }
 
 export function rememberTheme(theme: string) {
-  try { localStorage.setItem(THEME_KEY, theme); } catch { /* The next load briefly uses the light theme. */ }
+  try { localStorage.setItem(THEME_KEY, theme); } catch { /* The next load briefly uses the default theme. */ }
 }

@@ -16,6 +16,7 @@ import { normalizeTask, setTaskStatus, toggleTaskCompleted } from "./utils/taskS
 import { synthesizeJournalWithAI, breakdownTaskWithAI } from "./services/openrouter";
 import { ChatWorkspace } from "./components/ChatWorkspace";
 import { Sidebar } from "./components/Sidebar";
+import { ChatHistoryRail } from "./components/ChatHistoryRail";
 import { TopHeader } from "./components/TopHeader";
 import "./taskMatrix.css";
 import "./academic.css";
@@ -43,7 +44,7 @@ import { Plus, CheckSquare, Flame, BookOpen, FolderPlus, X, Zap, FileText } from
 import { AppSkeleton } from "./components/AppSkeleton";
 import { rememberedTab, rememberTab, rememberTheme } from "./utils/startupMemory";
 import { getRecordLocation, type RecordLocation } from "./utils/recordNavigation";
-import { referenceTitle } from "./utils/chatPresentation";
+import { conversationTitle, referenceTitle } from "./utils/chatPresentation";
 import { removeFolder, syncWorkspaceFolders } from "./utils/noteFolders";
 import { externalizeInlineImages, migrateInlineNoteImages, retryPendingImageUploads } from "./services/noteImageStore";
 import { linkMentionRange, type UnlinkedMentionHit } from "./utils/noteLinks";
@@ -91,7 +92,7 @@ export const App: React.FC = () => {
     rememberTheme(theme);
     document.documentElement.classList.toggle("dark", theme === "dark");
     document.querySelectorAll('meta[name="theme-color"]').forEach(el => {
-      el.setAttribute("content", theme === "dark" ? "#141415" : "#fafafa");
+      el.setAttribute("content", theme === "dark" ? "#101b18" : "#edf3ef");
     });
   }, [theme]);
   /**
@@ -173,7 +174,7 @@ export const App: React.FC = () => {
       }
 
       setActiveTab(loc.tab);
-      setIsGlobalSearchOpen(false);
+      setIsVoiceOpen(false);
 
       setNavToast({
         title: detail.title || referenceTitle(detail.type, detail.id, undefined, state),
@@ -214,7 +215,7 @@ export const App: React.FC = () => {
   const [isQuickAddMenuOpen, setIsQuickAddMenuOpen] = useState(false);
   const [isQuickCaptureOpen, setIsQuickCaptureOpen] = useState(false);
   const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
-  const [isGlobalSearchOpen, setIsGlobalSearchOpen] = useState(false);
+  const [isVoiceOpen, setIsVoiceOpen] = useState(false);
   const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
 
   // Undo / Redo History Stack (30 rolling snapshots)
@@ -530,11 +531,11 @@ export const App: React.FC = () => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         if (e.target instanceof HTMLElement && e.target.isContentEditable) return;
         e.preventDefault();
-        setIsGlobalSearchOpen((prev) => !prev);
+        setIsVoiceOpen((prev) => !prev);
         return;
       }
 
-      if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input, textarea, select"))) return;
+      if (isVoiceOpen || (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input, textarea, select")))) return;
       // ⌘Z Undo (without shift)
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.code === "KeyZ") {
         e.preventDefault();
@@ -568,7 +569,7 @@ export const App: React.FC = () => {
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [state, conversation.busy, conversation.startNew]);
+  }, [state, conversation.busy, conversation.startNew, isVoiceOpen]);
 
   if (startupError) return <div className="p-8"><p>{startupError}</p><button onClick={() => window.location.reload()}>Retry</button></div>;
 
@@ -1113,8 +1114,16 @@ export const App: React.FC = () => {
     }
   };
 
+  const chatMessages = conversation.messages || state.chatHistory;
+  const chatTitle = isChatTab && chatMessages.some(message => message.role === "user")
+    ? conversationTitle(chatMessages)
+    : undefined;
+  const workspaceTitle = activeTab.startsWith("workspace:")
+    ? state.workspaces?.find(workspace => workspace.id === activeTab.slice(10))?.name || "Workspaces"
+    : activeTab.startsWith("workspace") ? "Workspaces" : undefined;
+
   return (
-    <div className="synapse-app h-[var(--app-viewport-height,100dvh)] overflow-hidden flex font-sans transition-colors duration-300 relative">
+    <div inert={isVoiceOpen} className="synapse-app h-[var(--app-viewport-height,100dvh)] overflow-hidden flex font-sans transition-colors duration-300 relative">
       {syncError && activeTab !== "settings" && (
         <div role="alert" className="fixed bottom-4 left-4 right-4 sm:left-auto sm:max-w-md z-50 rounded-2xl border border-line bg-raised dark:bg-slate-900 p-4 text-xs text-amber-900 dark:text-amber-200 shadow-lg">
           <p>{syncError}</p>
@@ -1129,7 +1138,18 @@ export const App: React.FC = () => {
       <Sidebar
         activeTab={activeTab}
         workspaces={state.workspaces}
-        counts={{ tasks: state.tasks.filter(task => !task.completed).length, notes: state.knowledgeItems.length }}
+        history={<ChatHistoryRail
+          openId={conversation.openId || state.conversationId}
+          openMessages={chatMessages}
+          archives={conversation.temporary ? [] : state.conversations || []}
+          runningIds={conversation.runningIds || []}
+          temporary={conversation.temporary}
+          onOpen={id => {
+            if (id !== (conversation.openId || state.conversationId)) conversation.resume(id);
+            setActiveTab("home");
+            setMobileNavOpen(false);
+          }}
+        />}
         onNewChat={handleNewChat}
         chatBusy={!!conversation.temporary && conversation.busy}
         setActiveTab={setActiveTab}
@@ -1142,11 +1162,10 @@ export const App: React.FC = () => {
 
       {/* Main View Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full relative z-10 overflow-hidden">
-        {/* Top Right Header matching screenshot */}
         <TopHeader
           activeTab={activeTab}
-          pageTitle={activeTab.startsWith("workspace:") ? state.workspaces?.find(workspace => workspace.id === activeTab.slice(10))?.name || "Workspaces" : activeTab.startsWith("workspace") ? "Workspaces" : undefined}
-          onOpenGlobalSearch={() => setIsGlobalSearchOpen(true)}
+          pageTitle={workspaceTitle || chatTitle}
+          onOpenVoice={() => setIsVoiceOpen(true)}
           theme={state.theme}
           onToggleTheme={handleToggleTheme}
           session={session}
@@ -1158,9 +1177,9 @@ export const App: React.FC = () => {
         {/* Main Content Viewport */}
         <main id="main-content" className={`workspace-main flex-1 min-h-0 w-full ${isChatTab ? "flex flex-col overflow-hidden" : "overflow-y-auto"}`}>
           {isChatTab ? (
-            <ChatWorkspace conversation={conversation} state={state} messages={conversation.messages || state.chatHistory} onSaveNote={handleSaveKnowledge} onOpenSettings={() => openSettings("ai")} externalError={chatLaunchError} />
+            <ChatWorkspace conversation={conversation} state={state} messages={chatMessages} onSaveNote={handleSaveKnowledge} onOpenSettings={() => openSettings("ai")} externalError={chatLaunchError} voiceOpen={isVoiceOpen} onOpenVoice={() => setIsVoiceOpen(true)} />
           ) : (
-            <div className={`workspace-page page-${activeTab} w-full mx-auto space-y-6`}>
+            <div key={activeTab} className={`workspace-page page-${activeTab} w-full mx-auto space-y-6`}>
               <Suspense fallback={<PageFallback />}>
               {activeTab.startsWith("workspace") && <WorkspacesView
                 key={`${state.userId}:${activeTab}`}
@@ -1468,12 +1487,12 @@ export const App: React.FC = () => {
       />}
 
       <IrisVoiceOverlay
-        isOpen={isGlobalSearchOpen}
-        onClose={() => setIsGlobalSearchOpen(false)}
+        isOpen={isVoiceOpen}
+        onClose={() => setIsVoiceOpen(false)}
         onOpenFullChat={() => setActiveTab("home")}
         conversation={conversation}
         state={state}
-        messages={conversation.messages || state.chatHistory}
+        messages={chatMessages}
         externalError={chatLaunchError}
       />
 

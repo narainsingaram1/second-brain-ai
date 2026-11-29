@@ -23,6 +23,7 @@ interface RecordUiPreviewProps {
   state?: BrainState | null;
   onNavigate?: () => void;
   compact?: boolean;
+  showActions?: boolean;
 }
 
 export function RecordUiPreview({
@@ -32,6 +33,7 @@ export function RecordUiPreview({
   state,
   onNavigate,
   compact = false,
+  showActions = true,
 }: RecordUiPreviewProps) {
   const record = findRecord(state, type, id);
   const resolvedTitle = title || referenceTitle(type, id, undefined, state);
@@ -76,15 +78,17 @@ export function RecordUiPreview({
               <span className="record-ui-loc-icon">📍</span>
               <span className="record-ui-loc-text">{location.breadcrumb}</span>
             </div>
-            <button
-              type="button"
-              className="record-ui-jump-btn"
-              onClick={handleGoTo}
-              title={`Open ${resolvedTitle} in workspace`}
-            >
-              <span>Go to in application</span>
-              <ArrowUpRight size={13} />
-            </button>
+            {showActions && (
+              <button
+                type="button"
+                className="record-ui-jump-btn"
+                onClick={handleGoTo}
+                title={`Open ${resolvedTitle} in workspace`}
+              >
+                <span>Go to in application</span>
+                <ArrowUpRight size={13} />
+              </button>
+            )}
           </div>
 
           <div className="record-job-card-simulation">
@@ -143,20 +147,22 @@ export function RecordUiPreview({
               </p>
             )}
 
-            <div className="record-ui-footer-action">
-              <span className="record-added-indicator">
-                <Check size={12} />
-                <span>Added to your workspace</span>
-              </span>
-              <button
-                type="button"
-                className="record-open-link-btn"
-                onClick={handleGoTo}
-              >
-                <span>View in Career Workspace</span>
-                <ArrowUpRight size={12} />
-              </button>
-            </div>
+            {showActions && (
+              <div className="record-ui-footer-action">
+                <span className="record-added-indicator">
+                  <Check size={12} />
+                  <span>Added to your workspace</span>
+                </span>
+                <button
+                  type="button"
+                  className="record-open-link-btn"
+                  onClick={handleGoTo}
+                >
+                  <span>View in Career Workspace</span>
+                  <ArrowUpRight size={12} />
+                </button>
+              </div>
+            )}
           </div>
         </div>
       );
@@ -175,10 +181,12 @@ export function RecordUiPreview({
             <span className="record-ui-loc-icon">📍</span>
             <span className="record-ui-loc-text">{location.breadcrumb}</span>
           </div>
-          <button type="button" className="record-ui-jump-btn" onClick={handleGoTo}>
-            <span>Go to in application</span>
-            <ArrowUpRight size={13} />
-          </button>
+          {showActions && (
+            <button type="button" className="record-ui-jump-btn" onClick={handleGoTo}>
+              <span>Go to in application</span>
+              <ArrowUpRight size={13} />
+            </button>
+          )}
         </div>
 
         <div className="record-leetcode-card-simulation">
@@ -204,16 +212,18 @@ export function RecordUiPreview({
               </div>
             </div>
           </div>
-          <div className="record-ui-footer-action">
-            <span className="record-added-indicator">
-              <Check size={12} />
-              <span>Added to your LeetCode tracker</span>
-            </span>
-            <button type="button" className="record-open-link-btn" onClick={handleGoTo}>
-              <span>View problem in tracker</span>
-              <ArrowUpRight size={12} />
-            </button>
-          </div>
+          {showActions && (
+            <div className="record-ui-footer-action">
+              <span className="record-added-indicator">
+                <Check size={12} />
+                <span>Added to your LeetCode tracker</span>
+              </span>
+              <button type="button" className="record-open-link-btn" onClick={handleGoTo}>
+                <span>View problem in tracker</span>
+                <ArrowUpRight size={12} />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -236,10 +246,12 @@ export function RecordUiPreview({
             <span className="record-ui-loc-icon">📍</span>
             <span className="record-ui-loc-text">{location.breadcrumb}</span>
           </div>
-          <button type="button" className="record-ui-jump-btn" onClick={handleGoTo}>
-            <span>Go to in application</span>
-            <ArrowUpRight size={13} />
-          </button>
+          {showActions && (
+            <button type="button" className="record-ui-jump-btn" onClick={handleGoTo}>
+              <span>Go to in application</span>
+              <ArrowUpRight size={13} />
+            </button>
+          )}
         </div>
 
         <div className="record-task-card-simulation">
@@ -278,16 +290,18 @@ export function RecordUiPreview({
             )}
           </div>
 
-          <div className="record-ui-footer-action">
-            <span className="record-added-indicator">
-              <Check size={12} />
-              <span>Added to Tasks Matrix</span>
-            </span>
-            <button type="button" className="record-open-link-btn" onClick={handleGoTo}>
-              <span>View in Tasks Matrix</span>
-              <ArrowUpRight size={12} />
-            </button>
-          </div>
+          {showActions && (
+            <div className="record-ui-footer-action">
+              <span className="record-added-indicator">
+                <Check size={12} />
+                <span>Added to Tasks Matrix</span>
+              </span>
+              <button type="button" className="record-open-link-btn" onClick={handleGoTo}>
+                <span>View in Tasks Matrix</span>
+                <ArrowUpRight size={12} />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -305,10 +319,12 @@ export function RecordUiPreview({
             <span className="record-ui-loc-icon">📍</span>
             <span className="record-ui-loc-text">{location.breadcrumb}</span>
           </div>
-          <button type="button" className="record-ui-jump-btn" onClick={handleGoTo}>
-            <span>Go to in application</span>
-            <ArrowUpRight size={13} />
-          </button>
+          {showActions && (
+            <button type="button" className="record-ui-jump-btn" onClick={handleGoTo}>
+              <span>Go to in application</span>
+              <ArrowUpRight size={13} />
+            </button>
+          )}
         </div>
 
         <div className="record-habit-card-simulation">
@@ -324,16 +340,18 @@ export function RecordUiPreview({
               <span>{streak}-day streak</span>
             </span>
           </div>
-          <div className="record-ui-footer-action">
-            <span className="record-added-indicator">
-              <Check size={12} />
-              <span>Added to Daily Habits</span>
-            </span>
-            <button type="button" className="record-open-link-btn" onClick={handleGoTo}>
-              <span>View in Habits</span>
-              <ArrowUpRight size={12} />
-            </button>
-          </div>
+          {showActions && (
+            <div className="record-ui-footer-action">
+              <span className="record-added-indicator">
+                <Check size={12} />
+                <span>Added to Daily Habits</span>
+              </span>
+              <button type="button" className="record-open-link-btn" onClick={handleGoTo}>
+                <span>View in Habits</span>
+                <ArrowUpRight size={12} />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -350,10 +368,12 @@ export function RecordUiPreview({
             <span className="record-ui-loc-icon">📍</span>
             <span className="record-ui-loc-text">{location.breadcrumb}</span>
           </div>
-          <button type="button" className="record-ui-jump-btn" onClick={handleGoTo}>
-            <span>Go to in application</span>
-            <ArrowUpRight size={13} />
-          </button>
+          {showActions && (
+            <button type="button" className="record-ui-jump-btn" onClick={handleGoTo}>
+              <span>Go to in application</span>
+              <ArrowUpRight size={13} />
+            </button>
+          )}
         </div>
 
         <div className="record-event-card-simulation">
@@ -375,16 +395,18 @@ export function RecordUiPreview({
               )}
             </div>
           </div>
-          <div className="record-ui-footer-action">
-            <span className="record-added-indicator">
-              <Check size={12} />
-              <span>Scheduled on your Calendar</span>
-            </span>
-            <button type="button" className="record-open-link-btn" onClick={handleGoTo}>
-              <span>View in Events & Calendar</span>
-              <ArrowUpRight size={12} />
-            </button>
-          </div>
+          {showActions && (
+            <div className="record-ui-footer-action">
+              <span className="record-added-indicator">
+                <Check size={12} />
+                <span>Scheduled on your Calendar</span>
+              </span>
+              <button type="button" className="record-open-link-btn" onClick={handleGoTo}>
+                <span>View in Events & Calendar</span>
+                <ArrowUpRight size={12} />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -402,10 +424,12 @@ export function RecordUiPreview({
             <span className="record-ui-loc-icon">📍</span>
             <span className="record-ui-loc-text">{location.breadcrumb}</span>
           </div>
-          <button type="button" className="record-ui-jump-btn" onClick={handleGoTo}>
-            <span>Go to in application</span>
-            <ArrowUpRight size={13} />
-          </button>
+          {showActions && (
+            <button type="button" className="record-ui-jump-btn" onClick={handleGoTo}>
+              <span>Go to in application</span>
+              <ArrowUpRight size={13} />
+            </button>
+          )}
         </div>
 
         <div className="record-note-card-simulation">
@@ -418,16 +442,18 @@ export function RecordUiPreview({
               {content.slice(0, 240)}
             </p>
           )}
-          <div className="record-ui-footer-action">
-            <span className="record-added-indicator">
-              <Check size={12} />
-              <span>Saved in Notes Vault</span>
-            </span>
-            <button type="button" className="record-open-link-btn" onClick={handleGoTo}>
-              <span>Open in Notes & Vault</span>
-              <ArrowUpRight size={12} />
-            </button>
-          </div>
+          {showActions && (
+            <div className="record-ui-footer-action">
+              <span className="record-added-indicator">
+                <Check size={12} />
+                <span>Saved in Notes Vault</span>
+              </span>
+              <button type="button" className="record-open-link-btn" onClick={handleGoTo}>
+                <span>Open in Notes & Vault</span>
+                <ArrowUpRight size={12} />
+              </button>
+            </div>
+          )}
         </div>
       </div>
     );
@@ -441,10 +467,12 @@ export function RecordUiPreview({
           <span className="record-ui-loc-icon">📍</span>
           <span className="record-ui-loc-text">{location.breadcrumb}</span>
         </div>
-        <button type="button" className="record-ui-jump-btn" onClick={handleGoTo}>
-          <span>Go to in application</span>
-          <ArrowUpRight size={13} />
-        </button>
+        {showActions && (
+          <button type="button" className="record-ui-jump-btn" onClick={handleGoTo}>
+            <span>Go to in application</span>
+            <ArrowUpRight size={13} />
+          </button>
+        )}
       </div>
       <div className="p-3">
         <h4 className="font-semibold text-sm">{resolvedTitle}</h4>

@@ -1,7 +1,7 @@
-import { Moon, Sun, Bell, Menu } from "lucide-react";
+import { Moon, Sun, Bell, Menu, AudioLines } from "lucide-react";
 import { AuthSession } from "../types";
 interface TopHeaderProps {
-  onOpenGlobalSearch: () => void;
+  onOpenVoice: () => void;
   theme: "light" | "dark";
   onToggleTheme: () => void;
   session?: AuthSession;
@@ -12,18 +12,16 @@ interface TopHeaderProps {
   onOpenMobileNav?: () => void;
 }
 const titles: Record<string, string> = {
-  home: "Home",
   tasks: "Tasks",
   events: "Events",
   routines: "Routines",
   knowledge: "Notes",
   habits: "Habits",
   journal: "Journal",
-  copilot: "Ask Iris",
   settings: "Settings",
 };
 export function TopHeader({
-  onOpenGlobalSearch,
+  onOpenVoice,
   theme,
   onToggleTheme,
   session,
@@ -33,6 +31,8 @@ export function TopHeader({
   pageTitle,
   onOpenMobileNav,
 }: TopHeaderProps) {
+  const inChat = activeTab === "home" || activeTab === "copilot";
+  const title = pageTitle || titles[activeTab];
   const user = session?.currentUser;
   const name = user?.name || user?.email?.split("@")[0] || "Guest";
   const initials = name
@@ -42,7 +42,7 @@ export function TopHeader({
     .toUpperCase()
     .slice(0, 2);
   return (
-    <header className="synapse-header">
+    <header className={`synapse-header${inChat ? "" : " is-page-header"}`}>
       {onOpenMobileNav && (
         <button
           type="button"
@@ -54,21 +54,25 @@ export function TopHeader({
           <Menu size={18} strokeWidth={1.75} />
         </button>
       )}
-      <div className="header-location">
-        <strong>{pageTitle || titles[activeTab] || "Home"}</strong>
-      </div>
-      <button
-        className="workspace-search"
-        onClick={onOpenGlobalSearch}
-        aria-label="Talk to Iris"
-        title="Talk to Iris (⌘K)"
-      >
-        <span className="iris-mark" style={{ width: 16, height: 16 }} aria-hidden="true" />
-        <span>Ask Iris</span>
-        <kbd>⌘K</kbd>
-      </button>
-      <div className="header-actions">
+      {title && (
+        <div className="header-location" title={title}>
+          {inChat ? <h1>{title}</h1> : <strong>{title}</strong>}
+        </div>
+      )}
+      <div className="header-actions" role="group" aria-label="Workspace controls">
         <button
+          type="button"
+          className="workspace-search"
+          onClick={onOpenVoice}
+          aria-label="Talk to Iris"
+          aria-keyshortcuts="Meta+K Control+K"
+          title="Talk to Iris (⌘K / Ctrl+K)"
+        >
+          <AudioLines size={16} strokeWidth={1.7} aria-hidden="true" />
+          <span>Voice</span>
+        </button>
+        <button
+          type="button"
           className="icon-control"
           onClick={onToggleTheme}
           aria-label={
@@ -81,6 +85,7 @@ export function TopHeader({
           {theme === "dark" ? <Sun size={17} strokeWidth={1.5} /> : <Moon size={17} strokeWidth={1.5} />}
         </button>
         <button
+          type="button"
           className="icon-control"
           onClick={onOpenNotifications}
           aria-label="Activity history"
@@ -89,6 +94,7 @@ export function TopHeader({
           <Bell size={17} strokeWidth={1.5} />
         </button>
         <button
+          type="button"
           className="account-avatar-btn"
           onClick={onOpenAuth}
           aria-label="Account settings"

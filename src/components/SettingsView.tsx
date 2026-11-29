@@ -853,7 +853,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={() => onSetTheme("light")}
                     className="settings-theme-card"
                   >
-                    <span className="settings-theme-swatch bg-[#fafafa] text-[#171717]">
+                    <span className="settings-theme-swatch bg-[#edf3ef] text-[#152b24]">
                       <Sun size={16} />
                     </span>
                     <div>
@@ -867,7 +867,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={() => onSetTheme("dark")}
                     className="settings-theme-card"
                   >
-                    <span className="settings-theme-swatch bg-[#141415] text-[#ededed]">
+                    <span className="settings-theme-swatch bg-[#101b18] text-[#e8f6ef]">
                       <Moon size={16} />
                     </span>
                     <div>

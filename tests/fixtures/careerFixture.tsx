@@ -11,6 +11,8 @@ import {
 import type { BrainState } from "../../src/types";
 import "../../src/index.css";
 import "../../src/redesign.css";
+import "../../src/iris-shell.css";
+import "../../src/iris-pages.css";
 
 const owner = "career-ui-fixture";
 function Fixture() {
@@ -45,7 +47,6 @@ function Fixture() {
         collapsed={collapsed}
         onToggleCollapse={() => setCollapsed(!collapsed)}
         onNewChat={() => {}}
-        counts={{ tasks: 0, notes: 0 }}
         workspaces={state.workspaces}
       />
       <div className="flex flex-col min-w-0 min-h-0 flex-1">
@@ -56,7 +57,7 @@ function Fixture() {
               (workspace) => tab === `workspace:${workspace.id}`,
             )?.name || "Workspaces"
           }
-          onOpenGlobalSearch={() => {}}
+          onOpenVoice={() => {}}
           theme={state.theme}
           onToggleTheme={() => {
             document.documentElement.classList.toggle("dark");

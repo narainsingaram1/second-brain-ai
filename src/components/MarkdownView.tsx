@@ -381,7 +381,7 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
         break;
       case "bullet":
         renderedElements.push(
-          <div key={block.key} className="flex items-start gap-2 my-1 text-xs">
+          <div key={block.key} className="markdown-list-line flex items-start gap-2 my-1 text-xs">
             <span className="text-muted font-bold select-none">•</span>
             <span className="text-slate-800 dark:text-slate-200 leading-relaxed">{renderInline(block.tokens)}</span>
           </div>
@@ -389,7 +389,7 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
         break;
       case "numbered":
         renderedElements.push(
-          <div key={block.key} className="flex items-start gap-2 my-1 text-xs">
+          <div key={block.key} className="markdown-list-line flex items-start gap-2 my-1 text-xs">
             <span className="text-slate-400 dark:text-slate-500 font-mono font-bold select-none min-w-[1.2rem]">{block.number}.</span>
             <span className="text-slate-800 dark:text-slate-200 leading-relaxed">{renderInline(block.tokens)}</span>
           </div>

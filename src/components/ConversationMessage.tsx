@@ -5,7 +5,6 @@ import {
   ArrowUpRight,
   ArrowRight,
   Bookmark,
-  CheckSquare,
   Check,
   Copy,
   GitBranch,
@@ -14,28 +13,14 @@ import {
   RotateCcw,
   ThumbsUp,
   ThumbsDown,
-  Database,
-  Cpu,
-  Target,
-  ListChecks,
-  GraduationCap,
-  Briefcase,
-  Lightbulb,
-  Sparkles,
-  Compass,
-  Calculator,
-  Search,
-  Code2,
-  HelpCircle,
   Volume2,
   Square,
-  type LucideIcon,
 } from "lucide-react";
 import { AIMessage, BrainState, KnowledgeItem } from "../types";
-import { ChatSource, conversationTitle, readableMessage, referenceTitle } from "../utils/chatPresentation";
+import { ChatSource, conversationTitle, readableMessage } from "../utils/chatPresentation";
 import { getLocalDateString } from "../utils/habitStreaks";
 import { MarkdownView } from "./MarkdownView";
-import { RecordIcon, RecordPreview, SourceReferences } from "./SourceReferences";
+import { InlineRecordReference, RecordPreview, SourceReferences } from "./SourceReferences";
 import { UsageMeta } from "./UsageMeta";
 import { MessageFiles, MessageImages } from "./ImageAttachments";
 import { AgentActivity, useSmoothText, wasStreaming } from "./AgentActivity";
@@ -49,23 +34,6 @@ export interface CardHandlers {
   addTasks: (messageId: string, block: number, spec: Extract<IrisUiSpec, { type: "checklist" }>, indexes: number[]) => Promise<void>;
   setState: (messageId: string, block: number, next: IrisCardState) => void;
   change: (changes: CardChange[]) => Promise<void>;
-}
-
-function getFollowUpIcon(text: string, index: number): LucideIcon {
-  const lower = text.toLowerCase();
-  if (/\b(dataset|csv|json|data|sql|database|table|extract|pipeline)\b/.test(lower)) return Database;
-  if (/\b(code|function|algorithm|script|program|implement|bug|repo)\b/.test(lower)) return Code2;
-  if (/\b(regime|physics|transition|model|neural|train|parameter|features?)\b/.test(lower)) return Cpu;
-  if (/\b(point|points|value|values|exact|number|rate|metrics?|score)\b/.test(lower)) return Calculator;
-  if (/\b(task|step|steps|todo|checklist|action|break down|process)\b/.test(lower)) return ListChecks;
-  if (/\b(goal|milestone|target|objective|vision|aim)\b/.test(lower)) return Target;
-  if (/\b(class|course|ta|exam|grade|quiz|lecture|student|study|academic)\b/.test(lower)) return GraduationCap;
-  if (/\b(job|career|interview|resume|company|hire|intern)\b/.test(lower)) return Briefcase;
-  if (/\b(why|how|what if|explain|explore|deep dive|analyze|analysis)\b/.test(lower)) return Lightbulb;
-  if (/\b(search|find|lookup|source|reference|web)\b/.test(lower)) return Search;
-
-  const fallbacks: LucideIcon[] = [Sparkles, Compass, HelpCircle];
-  return fallbacks[index % fallbacks.length];
 }
 
 /** What the reader can do with a message: copy, quote into the composer, edit and resend, regenerate. */
@@ -268,12 +236,8 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
         onChange: cards ? next => cards.setState(message.id, block, next) : undefined,
         onChangeRecords: cards?.change,
         onOpenRecord: (type, id, title) => setSelected({ type, id, title }),
-      }} />} renderReference={(type, id, before) => {
-        const source = message.sources?.find(s => s.type === type && s.id === id) || { type, id, title: referenceTitle(type, id, message.sources, state) };
-        const title = referenceTitle(type, id, message.sources, state);
-        const repeatsTitle = before.replace(/[*`_]/g, "").trimEnd().toLocaleLowerCase().endsWith(title.toLocaleLowerCase());
-        return <button type="button" className={`chat-inline-reference ${repeatsTitle ? "is-citation" : ""}`} aria-label={`Open ${type === "knowledge" ? "note" : type}: ${title}`} title={title} onClick={() => setSelected(source)}><RecordIcon type={type} />{!repeatsTitle && <span>{title}</span>}<ArrowUpRight size={12} className="shrink-0 opacity-60" /></button>;
-      }} />}
+      }} />} renderReference={(type, id, before) => <InlineRecordReference type={type} id={id}
+        before={before} sources={message.sources} state={state} onSelect={setSelected} />} />}
       {!streaming && message.external?.length ? <ul className="chat-external">{message.external.map((item, i) => <li key={i}>
         <Check size={13} aria-hidden="true" />{item.link ? <a href={item.link} target="_blank" rel="noreferrer">{item.summary}<ArrowUpRight size={12} aria-hidden="true" /></a> : item.summary}
       </li>)}</ul> : null}
@@ -286,56 +250,6 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
         />
       ) : null}
       {!streaming && <SourceReferences sources={message.sources} state={state} onSelect={setSelected} />}
-      {!streaming && (followUps?.items.length || followUps?.loading) ? (
-        <div className="chat-follow-ups-section">
-          <div className="chat-follow-ups-divider" />
-          <div className="chat-follow-ups-header">
-            <CheckSquare size={16} strokeWidth={1.8} />
-            <span>Follow-Ups</span>
-          </div>
-          <div className="chat-follow-ups-list" role="group" aria-label="Next steps and questions you might have">
-            {followUps?.loading ? (
-              [1, 2, 3].map(num => (
-                <div key={num} className="chat-follow-up-item is-loading">
-                  <span className="chat-follow-up-icon-badge" aria-hidden="true">
-                    <Sparkles size={13} strokeWidth={1.8} className="opacity-40" />
-                  </span>
-                  <span className="chat-follow-up-placeholder-bar" />
-                </div>
-              ))
-            ) : (
-              followUps?.items.map((text, index) => {
-                const Icon = getFollowUpIcon(text, index);
-                return (
-                  <button
-                    type="button"
-                    key={text}
-                    className="chat-follow-up chat-follow-up-item"
-                    style={{ animationDelay: `${index * 40}ms` }}
-                    onClick={() => onFollowUp?.(text)}
-                  >
-                    <span className="chat-follow-up-icon-badge" aria-hidden="true">
-                      <Icon size={13} strokeWidth={2} />
-                    </span>
-                    <span className="chat-follow-up-text">{text}</span>
-                  </button>
-                );
-              })
-            )}
-          </div>
-        </div>
-      ) : null}
-      {message.rememberedIds?.length ? (
-        <button
-          type="button"
-          className="memory-remembered"
-          onClick={() => window.dispatchEvent(new CustomEvent("synapse-open-memory", { detail: { id: message.rememberedIds![0] } }))}
-        >
-          <Bookmark size={13} strokeWidth={1.8} />
-          <span>Remembered{message.rememberedIds.length > 1 ? ` ${message.rememberedIds.length} facts` : ""}</span>
-          <ArrowRight size={12} strokeWidth={1.8} />
-        </button>
-      ) : null}
       {message.memoryNotice && <p className="memory-chat-notice" role="status">Memory: {message.memoryNotice}</p>}
       {!streaming && (
         <div className="chat-message-actions">
@@ -391,10 +305,36 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
             </button>
           )}
           {error && <span role="alert" className="text-xs text-red-500">{error}</span>}
+          {message.rememberedIds?.length ? (
+            <button
+              type="button"
+              className="memory-remembered"
+              onClick={() => window.dispatchEvent(new CustomEvent("synapse-open-memory", { detail: { id: message.rememberedIds![0] } }))}
+            >
+              <Bookmark size={13} strokeWidth={1.8} />
+              <span>Remembered{message.rememberedIds.length > 1 ? ` ${message.rememberedIds.length} facts` : ""}</span>
+              <ArrowRight size={12} strokeWidth={1.8} />
+            </button>
+          ) : null}
           {message.usage && <UsageMeta usage={message.usage} />}
         </div>
       )}
     </div>
+    {!streaming && (followUps?.items.length || followUps?.loading) ? (
+      <section className="chat-follow-ups-section" aria-label="Suggested replies" aria-busy={followUps?.loading || undefined}>
+        <h2>Suggested replies</h2>
+        <div className="chat-follow-ups-list">
+          {followUps?.loading ? <div className="chat-follow-up-placeholder-bar" aria-hidden="true" /> :
+            followUps?.items.map(text => (
+              <button type="button" key={text} className="chat-follow-up"
+                disabled={!onFollowUp} onClick={() => onFollowUp?.(text)}>
+                <ArrowUpRight size={14} strokeWidth={1.7} aria-hidden="true" />
+                <span>{text}</span>
+              </button>
+            ))}
+        </div>
+      </section>
+    ) : null}
     {selected && <RecordPreview key={`${selected.type}:${selected.id}`} source={selected} state={state} onClose={() => setSelected(null)} />}
   </article>;
 }, areMessagePropsEqual);

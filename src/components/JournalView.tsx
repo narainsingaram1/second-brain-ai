@@ -577,7 +577,6 @@ export const JournalView: React.FC<JournalViewProps> = ({
       <div className="page-heading">
         <div>
           <h1 className="page-title">Journal</h1>
-          <p>A page a day for what happened and what you learned</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button onClick={() => handleTriggerSynthesis("full")} disabled={isSynthesizing} className="task-secondary disabled:opacity-50">
@@ -599,11 +598,11 @@ export const JournalView: React.FC<JournalViewProps> = ({
         {/* LEFT COLUMN (8 cols): Main Journal Form Card              */}
         {/* --------------------------------------------------------- */}
         <div className="lg:col-span-8 space-y-4">
-          <div className="rounded-3xl border border-slate-200/80 dark:border-[#232646] bg-panel p-5 sm:p-6 shadow-xs space-y-5">
+          <div className="journal-panel rounded-2xl border border-line p-5 sm:p-6 shadow-xs space-y-5">
             {/* Top row: Date Selector Pill + Progress Indicator */}
             <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
               {/* Date Pill with Calendar and Chevron buttons */}
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-line bg-white dark:bg-slate-900/60 text-slate-700 dark:text-slate-300 shadow-2xs">
+              <div className="flex items-center gap-1.5 px-3 py-1.5 journal-date-controls rounded-xl border border-line text-secondary">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
                 <button
                   type="button"
@@ -991,7 +990,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
         {/* --------------------------------------------------------- */}
         <div className="lg:col-span-4 space-y-5">
           {brainState && (
-            <div className="rounded-3xl border border-line bg-panel p-4 shadow-xs">
+            <div className="journal-panel rounded-2xl border border-line p-4">
               <RelatedContextPanel
                 state={brainState}
                 current={{
@@ -1007,7 +1006,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
           )}
 
           {/* Card 1: AI SECOND BRAIN SYNTHESIS */}
-          <div className="rounded-3xl border border-line dark:border-[#28274a] bg-panel dark:bg-panel p-5 shadow-xs space-y-4">
+          <div className="journal-panel rounded-2xl border border-line p-5 shadow-xs space-y-4">
             {/* Header */}
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -1135,7 +1134,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
           </div>
 
           {/* Card 2: PREVIOUS ENTRIES */}
-          <div className="rounded-3xl border border-slate-200/80 dark:border-[#232646] bg-panel p-5 shadow-xs space-y-3.5">
+          <div className="journal-panel rounded-2xl border border-line p-5 shadow-xs space-y-3.5">
             {/* Header */}
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold tracking-wider uppercase text-muted">

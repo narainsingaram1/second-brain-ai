@@ -220,7 +220,7 @@
 .nx-btn-primary { background: var(--workspace-accent-strong); border-color: var(--workspace-accent-strong); color: var(--workspace-accent-text) !important; }
 .nx-btn-primary > svg { color: inherit; }
 .nx-btn-primary:hover { background: var(--workspace-accent); border-color: var(--workspace-accent); }
-.dark .nx-btn-primary:hover { background: #2f55d4; border-color: #2f55d4; }
+.dark .nx-btn-primary:hover { background: var(--workspace-accent-strong); border-color: var(--workspace-accent-strong); filter: brightness(1.14); }
 .nx-btn-danger { border-color: transparent; background: transparent; color: var(--workspace-danger) !important; }
 .nx-btn-danger > svg { color: inherit; }
 .nx-btn-danger:hover { background: color-mix(in srgb, var(--workspace-danger) 10%, transparent); }

@@ -139,18 +139,18 @@ test("Iris voice preferences default to hands-free voice-first mode and normaliz
   }
 });
 
-test("IrisOrb renders luminous layered plasma-cloud sphere", () => {
+test("IrisOrb renders a particle canvas with an accessible listening control", () => {
   const html = renderToStaticMarkup(
     React.createElement(IrisOrb, {
       phase: "listening",
       level: 0.4,
-      size: "hero",
+      onClick() {},
+      label: "Send recording",
     }),
   );
-  assert.match(html, /iris-voice-orb is-hero is-listening/);
-  assert.match(html, /iris-orb-cloud-layer/);
-  assert.match(html, /iris-orb-plasma-a/);
-  assert.match(html, /iris-orb-plasma-b/);
+  assert.match(html, /aria-label="Send recording"/);
+  assert.match(html, /data-phase="listening"/);
+  assert.match(html, /<canvas aria-hidden="true"/);
 });
 
 test("IrisVoiceOverlay renders pure voice-first stage without chat clutter", () => {
@@ -180,23 +180,25 @@ test("IrisVoiceOverlay renders pure voice-first stage without chat clutter", () 
     }),
   );
   assert.match(html, /Iris/);
-  assert.match(html, /iris-voice-orb is-hero/);
+  assert.match(html, /class="iris-voice-orb"/);
+  assert.match(html, /aria-label="Back to chat"/);
   assert.match(html, /iris-control-row/);
   assert.doesNotMatch(html, /Suggested commands|chat-transcript|chat-user-bubble/);
 });
 
-test("TopHeader renders Ask Iris with iris-mark orb and Cmd+K", () => {
+test("TopHeader exposes Voice and its Cmd+K shortcut", () => {
   const html = renderToStaticMarkup(
     React.createElement(TopHeader, {
       activeTab: "home",
       theme: "dark",
       onToggleTheme: () => {},
-      onOpenGlobalSearch: () => {},
+      onOpenVoice: () => {},
       onOpenAuth: () => {},
       onOpenNotifications: () => {},
     }),
   );
-  assert.match(html, /Ask Iris/);
-  assert.match(html, /iris-mark/);
-  assert.match(html, /⌘K/);
+  assert.match(html, /aria-label="Talk to Iris"/);
+  assert.match(html, />Voice<\/span>/);
+  assert.match(html, /aria-keyshortcuts="Meta\+K Control\+K"/);
+  assert.doesNotMatch(html, /<kbd|>Chat<\//);
 });

@@ -328,7 +328,6 @@ export function WorkspacesView({
           <div className="ws-page-heading">
             <div>
               <h1 className="page-title">Workspaces</h1>
-              <p>Career prep, courses and projects, each with its own space</p>
             </div>
             <button
               className="ws-button ws-primary"
@@ -355,10 +354,7 @@ export function WorkspacesView({
                     <ArrowRight size={19} />
                   </div>
                   <h2>{space.name}</h2>
-                  <p>
-                    {space.description ||
-                      "A space to make progress on your own terms."}
-                  </p>
+                  {space.description && <p>{space.description}</p>}
                   <div className="ws-card-bottom">
                     <span>
                       {templateLabel(space.template)}
@@ -374,16 +370,12 @@ export function WorkspacesView({
                 </button>
               );
             })}
-            <button
-              className="ws-new-card"
-              onClick={() => setWorkspaceEditor("new")}
-            >
-              <span>
-                <Plus size={22} />
-              </span>
-              <strong>Create a workspace</strong>
-              <p>Start fresh, or use the Career or Academic template.</p>
-            </button>
+            {!workspaces.length && (
+              <button className="ws-new-card" onClick={() => setWorkspaceEditor("new")}>
+                <span><Plus size={22} /></span>
+                <strong>Create a workspace</strong>
+              </button>
+            )}
           </div>
         </>
       ) : (

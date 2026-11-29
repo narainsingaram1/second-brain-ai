@@ -1,4 +1,3 @@
-import { MessageCircle, Plus, X } from "lucide-react";
 import type { AIMessage, ConversationThread } from "../types";
 import { conversationTitle } from "../utils/chatPresentation";
 
@@ -9,8 +8,6 @@ interface ChatHistoryRailProps {
   runningIds: string[];
   temporary?: boolean;
   onOpen: (id: string) => void;
-  onNew: () => void;
-  onClose: () => void;
 }
 
 /** A short date for a thread: the time today, the weekday this week, otherwise the date. */
@@ -28,29 +25,23 @@ export function ChatRunningDot({ label = "Answering" }: { label?: string }) {
   return <span className="chat-running-dot" role="status" aria-label={label} title={label} />;
 }
 
-/** Every conversation, scrollable, beside the open one. Conversations still answering show a spinner. */
-export function ChatHistoryRail({ openId, openMessages, archives, runningIds, temporary, onOpen, onNew, onClose }: ChatHistoryRailProps) {
+/** Saved conversations, with a live indicator for threads that are still answering. */
+export function ChatHistoryRail({ openId, openMessages, archives, runningIds, temporary, onOpen }: ChatHistoryRailProps) {
   const running = new Set(runningIds);
   const items = [
     ...(openId && !temporary && openMessages.some(m => m.role === "user") ? [{ id: openId, title: conversationTitle(openMessages), date: "", current: true }] : []),
     ...archives.filter(thread => thread.id !== openId).map(thread => ({ id: thread.id, title: thread.title, date: threadDate(thread.updatedAt), current: false })),
   ];
   const busyElsewhere = runningIds.filter(id => id !== openId).length;
-  return <aside className="chat-history-rail" aria-label="Chat history">
-    <div className="chat-history-head">
-      <h2>Chats{busyElsewhere > 0 && <span className="chat-history-busy">{busyElsewhere} answering</span>}</h2>
-      <div className="flex items-center gap-1">
-        <button type="button" className="chat-icon-button" onClick={onNew} aria-label="New chat" title="New chat"><Plus size={15} strokeWidth={2} /></button>
-        <button type="button" className="chat-icon-button chat-history-close" onClick={onClose} aria-label="Hide chat history" title="Hide chat history"><X size={15} strokeWidth={2} /></button>
-      </div>
-    </div>
-    <nav className="chat-history-list">
+  if (!items.length) return null;
+  return <section className="sidebar-history" aria-label="Chat history">
+    <h2>Recent chats{busyElsewhere > 0 && <span className="chat-history-busy">{busyElsewhere} answering</span>}</h2>
+    <nav className="chat-history-list" aria-label="Recent chats">
       {items.map(item => <button type="button" key={item.id} className={`chat-history-item ${item.current ? "is-current" : ""}`} aria-current={item.current ? "page" : undefined}
-        onClick={() => { if (!item.current) onOpen(item.id); }}>
+        title={item.date ? `${item.title} · ${item.date}` : item.title} onClick={() => onOpen(item.id)}>
         <span className="chat-history-title">{item.title}</span>
-        {running.has(item.id) ? <ChatRunningDot /> : item.date ? <span className="chat-history-date">{item.date}</span> : null}
+        {running.has(item.id) && <ChatRunningDot />}
       </button>)}
-      {items.length === 0 && <p className="chat-history-empty"><MessageCircle size={14} strokeWidth={1.5} /> No past chats yet</p>}
     </nav>
-  </aside>;
+  </section>;
 }

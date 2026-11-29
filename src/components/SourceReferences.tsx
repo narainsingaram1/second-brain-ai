@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { ArrowUpRight, CalendarClock, CheckSquare, FileText, Globe, X } from "lucide-react";
+import { ArrowUpRight, CalendarClock, CheckSquare, ChevronDown, FileText, Globe, LibraryBig, X } from "lucide-react";
 import { AIMessage, BrainState } from "../types";
-import { ChatSource, findRecord, referenceTitle } from "../utils/chatPresentation";
+import { ChatSource, findRecord, mentionsRecordTitle, referenceTitle } from "../utils/chatPresentation";
 import { MarkdownView } from "./MarkdownView";
 import { RecordUiPreview } from "./RecordUiPreview";
 import { navigateToRecord } from "../utils/recordNavigation";
@@ -60,7 +60,7 @@ export function RecordPreview({ source, state, onClose }: { source: ChatSource; 
             onClick={handleGoTo}
             title="Go directly to this record in the application"
           >
-            <span>Go to in application</span>
+            <span>Open record</span>
             <ArrowUpRight size={13} />
           </button>
           <button ref={closeButton} type="button" onClick={onClose} className="chat-icon-button shrink-0" aria-label="Close source"><X size={18} /></button>
@@ -73,7 +73,7 @@ export function RecordPreview({ source, state, onClose }: { source: ChatSource; 
             id={source.id}
             title={title}
             state={state}
-            onNavigate={handleGoTo}
+            showActions={false}
           />
           {content && (
             <div className="record-content-section mt-4 pt-4 border-t border-[var(--workspace-line)]">
@@ -88,41 +88,84 @@ export function RecordPreview({ source, state, onClose }: { source: ChatSource; 
     </div>
   </div>, document.body);
 }
-const VISIBLE = 6;
-const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; } };
+export function InlineRecordReference({ type, id, before, sources, state, onSelect }: {
+  type: string;
+  id: string;
+  before: string;
+  sources?: AIMessage["sources"];
+  state?: BrainState | null;
+  onSelect: (source: ChatSource) => void;
+}) {
+  const title = referenceTitle(type, id, sources, state);
+  const recordedSource = sources?.find(source => source.type === type && source.id === id);
+  const compact = mentionsRecordTitle(before, title)
+    || Boolean(recordedSource?.title && recordedSource.title !== title && mentionsRecordTitle(before, recordedSource.title));
+  const label = `Open ${type === "knowledge" ? "note" : type.replace(/_/g, " ")}: ${title}`;
+  return <button type="button" className={`chat-inline-reference ${compact ? "is-citation" : ""}`}
+    aria-label={label} title={label} onClick={() => onSelect(recordedSource || { type, id, title })}>
+    {compact ? <ArrowUpRight size={12} aria-hidden="true" /> : <>
+      <RecordIcon type={type} />
+      <span>{title}</span>
+    </>}
+  </button>;
+}
 
-/** Every source a reply drew on, always shown: web pages open in a new tab, records open a preview. */
-export function SourceReferences({ sources, state, onSelect }: { sources?: AIMessage["sources"]; state?: BrainState | null; onSelect?: (source: ChatSource) => void }) {
-  const [selected, setSelected] = useState<ChatSource | null>(null);
-  const [all, setAll] = useState(false);
+const VISIBLE_WEB = 6;
+const hostOf = (url?: string) => { try { return new URL(url || "").hostname.replace(/^www\./, ""); } catch { return ""; } };
+
+/** Keep web citations visible and group workspace references behind a single disclosure. */
+export function SourceReferences({ sources, state, onSelect }: {
+  sources?: AIMessage["sources"];
+  state?: BrainState | null;
+  onSelect: (source: ChatSource) => void;
+}) {
+  const [showRecords, setShowRecords] = useState(false);
+  const [showWeb, setShowWeb] = useState(false);
+  const recordListId = useId();
   if (!sources?.length) return null;
-  const unique = sources.filter((source, i) => sources.findIndex(s => s.id === source.id && s.type === source.type) === i);
-  // Web pages first: they are what a reply's claims about the outside world rest on.
-  const ordered = [...unique.filter(s => s.type === "web" && s.url), ...unique.filter(s => !(s.type === "web" && s.url))];
-  const shown = all ? ordered : ordered.slice(0, VISIBLE);
+
+  const unique = new Map<string, ChatSource>();
+  for (const source of sources) {
+    const key = `${source.type}:${source.id}`;
+    if (!unique.has(key)) unique.set(key, source);
+  }
+  const web = [...unique.values()].filter(source => source.type === "web" && source.url);
+  const records = [...unique.values()].filter(source => source.type !== "web" || !source.url);
+
   return <div className="chat-sources" aria-label="Sources">
-    <div className="chat-sources-head">Sources <span>{ordered.length}</span></div>
-    <ol className="chat-sources-list">
-      {shown.map((source, i) => source.type === "web" && source.url
-        ? <li key={`web:${source.id}`}>
+    {web.length > 0 && <>
+      <div className="chat-sources-head">Web sources <span>{web.length}</span></div>
+      <ul className="chat-sources-list">
+        {(showWeb ? web : web.slice(0, VISIBLE_WEB)).map(source =>
+          <li key={source.id}>
             <a className="chat-source-chip is-web" href={source.url} target="_blank" rel="noreferrer noopener" title={source.url}>
-              <span className="chat-source-num">{i + 1}</span>
               <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span className="truncate">{source.title}</span>
               <span className="chat-source-host">{hostOf(source.url)}</span>
-              <ArrowUpRight size={12} className="shrink-0" />
+              <ArrowUpRight size={12} className="shrink-0" aria-hidden="true" />
             </a>
-          </li>
-        : <li key={`${source.type}:${source.id}`}>
-            <button type="button" className="chat-source-chip" onClick={() => onSelect ? onSelect(source) : setSelected(source)}>
-              <span className="chat-source-num">{i + 1}</span>
-              <RecordIcon type={source.type} />
-              <span className="truncate">{referenceTitle(source.type, source.id, [source], state)}</span>
-              <ArrowUpRight size={12} className="shrink-0" />
-            </button>
           </li>)}
-      {ordered.length > VISIBLE && <li><button type="button" className="chat-sources-more" onClick={() => setAll(v => !v)}>{all ? "Show fewer" : `${ordered.length - VISIBLE} more`}</button></li>}
-    </ol>
-    {selected && <RecordPreview source={selected} state={state} onClose={() => setSelected(null)} />}
+      </ul>
+      {web.length > VISIBLE_WEB && <button type="button" className="chat-sources-more" aria-expanded={showWeb} onClick={() => setShowWeb(value => !value)}>
+        {showWeb ? "Show fewer web sources" : `${web.length - VISIBLE_WEB} more web sources`}
+      </button>}
+    </>}
+    {records.length > 0 && <>
+      <button type="button" className="chat-sources-more chat-record-sources" aria-expanded={showRecords} aria-controls={recordListId}
+        onClick={() => setShowRecords(value => !value)}>
+        <LibraryBig size={14} aria-hidden="true" />
+        <span>{records.length} workspace {records.length === 1 ? "source" : "sources"}</span>
+        <ChevronDown size={13} className="chat-source-chevron" aria-hidden="true" />
+      </button>
+      <ul id={recordListId} className="chat-sources-list" hidden={!showRecords}>
+        {showRecords && records.map(source => <li key={`${source.type}:${source.id}`}>
+          <button type="button" className="chat-source-chip" onClick={() => onSelect(source)}>
+            <RecordIcon type={source.type} />
+            <span>{referenceTitle(source.type, source.id, [source], state)}</span>
+            <ArrowUpRight size={12} className="shrink-0" aria-hidden="true" />
+          </button>
+        </li>)}
+      </ul>
+    </>}
   </div>;
 }

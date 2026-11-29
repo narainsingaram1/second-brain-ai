@@ -1,14 +1,14 @@
 /** @type {import('tailwindcss').Config} */
 
-// Graphite: the neutral ramp every surface, border and text color comes from.
+// Tinted neutrals for legacy utilities across the workspace.
 const graphite = {
-  50: "#fafafa", 100: "#f4f4f5", 200: "#e7e7e9", 300: "#d4d4d8", 400: "#a1a1a6",
-  500: "#737378", 600: "#525257", 700: "#3f3f44", 800: "#27272a", 900: "#19191b", 950: "#111112",
+  50: "#f8fbf8", 100: "#edf3ef", 200: "#d2e0d7", 300: "#c3d8cd", 400: "#9fb9ab",
+  500: "#567064", 600: "#3e594e", 700: "#30473d", 800: "#23382f", 900: "#1a2b25", 950: "#101b18",
 };
-// Fountain-pen ink: the single accent. 600 is the accent on light, 400 on dark.
+// Mint accents for utilities that predate the shared workspace tokens.
 const ink = {
-  50: "#eef2fd", 100: "#dde5fb", 200: "#bccbf6", 300: "#8fa8ef", 400: "#6f8ff0",
-  500: "#3a62dc", 600: "#2f55d4", 700: "#2846b0", 800: "#233c8e", 900: "#1f346f", 950: "#152147",
+  50: "#e8f6ee", 100: "#d8eee2", 200: "#bde9d4", 300: "#a5e4cd", 400: "#92d4ba",
+  500: "#4ea582", 600: "#246e53", 700: "#1b5b44", 800: "#154737", 900: "#173b30", 950: "#10271e",
 };
 
 export default {
@@ -17,8 +17,7 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Every cool grey family resolves to graphite, and every violet family to the one ink accent,
-        // so legacy class names across the app land on the same palette.
+        // Legacy gray and cool accent utilities share the workspace palette.
         slate: graphite, gray: graphite, zinc: graphite, neutral: graphite,
         violet: ink, purple: ink, indigo: ink, fuchsia: ink, blue: ink, sky: ink, cyan: ink,
         panel: "var(--workspace-panel)",
@@ -29,10 +28,10 @@ export default {
         muted: "var(--workspace-muted)",
         accent: "var(--workspace-accent)",
         tint: "var(--workspace-tint)",
-        primary: "#2f55d4",
-        canvas: { light: "#fafafa", dark: "#141415" },
-        card: { light: "#ffffff", dark: "#19191b" },
-        inset: { light: "#f4f4f5", dark: "#232325" },
+        primary: "#246e53",
+        canvas: { light: "#edf3ef", dark: "#101b18" },
+        card: { light: "#f8fbf8", dark: "#1a2b25" },
+        inset: { light: "#e2ebe5", dark: "#23382f" },
         pill: { black: "#171717", border: "#e7e7e9" },
       },
       fontFamily: {

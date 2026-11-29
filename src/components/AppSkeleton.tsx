@@ -14,7 +14,6 @@ export function AppSkeleton() {
           setActiveTab={noop}
           onNewChat={noop}
           onToggleCollapse={noop}
-          counts={{ tasks: 0, notes: 0 }}
           collapsed={false}
         />
       </div>

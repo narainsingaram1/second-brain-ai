@@ -199,6 +199,8 @@ function Fixture() {
         <button onClick={conversation.startNew}>New conversation</button>
       </div>
       <ChatWorkspace
+        voiceOpen={false}
+        onOpenVoice={() => {}}
         conversation={conversation}
         state={state}
         messages={conversation.messages || state.chatHistory}

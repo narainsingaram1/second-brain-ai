@@ -224,33 +224,6 @@ kbd {
   background: #18181b;
 }
 .sidebar-nav { margin-top: 8px; }
-.nav-group { margin-top: 22px; }
-.nav-label {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: var(--workspace-muted);
-  padding-left: 10px;
-  margin-bottom: 4px;
-  line-height: 18px;
-}
-.sidebar-workspace-label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-right: 4px;
-}
-.sidebar-workspace-label button {
-  display: inline-flex;
-  width: 24px;
-  height: 24px;
-  min-height: 0;
-  padding: 0;
-  margin: 0;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  color: var(--workspace-muted);
-}
 .sidebar-nav button {
   display: flex;
   width: 100%;
@@ -288,7 +261,6 @@ kbd {
   color: var(--workspace-muted);
   font-variant-numeric: tabular-nums;
 }
-.workspace-nav-dot { display: inline-flex; width: 16px; justify-content: center; color: var(--workspace-muted); }
 .workspace-nav-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar-bottom { margin-top: auto; padding-top: 24px; }
 .sidebar-settings {
@@ -927,8 +899,6 @@ kbd {
   color: var(--workspace-muted);
   border: 1px solid var(--workspace-line);
 }
-.nav-group { margin-top: 20px; }
-.nav-label { font-size: 12px; padding-left: 10px; margin-bottom: 4px; line-height: 16px; }
 .sidebar-nav button, .sidebar-settings { height: 32px; border-radius: 8px; font-size: 13.5px; }
 .sidebar-nav button[aria-current="page"],
 .sidebar-settings[aria-current="page"] {
@@ -949,20 +919,18 @@ kbd {
 @media (min-width: 1024px) { .quick-add-dock { display: none; } }
 
 /* Assistant mark in chat */
-.chat-welcome-mark { width: 48px; height: 48px; margin: 0 0 20px; border-radius: 999px; box-shadow: 0 0 24px rgba(56, 189, 248, 0.28), 0 0 44px rgba(139, 92, 246, 0.16); animation: iris-logo-breathe 4.2s ease-in-out infinite; }
 .chat-assistant-avatar-wrap { background: none; border: 0; box-shadow: none; border-radius: 999px; }
 .chat-assistant-avatar { width: 24px; height: 24px; border-radius: 999px; }
 
 /* Stat cards are numbers: no decorative icons. */
 .ws-stat > div svg { display: none; }
-.dark .iris-mark, .dark .chat-welcome-mark { box-shadow: 0 0 16px rgba(56, 189, 248, 0.28), 0 0 32px rgba(139, 92, 246, 0.16); border-radius: 999px; }
-.dark .chat-welcome-mark { border-radius: 999px; }
+.dark .iris-mark { box-shadow: 0 0 16px rgba(56, 189, 248, 0.28), 0 0 32px rgba(139, 92, 246, 0.16); border-radius: 999px; }
 @keyframes iris-logo-breathe {
   0%, 100% { transform: scale(1); filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.25)); }
   50% { transform: scale(1.06); filter: drop-shadow(0 0 12px rgba(139, 92, 246, 0.38)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .iris-mark, .chat-welcome-mark { animation: none !important; }
+  .iris-mark { animation: none !important; }
 }
 
 /* Mobile & iPhone responsiveness (placed last so polish rules do not override narrow layouts) */

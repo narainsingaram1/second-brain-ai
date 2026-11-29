@@ -628,7 +628,7 @@ function buildBrainState(storedState: Partial<BrainState>, targetUserId: string)
     conversations: boundConversations(storedState.conversations),
     openRouterKey: finalKey,
     selectedModel: resolveModel(storedState.selectedModel),
-    theme: storedState.theme || "light",
+    theme: storedState.theme || "dark",
     taskAppearance: normalizeTaskAppearance(storedState.taskAppearance),
     dailyBrief: storedState.dailyBrief,
     auditLog: storedState.auditLog || [],

@@ -1,10 +1,12 @@
-import { ReactNode, KeyboardEventHandler, useEffect, useRef } from "react";
+import { ReactNode, KeyboardEventHandler, type RefObject, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 interface Props {
   children: ReactNode;
   label: string;
   onClose: () => void;
   className?: string;
+  active?: boolean;
+  initialFocusRef?: RefObject<HTMLElement | null>;
   onKeyDown?: KeyboardEventHandler<HTMLDivElement>;
 }
 const focusable =
@@ -16,16 +18,21 @@ export function DialogBackdrop({
   onClose,
   className = "",
   onKeyDown,
+  active = true,
+  initialFocusRef,
 }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!active) return;
     const previous =
       document.activeElement instanceof HTMLElement
         ? document.activeElement
         : null;
-    const frame = requestAnimationFrame(() => {
+    const initial = initialFocusRef?.current;
+    initial?.focus();
+    const frame = initial ? 0 : requestAnimationFrame(() => {
       const first = root.current?.querySelector<HTMLElement>(
         '[autofocus], input:not([type="hidden"]), textarea, button',
       );
@@ -35,14 +42,16 @@ export function DialogBackdrop({
       cancelAnimationFrame(frame);
       if (previous?.isConnected) previous.focus();
     };
-  }, []);
+  }, [active, initialFocusRef]);
   const dialog = (
     <div
       ref={root}
       role="dialog"
-      aria-modal="true"
+      aria-modal={active || undefined}
+      aria-hidden={!active || undefined}
+      inert={!active}
       aria-label={label}
-      tabIndex={-1}
+      tabIndex={active ? -1 : undefined}
       className={`workspace-overlay ${className}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) close.current();

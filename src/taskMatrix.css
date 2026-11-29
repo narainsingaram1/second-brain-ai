@@ -57,7 +57,7 @@
 .task-primary,
 .dark .task-primary { background: var(--workspace-accent-strong); color: #fff; border: 1px solid var(--workspace-accent-strong); box-shadow: none; }
 .task-primary:hover,
-.dark .task-primary:hover { background: #233c8e; }
+.dark .task-primary:hover { background: var(--workspace-accent-strong); filter: brightness(1.14); }
 .task-secondary { background: var(--workspace-panel); border: 1px solid var(--workspace-line); color: var(--workspace-ink); }
 .task-secondary svg, .task-text-button svg { color: var(--workspace-muted); }
 .task-secondary:hover,

@@ -140,7 +140,7 @@ export const TaskSimpleView: React.FC<TaskSimpleViewProps> = ({
   return (
     <div className="w-full max-w-4xl mx-auto space-y-6 animate-fade-in pb-16">
       {/* Top Simple Header & Controls */}
-      <div className="bg-panel backdrop-blur-xl rounded-3xl sm:rounded-4xl p-4 sm:p-5 border border-line shadow-card flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
+      <div className="task-glass-panel rounded-2xl p-4 sm:p-5 border border-line shadow-card flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg sm:text-xl font-extrabold text-ink tracking-tight flex flex-wrap items-center gap-2">
             <span>Simple list view</span>
@@ -194,7 +194,7 @@ export const TaskSimpleView: React.FC<TaskSimpleViewProps> = ({
       {/* Inline Quick Add Input Box */}
       <form
         onSubmit={handleQuickAdd}
-        className="bg-panel rounded-2xl sm:rounded-3xl border border-line shadow-2xs p-3 flex flex-wrap sm:flex-nowrap items-center gap-2"
+        className="task-glass-panel rounded-2xl border border-line p-3 flex flex-wrap sm:flex-nowrap items-center gap-2"
       >
         <div className="flex items-center gap-2 flex-1 min-w-[200px]">
           <div className="w-6 h-6 rounded-full bg-raised text-slate-400 flex items-center justify-center shrink-0 ml-1">
@@ -239,7 +239,7 @@ export const TaskSimpleView: React.FC<TaskSimpleViewProps> = ({
           return (
             <div
               key={group.id}
-              className="bg-panel rounded-3xl border border-line shadow-2xs overflow-hidden transition-all"
+              className="task-glass-panel rounded-2xl border border-line overflow-hidden"
             >
               {/* Group Header */}
               <div

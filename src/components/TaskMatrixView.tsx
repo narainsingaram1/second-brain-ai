@@ -359,28 +359,27 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
       {/* ========================================================= */}
       {/* PAGE HEADER: Title, Courses Subtitle, Top Action Buttons  */}
       {/* ========================================================= */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 mb-6">
+      <div className="page-heading mb-5">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-900 dark:text-zinc-100">
+          <h1 className="page-title">
             Tasks
           </h1>
           <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 font-normal">
             {tasks.length} {tasks.length === 1 ? "task" : "tasks"} • {totalSubsectionsCount} {coursesNoun}
           </p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+        <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 text-sm font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800/80 transition-colors shadow-2xs"
+            className="task-secondary"
             onClick={() => setEditor({})}
           >
             <Palette size={16} className="text-zinc-500 dark:text-zinc-400" />
             <span>Appearance</span>
-            <span className="w-2 h-2 rounded-full bg-blue-600 dark:bg-blue-400" />
           </button>
           <button
             type="button"
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 text-sm font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800/80 transition-colors shadow-2xs"
+            className="task-secondary"
             onClick={() => {
               setIsAddingSection(true);
               handleViewChange("main");
@@ -392,7 +391,7 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
           {onAddEvent && (
             <button
               type="button"
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 text-sm font-medium text-zinc-700 dark:text-zinc-200 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800/80 transition-colors shadow-2xs"
+              className="task-secondary"
               onClick={() => onAddEvent()}
             >
               <CalendarPlus size={16} className="text-zinc-500 dark:text-zinc-400" />
@@ -401,7 +400,7 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
           )}
           <button
             type="button"
-            className="inline-flex items-center gap-1.5 px-4 py-1.5 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 dark:bg-blue-600 dark:hover:bg-blue-700 rounded-lg transition-colors shadow-2xs"
+            className="workspace-primary"
             onClick={() => onAddTask(sections[0] || "Academic")}
           >
             <Plus size={16} strokeWidth={2.2} />
@@ -414,7 +413,7 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
       {/* VIEW SWITCHER TABS: Sections | Calendar | Checklist       */}
       {/* ========================================================= */}
       <div className="mb-6">
-        <div className="inline-flex p-1 bg-zinc-100 dark:bg-zinc-800/80 rounded-xl border border-zinc-200/80 dark:border-zinc-700/60" aria-label="Task view">
+        <div className="segmented" role="group" aria-label="Task view">
           {(
             [
               { id: "main", label: "Sections", Icon: Layers },
@@ -429,11 +428,6 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
                 type="button"
                 aria-pressed={isActive}
                 onClick={() => handleViewChange(id)}
-                className={`flex items-center gap-2 px-3.5 py-1.5 text-sm font-medium rounded-lg transition-all ${
-                  isActive
-                    ? "bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100 shadow-2xs border border-zinc-200/60 dark:border-zinc-700/50"
-                    : "text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200 border border-transparent"
-                }`}
               >
                 <Icon size={15} />
                 <span>{label}</span>
@@ -758,11 +752,11 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
                           <div
                             key={sub}
                             style={taskAccentStyle(localStyle.accent)}
-                            className="bg-white dark:bg-[#19191b] border border-zinc-200/90 dark:border-zinc-800 rounded-2xl shadow-xs overflow-hidden transition-all"
+                            className="task-glass-panel border border-line rounded-2xl overflow-hidden"
                             aria-label={`${section} / ${sub}`}
                           >
                             {/* Course / Subsection Card Header */}
-                            <div className="flex items-center justify-between flex-wrap gap-2 px-3.5 sm:px-4 py-3 border-b border-zinc-100 dark:border-zinc-800/80 bg-white dark:bg-[#19191b]">
+                            <div className="flex items-center justify-between flex-wrap gap-2 px-3.5 sm:px-4 py-3 border-b border-line">
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <button
                                   type="button"
