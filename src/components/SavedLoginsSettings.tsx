@@ -23,23 +23,25 @@ export function SavedLoginsSettings() {
 
   const open = async () => { try { await vaultCall("vault_open"); setMessage(""); } catch (e) { setMessage(String(e)); } };
 
-  return <section className="p-3.5 rounded-2xl border border-line space-y-2" aria-labelledby="saved-logins-heading">
-    <h4 id="saved-logins-heading" className="text-xs font-bold text-ink flex items-center gap-1.5">
-      <KeyRound className="w-4 h-4 text-muted" aria-hidden="true" />
-      Saved logins
-    </h4>
-    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-normal">
-      Logins are kept only in this Mac's Keychain. The assistant sees the site and a partly hidden username, never a password, and reading a
-      password always asks for Touch ID. Signing in with them is coming next; for now the assistant can tell which sites have one.
-    </p>
-    {logins && <ul className="space-y-1 max-h-40 overflow-y-auto" aria-label="Saved logins">
-      {logins.map(l => <li key={l.nickname} className="flex items-center justify-between gap-3 text-xs text-ink">
+  return <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="saved-logins-heading">
+    <div>
+      <h4 id="saved-logins-heading" className="text-[14.5px] font-medium text-ink flex items-center gap-2">
+        <KeyRound className="w-4 h-4 text-muted" aria-hidden="true" />
+        Saved logins
+      </h4>
+      <p className="text-[13px] text-muted leading-relaxed mt-1">
+        Logins are kept only in this Mac's Keychain. The assistant sees the site and a partly hidden username, never a password, and reading a
+        password always asks for Touch ID. Signing in with them is coming next; for now the assistant can tell which sites have one.
+      </p>
+    </div>
+    {logins && <ul className="space-y-1.5 max-h-40 overflow-y-auto pt-1 border-t border-line" aria-label="Saved logins">
+      {logins.map(l => <li key={l.nickname} className="flex items-center justify-between gap-3 py-1 text-[13px] text-ink">
         <span className="min-w-0 truncate">{l.site.replace(/^https:\/\//, "")}</span>
-        <span className="text-slate-400 truncate">{l.username}</span>
+        <span className="text-muted truncate">{l.username}</span>
       </li>)}
-      {!logins.length && <li className="text-[11px] text-slate-400">None saved yet.</li>}
+      {!logins.length && <li className="text-xs text-muted">None saved yet.</li>}
     </ul>}
-    <button type="button" onClick={() => void open()} className="px-3 py-2 rounded-xl border border-line text-xs font-bold">Manage saved logins</button>
-    {message && <p className="text-[11px] text-slate-500" role="status">{message}</p>}
+    <button type="button" onClick={() => void open()} className="px-3.5 py-2 rounded-lg border border-line text-xs font-medium hover:bg-raised transition-colors">Manage saved logins</button>
+    {message && <p className="text-xs text-muted" role="status">{message}</p>}
   </section>;
 }

@@ -169,7 +169,10 @@ kbd {
   width: 28px;
   height: 28px;
   flex-shrink: 0;
+  border-radius: 999px;
   background: url("/iris-mark.svg") center / contain no-repeat;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.25);
+  animation: iris-logo-breathe 4.4s ease-in-out infinite;
 }
 .icon-control {
   display: inline-flex;
@@ -301,6 +304,17 @@ kbd {
 }
 .sidebar-settings svg { color: var(--workspace-muted); }
 .sidebar-settings:hover { background: var(--workspace-raised); color: var(--workspace-ink); }
+.sidebar-settings[aria-current="page"] {
+  background: #ececee;
+  color: #171717;
+  font-weight: 500;
+}
+.dark .sidebar-settings[aria-current="page"] {
+  background: #27272a;
+  color: #f4f4f5;
+}
+.sidebar-settings[aria-current="page"] svg { color: #171717; }
+.dark .sidebar-settings[aria-current="page"] svg { color: #f4f4f5; }
 .synapse-sidebar.is-collapsed { width: 64px; flex-basis: 64px; padding-inline: 12px; }
 .is-collapsed .sidebar-brand-row { flex-direction: column; height: auto; padding: 0; gap: 8px; margin-bottom: 16px; }
 .is-collapsed .sidebar-nav button, .is-collapsed .sidebar-capture, .is-collapsed .sidebar-settings { justify-content: center; padding-inline: 0; }
@@ -894,7 +908,7 @@ kbd {
 
 /* Polish pass: quieter chrome, one primary action per page, a flat mark. */
 :root:not(.dark) { --workspace-sidebar: #f6f6f7; --workspace-canvas: #fbfbfb; }
-.iris-mark { width: 24px; height: 24px; border-radius: 6px; }
+.iris-mark { width: 24px; height: 24px; border-radius: 999px; }
 .iris-brand { font-size: 15px; gap: 8px; }
 .sidebar-brand-row { margin-bottom: 12px; }
 .sidebar-capture,
@@ -916,11 +930,13 @@ kbd {
 .nav-group { margin-top: 20px; }
 .nav-label { font-size: 12px; padding-left: 10px; margin-bottom: 4px; line-height: 16px; }
 .sidebar-nav button, .sidebar-settings { height: 32px; border-radius: 8px; font-size: 13.5px; }
-.sidebar-nav button[aria-current="page"] {
+.sidebar-nav button[aria-current="page"],
+.sidebar-settings[aria-current="page"] {
   background: var(--workspace-panel);
   box-shadow: 0 0 0 1px var(--workspace-line), 0 1px 2px rgba(0, 0, 0, 0.04);
 }
-.dark .sidebar-nav button[aria-current="page"] { background: #232325; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.dark .sidebar-nav button[aria-current="page"],
+.dark .sidebar-settings[aria-current="page"] { background: #232325; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06); }
 .sidebar-nav button small { font-family: var(--font-mono); font-size: 12px; }
 .synapse-header { height: 52px; min-height: 52px; background: var(--workspace-canvas); }
 .header-location strong { font-size: 14px; font-weight: 500; }
@@ -933,14 +949,21 @@ kbd {
 @media (min-width: 1024px) { .quick-add-dock { display: none; } }
 
 /* Assistant mark in chat */
-.chat-welcome-mark { width: 40px; height: 40px; margin: 0 0 20px; }
-.chat-assistant-avatar-wrap { background: none; border: 0; box-shadow: none; }
-.chat-assistant-avatar { width: 24px; height: 24px; }
+.chat-welcome-mark { width: 48px; height: 48px; margin: 0 0 20px; border-radius: 999px; box-shadow: 0 0 24px rgba(56, 189, 248, 0.28), 0 0 44px rgba(139, 92, 246, 0.16); animation: iris-logo-breathe 4.2s ease-in-out infinite; }
+.chat-assistant-avatar-wrap { background: none; border: 0; box-shadow: none; border-radius: 999px; }
+.chat-assistant-avatar { width: 24px; height: 24px; border-radius: 999px; }
 
 /* Stat cards are numbers: no decorative icons. */
 .ws-stat > div svg { display: none; }
-.dark .iris-mark, .dark .chat-welcome-mark { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12); border-radius: 6px; }
-.dark .chat-welcome-mark { border-radius: 10px; }
+.dark .iris-mark, .dark .chat-welcome-mark { box-shadow: 0 0 16px rgba(56, 189, 248, 0.28), 0 0 32px rgba(139, 92, 246, 0.16); border-radius: 999px; }
+.dark .chat-welcome-mark { border-radius: 999px; }
+@keyframes iris-logo-breathe {
+  0%, 100% { transform: scale(1); filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.25)); }
+  50% { transform: scale(1.06); filter: drop-shadow(0 0 12px rgba(139, 92, 246, 0.38)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .iris-mark, .chat-welcome-mark { animation: none !important; }
+}
 
 /* Mobile & iPhone responsiveness (placed last so polish rules do not override narrow layouts) */
 @media (max-width: 767px) {

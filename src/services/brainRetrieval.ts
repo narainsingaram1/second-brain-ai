@@ -9,7 +9,7 @@ import { cachedDocumentText } from "./studyDocuments";
 import { providerFetch } from "./providerTransport";
 import { hasInlineImages, hideNoteImages } from "../utils/noteImages";
 
-export type RecordType = "task" | "habit" | "journal" | "knowledge" | "tracker" | "event" | "course" | "document" | "deck" | "quiz" | "health" | "workout" | "workout_plan" | "progress_photo";
+export type RecordType = "task" | "habit" | "journal" | "knowledge" | "tracker" | "event" | "course" | "document" | "deck" | "quiz" | "health" | "workout" | "workout_plan" | "progress_photo" | "nutrition_log" | "custom_food";
 
 function trackerDate(item: TrackerItem): string | undefined {
   if (item.kind === "job_application" && typeof item.fields.appliedDate === "string") return item.fields.appliedDate;
@@ -113,6 +113,23 @@ export function recordProse(type: RecordType, d: any): string {
         d.phase && `Phase: ${d.phase}`,
         list(d.tags) && `Tags: ${list(d.tags)}`,
         d.note && `Note: ${d.note}`
+      );
+    }
+    case "nutrition_log": {
+      const n = d.nutrients || {};
+      return lines(
+        `Food log (${d.meal || "meal"}) on ${d.date}: ${d.name}${d.brand ? ` (${d.brand})` : ""}`,
+        `${d.amount} ${d.unit} (${d.grams} g)`,
+        `${Math.round(n.calories || 0)} kcal · P ${n.proteinG || 0}g · C ${n.carbsG || 0}g · F ${n.fatG || 0}g${n.fiberG ? ` · Fiber ${n.fiberG}g` : ""}${n.sugarG ? ` · Sugar ${n.sugarG}g` : ""}${n.sodiumMg ? ` · Sodium ${Math.round(n.sodiumMg)}mg` : ""}`,
+        d.note && `Note: ${d.note}`
+      );
+    }
+    case "custom_food": {
+      const n = d.nutrientsPer100g || {};
+      return lines(
+        `Custom food: ${d.name}${d.brand ? ` (${d.brand})` : ""}`,
+        `Serving: ${d.servingLabel} (${d.servingGrams} g)`,
+        `Per 100g: ${Math.round(n.calories || 0)} kcal · P ${n.proteinG || 0}g · C ${n.carbsG || 0}g · F ${n.fatG || 0}g${n.sodiumMg ? ` · Sodium ${Math.round(n.sodiumMg)}mg` : ""}`
       );
     }
     case "tracker": {
@@ -223,6 +240,8 @@ export function records(state: BrainState, type?: RecordType, ctx?: RetrievalCon
     ...(want("workout") ? state.workouts || [] : []).map(data => ({ type: "workout" as const, title: `${data.name} ${data.date}`, date: data.date, data, source: data as unknown })),
     ...(want("workout_plan") ? state.workoutPlans || [] : []).map(data => ({ type: "workout_plan" as const, title: data.name, date: undefined, data: { ...data, status: data.active ? "in_progress" : "on_hold" }, source: data as unknown })),
     ...(want("progress_photo") ? state.progressPhotos || [] : []).map(data => ({ type: "progress_photo" as const, title: `${poseLabel(data.pose)} photo (${data.date})`, date: data.date, data, source: data as unknown })),
+    ...(want("nutrition_log") ? state.nutritionLogs || [] : []).map(data => ({ type: "nutrition_log" as const, title: `${data.name} (${data.meal})`, date: data.date, data, source: data as unknown })),
+    ...(want("custom_food") ? state.customFoods || [] : []).map(data => ({ type: "custom_food" as const, title: data.name, date: undefined, data, source: data as unknown })),
     ...(want("tracker") ? state.trackerItems || [] : []).map(data => ({
       type: "tracker" as const,
       title: data.title,

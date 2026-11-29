@@ -24,7 +24,7 @@ import "./workspaces.css";
 import "./career.css";
 import { hydrateDocumentTexts } from "./services/studyDocuments";
 import type { PreparedImage } from "./utils/imageInput";
-import { OpenRouterSettingsModal } from "./components/OpenRouterSettingsModal";
+import type { SettingsSectionId } from "./components/SettingsView";
 import { TaskModal } from "./components/TaskModal";
 import { EventModal } from "./components/EventModal";
 import { HabitModal } from "./components/HabitModal";
@@ -33,7 +33,8 @@ import { ManagedAccountModal } from "./components/ManagedAccountModal";
 import { AuthModal } from "./components/AuthModal";
 import { UniversalQuickCapture } from "./components/UniversalQuickCapture";
 import { SemanticMemoryVaultModal } from "./components/SemanticMemoryVaultModal";
-import { SemanticGlobalSearch } from "./components/SemanticGlobalSearch";
+import { IrisVoiceOverlay } from "./components/IrisVoiceOverlay";
+import "./iris-voice.css";
 import { AuditLogModal } from "./components/AuditLogModal";
 import { dropLegacyVault, vectorVault } from "./services/vectorVault";
 import { accessToken, finishGoogleConnect, getStoredKey, serverFeatures } from "./services/serverApi";
@@ -60,6 +61,7 @@ const viewLoaders = {
   routines: () => import("./components/RoutinesView").then(m => ({ default: m.RoutinesView })),
   events: () => import("./components/EventsView").then(m => ({ default: m.EventsView })),
   memory: () => import("./components/MemoryModal").then(m => ({ default: m.MemoryModal })),
+  settings: () => import("./components/SettingsView").then(m => ({ default: m.SettingsView })),
 };
 const TaskMatrixView = lazy(viewLoaders.tasks);
 const HabitsView = lazy(viewLoaders.habits);
@@ -69,6 +71,7 @@ const WorkspacesView = lazy(viewLoaders.workspace);
 const RoutinesView = lazy(viewLoaders.routines);
 const EventsView = lazy(viewLoaders.events);
 const MemoryModal = lazy(viewLoaders.memory);
+const SettingsView = lazy(viewLoaders.settings);
 const prefetchViews = () => { for (const load of Object.values(viewLoaders)) load().catch(() => {}); };
 const PageFallback = () => <div className="page-loading" role="status" aria-label="Loading page" style={{ minHeight: "40vh" }} />;
 
@@ -133,14 +136,22 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Modals state
+  // Modals & settings page navigation state
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [settingsSection, setSettingsSection] = useState<SettingsSectionId>("ai");
+  const [settingsRequestNonce, setSettingsRequestNonce] = useState(0);
+  const openSettings = useCallback((section?: SettingsSectionId) => {
+    if (section) {
+      setSettingsSection(section);
+      setSettingsRequestNonce(n => n + 1);
+    }
+    setActiveTab("settings");
+  }, []);
   const [isMemoryOpen, setIsMemoryOpen] = useState(false);
   const [selectedMemoryId, setSelectedMemoryId] = useState<string | undefined>();
   const closeMemory = useCallback(() => setIsMemoryOpen(false), []);
   useEffect(() => {
-    const open = (event: Event) => { setSelectedMemoryId((event as CustomEvent<{ id?: string }>).detail?.id); setIsSettingsOpen(false); setIsMemoryOpen(true); };
+    const open = (event: Event) => { setSelectedMemoryId((event as CustomEvent<{ id?: string }>).detail?.id); setIsMemoryOpen(true); };
     window.addEventListener("synapse-open-memory", open);
     return () => window.removeEventListener("synapse-open-memory", open);
   }, []);
@@ -162,6 +173,7 @@ export const App: React.FC = () => {
       }
 
       setActiveTab(loc.tab);
+      setIsGlobalSearchOpen(false);
 
       setNavToast({
         title: detail.title || referenceTitle(detail.type, detail.id, undefined, state),
@@ -309,7 +321,7 @@ export const App: React.FC = () => {
         if (managedAuthEnabled && authSession.currentUser) {
           setProviderProxyAuth(accessToken);
           // Returning from Google's consent screen: finish connecting, then show the result in Settings.
-          finishGoogleConnect().then(result => { if (result && !disposed) setIsSettingsOpen(true); }).catch(() => {});
+          finishGoogleConnect().then(result => { if (result && !disposed) openSettings("connections"); }).catch(() => {});
           serverFeatures().then(async features => {
             if (!features.secrets || disposed) return;
             const stored = await getStoredKey();
@@ -514,6 +526,14 @@ export const App: React.FC = () => {
   // Global Keyboard Shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // ⌘K: Toggle Iris Voice Assistant overlay (preserve rich-text editor ⌘K link shortcut).
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        if (e.target instanceof HTMLElement && e.target.isContentEditable) return;
+        e.preventDefault();
+        setIsGlobalSearchOpen((prev) => !prev);
+        return;
+      }
+
       if (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input, textarea, select"))) return;
       // ⌘Z Undo (without shift)
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.code === "KeyZ") {
@@ -529,13 +549,6 @@ export const App: React.FC = () => {
       ) {
         e.preventDefault();
         handleRedo();
-        return;
-      }
-
-      // ⌘K: Real Semantic Global Search Omnibar
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setIsGlobalSearchOpen((prev) => !prev);
         return;
       }
 
@@ -573,15 +586,13 @@ export const App: React.FC = () => {
 
   if (!state) return <AppSkeleton />;
 
-  // Toggle Theme
-  const handleToggleTheme = () => {
-    const newTheme = state.theme === "dark" ? "light" : "dark";
-    if (newTheme === "dark") {
-      document.documentElement.classList.add("dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-    }
+  // Set / Toggle Theme
+  const handleSetTheme = (newTheme: "light" | "dark") => {
+    document.documentElement.classList.toggle("dark", newTheme === "dark");
     setState((prev) => (prev ? { ...prev, theme: newTheme } : null));
+  };
+  const handleToggleTheme = () => {
+    handleSetTheme(state.theme === "dark" ? "light" : "dark");
   };
 
   // Task Handlers
@@ -1086,7 +1097,7 @@ export const App: React.FC = () => {
   // Task AI Breakdown
   const handleTriggerAIBreakdown = async (task: Task) => {
     if (!state.openRouterKey) {
-      setIsSettingsOpen(true);
+      openSettings("ai");
       return;
     }
     try {
@@ -1104,10 +1115,10 @@ export const App: React.FC = () => {
 
   return (
     <div className="synapse-app h-[var(--app-viewport-height,100dvh)] overflow-hidden flex font-sans transition-colors duration-300 relative">
-      {syncError && !isSettingsOpen && (
+      {syncError && activeTab !== "settings" && (
         <div role="alert" className="fixed bottom-4 left-4 right-4 sm:left-auto sm:max-w-md z-50 rounded-2xl border border-line bg-raised dark:bg-slate-900 p-4 text-xs text-amber-900 dark:text-amber-200 shadow-lg">
           <p>{syncError}</p>
-          <button type="button" onClick={() => setIsSettingsOpen(true)} className="mt-2 font-semibold underline">
+          <button type="button" onClick={() => openSettings("data")} className="mt-2 font-semibold underline">
             Open sync settings
           </button>
         </div>
@@ -1124,7 +1135,7 @@ export const App: React.FC = () => {
         setActiveTab={setActiveTab}
         collapsed={isNarrow ? false : isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={() => openSettings()}
         mobileOpen={mobileNavOpen}
         onCloseMobile={() => setMobileNavOpen(false)}
       />
@@ -1147,7 +1158,7 @@ export const App: React.FC = () => {
         {/* Main Content Viewport */}
         <main id="main-content" className={`workspace-main flex-1 min-h-0 w-full ${isChatTab ? "flex flex-col overflow-hidden" : "overflow-y-auto"}`}>
           {isChatTab ? (
-            <ChatWorkspace conversation={conversation} state={state} messages={conversation.messages || state.chatHistory} onSaveNote={handleSaveKnowledge} onOpenSettings={() => setIsSettingsOpen(true)} externalError={chatLaunchError} />
+            <ChatWorkspace conversation={conversation} state={state} messages={conversation.messages || state.chatHistory} onSaveNote={handleSaveKnowledge} onOpenSettings={() => openSettings("ai")} externalError={chatLaunchError} />
           ) : (
             <div className={`workspace-page page-${activeTab} w-full mx-auto space-y-6`}>
               <Suspense fallback={<PageFallback />}>
@@ -1221,7 +1232,7 @@ export const App: React.FC = () => {
                   onSynthesizeAI={handleSynthesizeAI}
                   openRouterKey={state.openRouterKey}
                   selectedModel={state.selectedModel}
-                  onOpenSettings={() => setIsSettingsOpen(true)}
+                  onOpenSettings={() => openSettings("ai")}
                   onSaveKnowledge={handleSaveKnowledge}
                 />
               )}
@@ -1250,6 +1261,26 @@ export const App: React.FC = () => {
                   onClearInitialSelectedNote={() => setActiveEditKnowledge(null)}
                 />
               )}
+
+              {activeTab === "settings" && (
+                <SettingsView
+                  openRouterKey={state.openRouterKey}
+                  onSaveKey={handleSaveOpenRouterKey}
+                  selectedModel={state.selectedModel}
+                  onSelectModel={handleSelectModel}
+                  theme={state.theme}
+                  onSetTheme={handleSetTheme}
+                  askBeforeChanges={!!state.preferences?.askBeforeChanges}
+                  onAskBeforeChanges={value => setState(prev => prev ? { ...prev, preferences: { ...prev.preferences, askBeforeChanges: value } } : prev)}
+                  onOpenMemory={() => { setSelectedMemoryId(undefined); setIsMemoryOpen(true); }}
+                  onExportBackup={handleExportBackup}
+                  workspaceControls={cloudEnabled ? <CloudControls state={state} onImport={setState} /> : undefined}
+                  session={session}
+                  onOpenAuth={() => managedAuthEnabled ? setIsAuthModalOpen(true) : cloudEnabled ? window.location.assign("/signout-with-chatgpt?return_to=/") : setIsAuthModalOpen(true)}
+                  initialSection={settingsSection}
+                  sectionRequestNonce={settingsRequestNonce}
+                />
+              )}
               </Suspense>
             </div>
           )}
@@ -1259,7 +1290,7 @@ export const App: React.FC = () => {
       {/* ========================================================= */}
       {/* FLOATING BOTTOM "+ Add" BUTTON (Tabs other than Home)     */}
       {/* ========================================================= */}
-      {!isChatTab && activeTab !== "home" && !activeTab.startsWith("workspace") && (
+      {!isChatTab && activeTab !== "home" && activeTab !== "settings" && !activeTab.startsWith("workspace") && (
         <div className="quick-add-dock fixed bottom-6 right-6 z-30 flex flex-col items-end">
           {/* Quick Pop-up Menu */}
           {isQuickAddMenuOpen && (
@@ -1371,20 +1402,6 @@ export const App: React.FC = () => {
         openRouterKey={state.openRouterKey}
       />
 
-      <OpenRouterSettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        openRouterKey={state.openRouterKey}
-        onSaveKey={handleSaveOpenRouterKey}
-        selectedModel={state.selectedModel}
-        onSelectModel={handleSelectModel}
-        askBeforeChanges={!!state.preferences?.askBeforeChanges}
-        onAskBeforeChanges={value => setState(prev => prev ? { ...prev, preferences: { ...prev.preferences, askBeforeChanges: value } } : prev)}
-        onOpenMemory={() => { setIsSettingsOpen(false); setSelectedMemoryId(undefined); setIsMemoryOpen(true); }}
-        onExportBackup={handleExportBackup}
-        workspaceControls={cloudEnabled ? <CloudControls state={state} onImport={setState} /> : undefined}
-      />
-
       {isMemoryOpen && <Suspense fallback={null}><MemoryModal key={state.userId} state={state} onClose={closeMemory} selectedId={selectedMemoryId} status={conversation.memoryStatus} onChange={conversation.changeMemory} onOpenSource={id => { if (id !== state.conversationId && id !== "current") conversation.resume(id); setActiveTab("home"); setIsMemoryOpen(false); }} /></Suspense>}
 
       <TaskModal
@@ -1404,7 +1421,11 @@ export const App: React.FC = () => {
         onAddSubsection={handleAddSubsection}
         openRouterKey={state.openRouterKey}
         selectedModel={state.selectedModel}
-        onOpenSettings={() => setIsSettingsOpen(true)}
+        onOpenSettings={() => {
+          setIsTaskModalOpen(false);
+          setActiveEditTask(null);
+          openSettings("ai");
+        }}
       />
 
       <EventModal
@@ -1446,28 +1467,14 @@ export const App: React.FC = () => {
         onSessionChange={handleSessionChange}
       />}
 
-      <SemanticGlobalSearch
+      <IrisVoiceOverlay
         isOpen={isGlobalSearchOpen}
         onClose={() => setIsGlobalSearchOpen(false)}
-        brainState={state}
-        onSelectTask={(task) => {
-          setActiveTab("tasks");
-          setActiveEditTask(task);
-          setIsTaskModalOpen(true);
-        }}
-        onSelectHabit={(habit) => {
-          setActiveTab("habits");
-          openEditHabit(habit);
-        }}
-        onSelectJournal={() => {
-          setActiveTab("journal");
-        }}
-        onSelectKnowledge={(item) => {
-          setActiveTab("knowledge");
-          setActiveEditKnowledge(item);
-          setIsKnowledgeModalOpen(true);
-        }}
-        openRouterKey={state.openRouterKey}
+        onOpenFullChat={() => setActiveTab("home")}
+        conversation={conversation}
+        state={state}
+        messages={conversation.messages || state.chatHistory}
+        externalError={chatLaunchError}
       />
 
       <AuditLogModal

@@ -1,0 +1,768 @@
+/* Iris Voice Mode Overlay & Luminous Plasma-Cloud Sphere Orb */
+.iris-voice-backdrop {
+  background: radial-gradient(
+    circle at 50% 42%,
+    rgba(16, 24, 52, 0.88),
+    rgba(6, 7, 11, 0.96) 72%
+  );
+  backdrop-filter: blur(28px);
+  -webkit-backdrop-filter: blur(28px);
+  color: #f4f4f7;
+  animation: iris-overlay-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+:root:not(.dark) .iris-voice-backdrop {
+  background: radial-gradient(
+    circle at 50% 42%,
+    rgba(240, 246, 255, 0.92),
+    rgba(232, 238, 248, 0.96) 74%
+  );
+  color: #14161f;
+}
+
+.iris-voice-stage {
+  width: 100%;
+  height: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: max(18px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+  box-sizing: border-box;
+}
+
+/* Minimal Corner Top Bar */
+.iris-voice-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.iris-voice-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.iris-voice-title {
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+.iris-voice-state {
+  font-size: 12.5px;
+  font-weight: 500;
+  opacity: 0.6;
+  transition: opacity 180ms ease, color 180ms ease;
+}
+
+.iris-voice-state.is-listening {
+  color: #38bdf8;
+  opacity: 0.95;
+}
+
+.iris-voice-state.is-speaking {
+  color: #a78bfa;
+  opacity: 0.95;
+}
+
+:root:not(.dark) .iris-voice-state.is-listening {
+  color: #0284c7;
+}
+
+:root:not(.dark) .iris-voice-state.is-speaking {
+  color: #6d28d9;
+}
+
+.iris-voice-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.iris-ghost-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: currentColor;
+  opacity: 0.62;
+  transition: opacity 150ms ease, background-color 150ms ease;
+}
+
+.iris-ghost-btn:hover:not(:disabled),
+.iris-ghost-btn.is-active {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+:root:not(.dark) .iris-ghost-btn:hover:not(:disabled),
+:root:not(.dark) .iris-ghost-btn.is-active {
+  background: rgba(15, 23, 42, 0.07);
+}
+
+/* Voice Settings Popover */
+.iris-voice-popover {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 10px);
+  z-index: 40;
+  width: min(296px, calc(100vw - 32px));
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(20, 22, 30, 0.96);
+  color: #f4f4f7;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(20px);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  font-size: 12.5px;
+}
+
+:root:not(.dark) .iris-voice-popover {
+  border-color: rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.96);
+  color: #14161f;
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.14);
+}
+
+.iris-popover-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.iris-segmented {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+:root:not(.dark) .iris-segmented {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.iris-segmented button {
+  padding: 4px 9px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  opacity: 0.7;
+  transition: all 150ms ease;
+}
+
+.iris-segmented button.is-selected {
+  opacity: 1;
+  font-weight: 500;
+  background: rgba(255, 255, 255, 0.14);
+}
+
+:root:not(.dark) .iris-segmented button.is-selected {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+.iris-popover-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.iris-popover-field select {
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font-size: 12px;
+}
+
+:root:not(.dark) .iris-popover-field select {
+  border-color: rgba(15, 23, 42, 0.14);
+  background: rgba(15, 23, 42, 0.04);
+}
+
+.iris-popover-field input[type="range"] {
+  width: 100%;
+  accent-color: #60a5fa;
+}
+
+.iris-popover-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.iris-popover-check input {
+  accent-color: #60a5fa;
+}
+
+.iris-test-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  border-radius: 9px;
+  background: rgba(96, 165, 250, 0.16);
+  color: #93c5fd;
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 150ms ease;
+}
+
+:root:not(.dark) .iris-test-btn {
+  background: rgba(37, 99, 235, 0.1);
+  color: #1d4ed8;
+}
+
+.iris-test-btn:hover {
+  background: rgba(96, 165, 250, 0.24);
+}
+
+/* Center Stage */
+.iris-voice-center {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 12px 0;
+}
+
+.iris-orb-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Luminous Plasma-Cloud Sphere Orb */
+.iris-voice-orb {
+  position: relative;
+  border-radius: 999px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transform: scale(var(--orb-scale, 1));
+  transition: transform 95ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.iris-voice-orb.is-hero {
+  width: 216px;
+  height: 216px;
+}
+
+.iris-voice-orb.is-mini {
+  width: 34px;
+  height: 34px;
+}
+
+.iris-voice-orb:hover:not(:disabled) {
+  filter: brightness(1.06);
+}
+
+.iris-voice-orb:active:not(:disabled) {
+  transform: scale(calc(var(--orb-scale, 1) * 0.96));
+}
+
+.iris-orb-halo {
+  position: absolute;
+  inset: -26px;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle,
+    rgba(56, 189, 248, 0.34) 0%,
+    rgba(139, 92, 246, 0.22) 48%,
+    rgba(56, 189, 248, 0) 74%
+  );
+  filter: blur(20px);
+  opacity: calc(0.55 + var(--orb-level, 0) * 0.45);
+  animation: iris-halo-breathe 4.4s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.iris-orb-ripple {
+  position: absolute;
+  inset: -8px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(125, 211, 252, 0.28);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.iris-voice-orb.is-listening .iris-orb-ripple,
+.iris-voice-orb.is-speaking .iris-orb-ripple {
+  animation: iris-orb-pulse-ring 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.iris-orb-sphere {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  overflow: hidden;
+  background: radial-gradient(
+    circle at 50% 54%,
+    #050712 0%,
+    #0b1437 52%,
+    #2d46c8 86%,
+    #60a5fa 100%
+  );
+  box-shadow:
+    0 20px 60px rgba(37, 99, 235, 0.28),
+    0 0 42px rgba(139, 92, 246, 0.2),
+    inset 0 0 28px rgba(125, 211, 252, 0.35);
+}
+
+/* Soft Sky-Blue Cloud Mist (Image 1 inspiration) */
+.iris-orb-cloud-layer {
+  position: absolute;
+  inset: -20%;
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 30% 24%, rgba(240, 249, 255, 0.92) 0%, rgba(125, 211, 252, 0.62) 32%, transparent 64%),
+    radial-gradient(circle at 68% 78%, rgba(56, 189, 248, 0.55) 0%, rgba(99, 102, 241, 0.3) 44%, transparent 72%);
+  filter: blur(12px);
+  opacity: 0.84;
+  animation: iris-drift-cloud 11s ease-in-out infinite alternate;
+}
+
+/* Swirling Electric Cyan & Violet Plasma Waves (Image 2 inspiration) */
+.iris-orb-plasma-a,
+.iris-orb-plasma-b {
+  position: absolute;
+  inset: -14%;
+  border-radius: 44% 56% 52% 48% / 48% 44% 56% 52%;
+  mix-blend-mode: screen;
+  pointer-events: none;
+}
+
+.iris-orb-plasma-a {
+  background: conic-gradient(
+    from 20deg,
+    transparent 0deg,
+    rgba(56, 189, 248, 0.85) 65deg,
+    rgba(224, 242, 254, 0.9) 110deg,
+    transparent 175deg,
+    rgba(139, 92, 246, 0.78) 260deg,
+    transparent 340deg
+  );
+  filter: blur(14px);
+  animation: iris-swirl-a 9s linear infinite;
+}
+
+.iris-orb-plasma-b {
+  background: conic-gradient(
+    from 190deg,
+    transparent 0deg,
+    rgba(168, 85, 247, 0.85) 75deg,
+    rgba(96, 165, 250, 0.7) 140deg,
+    transparent 210deg,
+    rgba(56, 189, 248, 0.8) 295deg,
+    transparent 350deg
+  );
+  filter: blur(16px);
+  animation: iris-swirl-b 13s linear infinite reverse;
+}
+
+.iris-orb-core-glow {
+  position: absolute;
+  inset: 14%;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle at 52% 52%,
+    rgba(5, 8, 22, 0.76) 0%,
+    rgba(15, 23, 62, 0.32) 55%,
+    transparent 82%
+  );
+  transition: transform 240ms ease, opacity 240ms ease;
+}
+
+.iris-orb-rim {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  border: 1.5px solid rgba(224, 242, 254, 0.45);
+  box-shadow:
+    inset 0 8px 22px rgba(240, 249, 255, 0.5),
+    inset 0 -10px 26px rgba(139, 92, 246, 0.48);
+  pointer-events: none;
+}
+
+/* Phase Dynamics */
+.iris-voice-orb.is-listening .iris-orb-plasma-a {
+  animation-duration: 5.5s;
+}
+
+.iris-voice-orb.is-listening .iris-orb-halo {
+  background: radial-gradient(
+    circle,
+    rgba(56, 189, 248, 0.48) 0%,
+    rgba(59, 130, 246, 0.24) 50%,
+    transparent 76%
+  );
+}
+
+.iris-voice-orb.is-thinking .iris-orb-plasma-a,
+.iris-voice-orb.is-working .iris-orb-plasma-a,
+.iris-voice-orb.is-transcribing .iris-orb-plasma-a {
+  animation-duration: 2.8s;
+}
+
+.iris-voice-orb.is-thinking .iris-orb-plasma-b,
+.iris-voice-orb.is-working .iris-orb-plasma-b,
+.iris-voice-orb.is-transcribing .iris-orb-plasma-b {
+  animation-duration: 3.6s;
+}
+
+.iris-voice-orb.is-speaking .iris-orb-halo {
+  background: radial-gradient(
+    circle,
+    rgba(125, 211, 252, 0.42) 0%,
+    rgba(168, 85, 247, 0.34) 50%,
+    transparent 76%
+  );
+}
+
+.iris-voice-orb.is-speaking .iris-orb-core-glow {
+  opacity: 0.45;
+  transform: scale(0.88);
+}
+
+/* Clean Readout & Immediate Response */
+.iris-voice-readout {
+  width: 100%;
+  max-width: 560px;
+  min-height: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.iris-voice-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  margin-bottom: 12px;
+  border-radius: 999px;
+  background: rgba(239, 68, 68, 0.16);
+  color: #fca5a5;
+  font-size: 12.5px;
+}
+
+:root:not(.dark) .iris-voice-error {
+  color: #b91c1c;
+}
+
+.iris-caption-text {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.45;
+  font-weight: 450;
+  letter-spacing: -0.01em;
+}
+
+.iris-caption-interim {
+  opacity: 0.55;
+}
+
+.iris-caption-hint {
+  margin: 0;
+  font-size: 14.5px;
+  opacity: 0.58;
+}
+
+.iris-heard-line {
+  margin: 0 0 8px;
+  font-size: 13.5px;
+  opacity: 0.56;
+  font-style: italic;
+}
+
+.iris-response-scroll {
+  width: 100%;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: 2px 6px;
+  mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
+}
+
+.iris-response-prose {
+  font-size: 16.5px;
+  line-height: 1.55;
+  font-weight: 430;
+  text-align: center;
+}
+
+.iris-response-prose p {
+  margin: 0 0 8px;
+}
+
+.iris-response-prose p:last-child {
+  margin-bottom: 0;
+}
+
+.iris-response-prose ul,
+.iris-response-prose ol {
+  text-align: left;
+  display: inline-block;
+  margin: 6px auto;
+}
+
+.iris-inline-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  margin: 0 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  font-size: 0.86em;
+  vertical-align: baseline;
+  transition: background-color 150ms ease;
+}
+
+:root:not(.dark) .iris-inline-ref {
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.iris-inline-ref:hover {
+  background: rgba(96, 165, 250, 0.22);
+}
+
+.iris-action-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.iris-action-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: rgba(76, 195, 138, 0.14);
+  color: #6ee7b7;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+:root:not(.dark) .iris-action-pill {
+  background: rgba(47, 138, 87, 0.12);
+  color: #166534;
+}
+
+/* Bottom ChatGPT-Voice-Mode Controls */
+.iris-voice-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  flex-shrink: 0;
+}
+
+.iris-quiet-input-bar {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.07);
+}
+
+:root:not(.dark) .iris-quiet-input-bar {
+  border-color: rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.iris-quiet-input-bar input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 14px;
+}
+
+.iris-quiet-input-bar button {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #38bdf8;
+  color: #061224;
+}
+
+.iris-quiet-input-bar button:disabled {
+  opacity: 0.35;
+}
+
+.iris-control-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+
+.iris-ctrl-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.09);
+  color: currentColor;
+  transition: background-color 150ms ease, transform 120ms ease;
+}
+
+:root:not(.dark) .iris-ctrl-btn {
+  background: rgba(15, 23, 42, 0.07);
+}
+
+.iris-ctrl-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+:root:not(.dark) .iris-ctrl-btn:hover {
+  background: rgba(15, 23, 42, 0.12);
+}
+
+.iris-ctrl-btn.is-muted {
+  color: #f87171;
+}
+
+.iris-ctrl-btn.is-active {
+  background: rgba(96, 165, 250, 0.22);
+  color: #93c5fd;
+}
+
+:root:not(.dark) .iris-ctrl-btn.is-active {
+  color: #1d4ed8;
+}
+
+.iris-ctrl-primary {
+  width: 58px;
+  height: 58px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.14);
+  color: currentColor;
+  transition: all 160ms ease;
+}
+
+:root:not(.dark) .iris-ctrl-primary {
+  background: rgba(15, 23, 42, 0.1);
+}
+
+.iris-ctrl-primary.is-listening {
+  background: #38bdf8;
+  color: #051326;
+  box-shadow: 0 0 26px rgba(56, 189, 248, 0.45);
+}
+
+.iris-ctrl-close {
+  width: 58px;
+  height: 58px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+  transition: background-color 150ms ease, transform 120ms ease;
+}
+
+:root:not(.dark) .iris-ctrl-close {
+  background: rgba(220, 38, 38, 0.11);
+  color: #b91c1c;
+}
+
+.iris-ctrl-close:hover {
+  background: rgba(239, 68, 68, 0.28);
+}
+
+@keyframes iris-overlay-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes iris-halo-breathe {
+  0%, 100% { transform: scale(0.96); }
+  50% { transform: scale(1.06); }
+}
+
+@keyframes iris-drift-cloud {
+  0% { transform: translate(-4%, -3%) rotate(0deg) scale(1); }
+  100% { transform: translate(5%, 4%) rotate(18deg) scale(1.08); }
+}
+
+@keyframes iris-swirl-a {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes iris-swirl-b {
+  to { transform: rotate(-360deg); }
+}
+
+@keyframes iris-orb-pulse-ring {
+  0% { transform: scale(0.96); opacity: 0.6; }
+  100% { transform: scale(1.26); opacity: 0; }
+}
+
+@media (max-width: 640px) {
+  .iris-voice-orb.is-hero {
+    width: 176px;
+    height: 176px;
+  }
+  .iris-caption-text {
+    font-size: 16px;
+  }
+  .iris-response-prose {
+    font-size: 15.5px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iris-voice-backdrop,
+  .iris-orb-halo,
+  .iris-orb-ripple,
+  .iris-orb-cloud-layer,
+  .iris-orb-plasma-a,
+  .iris-orb-plasma-b {
+    animation: none !important;
+  }
+}

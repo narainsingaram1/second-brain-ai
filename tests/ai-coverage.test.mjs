@@ -36,6 +36,8 @@ const COVERAGE = {
   workoutPlans: { create: 'create_workout_plan', update: 'update_workout_plan', delete: 'delete_workout_plan' },
   routines: { create: 'create_routine', update: 'update_routine', delete: 'delete_routine' },
   progressPhotos: { create: 'log_progress_photo', update: 'update_progress_photo', delete: 'delete_progress_photo' },
+  nutritionLogs: { create: 'log_food', update: 'update_food_log', delete: 'delete_food_log' },
+  customFoods: { create: 'create_custom_food', update: 'update_custom_food', delete: 'delete_custom_food' },
   // Left to the app, on purpose:
   'study.documents': { exempt: 'Uploaded files: the user uploads them; their text is stored apart from records and removed by the app.' },
   'study.folders': { exempt: 'Folders that organize uploaded course files, which only exist through uploads.' },

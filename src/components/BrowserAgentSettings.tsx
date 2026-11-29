@@ -41,54 +41,56 @@ export function BrowserAgentSettings() {
   };
   const toggle = () => { const next = !enabled; setBrowserAgentEnabled(next); setEnabled(next); };
 
-  return <section className="p-3.5 rounded-2xl border border-line space-y-2" aria-labelledby="browser-agent-heading">
-    <h4 id="browser-agent-heading" className="text-xs font-bold text-ink flex items-center gap-1.5">
-      <MousePointerClick className="w-4 h-4 text-muted" aria-hidden="true" />
-      Browser agent
-    </h4>
-    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-normal">
-      Lets the assistant open sites and do things for you in Chrome, where you're already signed in: search, compare, fill in forms, add to carts.
-      It works in its own tab group, never types passwords or card numbers, and asks you before buying, sending, posting or deleting anything.
-    </p>
-    {status === "checking" && <p className="text-[11px] text-slate-400" role="status">Checking for the extension…</p>}
-    {native && status === "unavailable" && <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
-      <p className="font-bold text-ink">Connect Chrome to this app</p>
-      <ol className="list-decimal pl-4 space-y-0.5">
-        <li>Install the Synapse Browser Agent extension in Chrome (<code>chrome://extensions</code> → Developer mode → Load unpacked → the <code>extension</code> folder).</li>
-        <li><button type="button" onClick={() => void installLink()} className="underline font-bold">{link?.hostInstalled ? "Reconnect Chrome" : "Connect Chrome"}</button> — lets Chrome start Synapse for that extension only.</li>
+  return <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="browser-agent-heading">
+    <div>
+      <h4 id="browser-agent-heading" className="text-[14.5px] font-medium text-ink flex items-center gap-2">
+        <MousePointerClick className="w-4 h-4 text-muted" aria-hidden="true" />
+        Browser agent
+      </h4>
+      <p className="text-[13px] text-muted leading-relaxed mt-1">
+        Lets the assistant open sites and do things for you in Chrome, where you're already signed in: search, compare, fill in forms, add to carts.
+        It works in its own tab group, never types passwords or card numbers, and asks you before buying, sending, posting or deleting anything.
+      </p>
+    </div>
+    {status === "checking" && <p className="text-xs text-muted" role="status">Checking for the extension…</p>}
+    {native && status === "unavailable" && <div className="text-[13px] text-secondary space-y-2 rounded-lg bg-raised/50 border border-line p-3.5">
+      <p className="font-medium text-ink">Connect Chrome to this app</p>
+      <ol className="list-decimal pl-4 space-y-1 text-xs leading-relaxed">
+        <li>Install the Synapse Browser Agent extension in Chrome (<code className="font-mono">chrome://extensions</code> → Developer mode → Load unpacked → the <code className="font-mono">extension</code> folder).</li>
+        <li><button type="button" onClick={() => void installLink()} className="underline font-medium text-ink">{link?.hostInstalled ? "Reconnect Chrome" : "Connect Chrome"}</button> — lets Chrome start Synapse for that extension only.</li>
         <li>In the extension's menu, turn on <em>Connect to the Synapse desktop app</em>.</li>
       </ol>
-      <button type="button" onClick={() => void check()} className="text-[11px] font-bold px-2.5 py-1 rounded-full border border-line">Check again</button>
+      <button type="button" onClick={() => void check()} className="text-xs font-medium px-3 py-1.5 rounded-lg border border-line bg-panel hover:bg-raised transition-colors">Check again</button>
     </div>}
-    {!native && status === "unavailable" && <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-1">
-      <p className="font-bold text-ink">The Synapse Browser Agent extension isn't installed in this browser.</p>
-      <ol className="list-decimal pl-4 space-y-0.5">
-        <li>In Chrome, open <code>chrome://extensions</code> and turn on Developer mode.</li>
-        <li>Click <em>Load unpacked</em> and choose the <code>extension</code> folder of the Synapse project.</li>
+    {!native && status === "unavailable" && <div className="text-[13px] text-secondary space-y-2 rounded-lg bg-raised/50 border border-line p-3.5">
+      <p className="font-medium text-ink">The Synapse Browser Agent extension isn't installed in this browser.</p>
+      <ol className="list-decimal pl-4 space-y-1 text-xs leading-relaxed">
+        <li>In Chrome, open <code className="font-mono">chrome://extensions</code> and turn on Developer mode.</li>
+        <li>Click <em>Load unpacked</em> and choose the <code className="font-mono">extension</code> folder of the Synapse project.</li>
         <li>Reload this page, then come back here and connect.</li>
       </ol>
-      <button type="button" onClick={() => void check()} className="text-[11px] font-bold px-2.5 py-1 rounded-full border border-line">Check again</button>
+      <button type="button" onClick={() => void check()} className="text-xs font-medium px-3 py-1.5 rounded-lg border border-line bg-panel hover:bg-raised transition-colors">Check again</button>
     </div>}
     {status === "not_paired" && <button type="button" onClick={() => void connect()} disabled={pairing}
-      className="px-3 py-2 rounded-xl border border-line text-xs font-bold">{pairing ? "Waiting for your approval…" : "Connect to this browser"}</button>}
-    {status === "ready" && <label className="flex items-center justify-between gap-3 text-xs text-ink">
-      <span><strong>Connected.</strong> Use the browser when I ask for something on a website</span>
+      className="px-3.5 py-2 rounded-lg border border-line text-xs font-medium hover:bg-raised transition-colors">{pairing ? "Waiting for your approval…" : "Connect to this browser"}</button>}
+    {status === "ready" && <label className="flex items-center justify-between gap-4 py-1 text-[13px] text-ink cursor-pointer">
+      <span><strong className="font-medium">Connected.</strong> <span className="text-secondary">Use the browser when I ask for something on a website</span></span>
       <input type="checkbox" role="switch" checked={enabled} onChange={toggle} aria-label="Let the assistant use this browser" />
     </label>}
-    {status === "ready" && enabled && <details className="text-[11px] text-slate-500 dark:text-slate-400">
-      <summary className="cursor-pointer font-bold text-ink">Where it may act</summary>
-      <div className="space-y-2 pt-2">
-        <label className="block">Never act on these sites
+    {status === "ready" && enabled && <details className="text-xs text-muted pt-1 border-t border-line">
+      <summary className="cursor-pointer font-medium text-ink py-1">Where it may act</summary>
+      <div className="space-y-3 pt-2">
+        <label className="block text-secondary">Never act on these sites
           <input key={`d${policy.deniedHosts.join()}`} defaultValue={policy.deniedHosts.join(", ")} onBlur={hostField("deniedHosts")}
-            placeholder="bank.com, work-intranet.com" className="mt-1 w-full px-2 py-1 rounded-lg border border-line bg-transparent text-ink" />
+            placeholder="bank.com, work-intranet.com" className="mt-1.5 w-full px-3 py-2 rounded-lg border border-line bg-raised text-ink text-xs font-mono" />
         </label>
-        <label className="block">Ask before every change on these sites
+        <label className="block text-secondary">Ask before every change on these sites
           <input key={`c${policy.confirmHosts.join()}`} defaultValue={policy.confirmHosts.join(", ")} onBlur={hostField("confirmHosts")}
-            placeholder="github.com, mail.google.com" className="mt-1 w-full px-2 py-1 rounded-lg border border-line bg-transparent text-ink" />
+            placeholder="github.com, mail.google.com" className="mt-1.5 w-full px-3 py-2 rounded-lg border border-line bg-raised text-ink text-xs font-mono" />
         </label>
-        <p>Buying, sending, posting, deleting and merging always wait for you, on every site. Passwords and card numbers are always yours to type.</p>
+        <p className="leading-relaxed">Buying, sending, posting, deleting and merging always wait for you, on every site. Passwords and card numbers are always yours to type.</p>
       </div>
     </details>}
-    {message && <p className="text-[11px] text-slate-500" role="status">{message}</p>}
+    {message && <p className="text-xs text-muted" role="status">{message}</p>}
   </section>;
 }

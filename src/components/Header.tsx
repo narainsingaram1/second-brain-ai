@@ -108,7 +108,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="text"
             readOnly
             value={searchQuery}
-            placeholder="Search... ⌘K"
+            placeholder="Ask Iris... ⌘K"
             className="w-full bg-transparent text-xs text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-none font-medium cursor-pointer"
           />
           <span className="text-[11px] text-slate-400 hidden sm:inline ml-1 font-mono">⌘K</span>

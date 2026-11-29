@@ -705,6 +705,7 @@ export class AutonomousBrainAgent {
         fresh.workspaces !== lastLiveState.workspaces || fresh.study !== lastLiveState.study ||
         fresh.healthDays !== lastLiveState.healthDays || fresh.workouts !== lastLiveState.workouts ||
         fresh.workoutPlans !== lastLiveState.workoutPlans || fresh.progressPhotos !== lastLiveState.progressPhotos ||
+        fresh.nutritionLogs !== lastLiveState.nutritionLogs || fresh.customFoods !== lastLiveState.customFoods ||
         fresh.routines !== lastLiveState.routines ||
         fresh.sections !== lastLiveState.sections || fresh.subsections !== lastLiveState.subsections ||
         fresh.noteFolders !== lastLiveState.noteFolders;

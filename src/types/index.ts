@@ -77,6 +77,131 @@ export interface HealthProfile {
   startWeightKg?: number;
   /** Optional height in cm. */
   heightCm?: number;
+  /** Daily nutrition & macro targets. */
+  nutrition?: NutritionGoals;
+}
+
+export type MealSlot = 'breakfast' | 'lunch' | 'dinner' | 'snack';
+
+export type FoodSource = 'usda' | 'openfoodfacts' | 'builtin' | 'custom';
+
+/** Canonical nutrient map. Amounts are kcal, g, mg, or mcg depending on the nutrient key. */
+export interface NutrientMap {
+  calories?: number;
+  proteinG?: number;
+  carbsG?: number;
+  fatG?: number;
+  fiberG?: number;
+  sugarG?: number;
+  addedSugarG?: number;
+  saturatedFatG?: number;
+  monounsaturatedFatG?: number;
+  polyunsaturatedFatG?: number;
+  transFatG?: number;
+  cholesterolMg?: number;
+  sodiumMg?: number;
+  potassiumMg?: number;
+  calciumMg?: number;
+  ironMg?: number;
+  magnesiumMg?: number;
+  phosphorusMg?: number;
+  zincMg?: number;
+  copperMg?: number;
+  manganeseMg?: number;
+  seleniumMcg?: number;
+  vitaminAMcg?: number;
+  vitaminCMg?: number;
+  vitaminDMcg?: number;
+  vitaminEMg?: number;
+  vitaminKMcg?: number;
+  vitaminB1Mg?: number;
+  vitaminB2Mg?: number;
+  vitaminB3Mg?: number;
+  vitaminB5Mg?: number;
+  vitaminB6Mg?: number;
+  vitaminB9Mcg?: number;
+  vitaminB12Mcg?: number;
+  cholineMg?: number;
+  waterG?: number;
+  caffeineMg?: number;
+  alcoholG?: number;
+}
+
+export interface NutritionGoals {
+  calories?: number;
+  proteinG?: number;
+  carbsG?: number;
+  fatG?: number;
+  fiberG?: number;
+  sugarMaxG?: number;
+  saturatedFatMaxG?: number;
+  sodiumMaxMg?: number;
+  potassiumMg?: number;
+  cholesterolMaxMg?: number;
+  waterMl?: number;
+  /** How macros were edited in the UI ('grams' or 'percent'). */
+  macroMode?: 'grams' | 'percent';
+}
+
+export interface FoodPortion {
+  label: string;
+  grams: number;
+}
+
+export interface FoodItem {
+  id: string;
+  name: string;
+  brand?: string;
+  category?: string;
+  barcode?: string;
+  source: FoodSource;
+  nutrientsPer100g: NutrientMap;
+  portions: FoodPortion[];
+}
+
+/** One logged food entry on a calendar day (collection nutritionLogs). */
+export interface NutritionLog {
+  id: string;
+  /** Local date, YYYY-MM-DD. */
+  date: string;
+  meal: MealSlot;
+  foodId: string;
+  name: string;
+  brand?: string;
+  source: FoodSource;
+  /** User-entered quantity in `unit`. */
+  amount: number;
+  /** Portion label, e.g. "g", "oz", "1 cup", "1 serving (170 g)". */
+  unit: string;
+  /** Total gram weight of this entry. */
+  grams: number;
+  /** Scaled nutrient totals for this entry (not per 100g). */
+  nutrients: NutrientMap;
+  /** Optional nutrients per 100g so editing amount re-scales cleanly. */
+  per100g?: NutrientMap;
+  /** Optional saved portion choices for quick re-editing. */
+  portions?: FoodPortion[];
+  /** Optional local 24-hour time "HH:mm". */
+  time?: string;
+  note?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** User-created custom food or saved recipe (collection customFoods). */
+export interface CustomFood {
+  id: string;
+  name: string;
+  brand?: string;
+  category?: string;
+  barcode?: string;
+  servingLabel: string;
+  servingGrams: number;
+  nutrientsPer100g: NutrientMap;
+  portions?: FoodPortion[];
+  favorite?: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type ProgressPhotoPose = 'front' | 'side' | 'back' | 'flexed' | 'other';
@@ -675,7 +800,7 @@ export interface AuditLogEntry {
   timestamp: string;
   timeString: string;
   action: string;
-  entityType: 'task' | 'habit' | 'journal' | 'knowledge' | 'section' | 'tracker' | 'event' | 'course' | 'document' | 'deck' | 'quiz' | 'health' | 'workout' | 'workout_plan' | 'progress_photo' | 'workspace' | 'folder' | 'routine';
+  entityType: 'task' | 'habit' | 'journal' | 'knowledge' | 'section' | 'tracker' | 'event' | 'course' | 'document' | 'deck' | 'quiz' | 'health' | 'workout' | 'workout_plan' | 'progress_photo' | 'nutrition_log' | 'custom_food' | 'workspace' | 'folder' | 'routine';
   entityTitle: string;
   details?: string;
   canUndo: boolean;
@@ -759,6 +884,8 @@ export interface BrainState {
   workouts?: WorkoutSession[];
   workoutPlans?: WorkoutPlan[];
   progressPhotos?: ProgressPhoto[];
+  nutritionLogs?: NutritionLog[];
+  customFoods?: CustomFood[];
   workspaces?: Workspace[];
   study?: StudyState;
   noteFolders?: NoteFolder[];

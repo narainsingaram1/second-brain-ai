@@ -170,9 +170,11 @@ export function Sidebar({
       <div className="sidebar-bottom">
         <button
           className="sidebar-settings"
+          aria-current={activeTab === "settings" ? "page" : undefined}
           onClick={() => {
             onCloseMobile?.();
-            onOpenSettings?.();
+            if (onOpenSettings) onOpenSettings();
+            else selectTab("settings");
           }}
           title="Settings"
         >

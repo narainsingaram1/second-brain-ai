@@ -3252,6 +3252,8 @@ const RECORD_COLLECTIONS = [
 	"workouts",
 	"workoutPlans",
 	"progressPhotos",
+	"nutritionLogs",
+	"customFoods",
 	"noteFolders",
 	"routines",
 	"conversations",
@@ -5630,7 +5632,9 @@ const NOUN = {
 	health: ["health day", "health days"],
 	workout: ["workout", "workouts"],
 	workout_plan: ["training plan", "training plans"],
-	progress_photo: ["progress photo", "progress photos"]
+	progress_photo: ["progress photo", "progress photos"],
+	nutrition_log: ["food log", "food logs"],
+	custom_food: ["custom food", "custom foods"]
 };
 const noun = (type, many = false) => NOUN[String(type)]?.[many ? 1 : 0] || (many ? "records" : "record");
 const quote = (text) => `“${String(text).trim().slice(0, 80)}”`;
@@ -5877,430 +5881,8 @@ function describeResult(name, args, output) {
 	}
 	return {};
 }
-// src/utils/health.ts
-init_imageInput();
-const HEALTH_METRICS = [
-	{
-		key: "steps",
-		label: "Steps",
-		unit: "steps",
-		agg: "sum",
-		min: 0,
-		max: 15e4,
-		decimals: 0,
-		hae: ["step_count"],
-		description: "Steps walked."
-	},
-	{
-		key: "activeKcal",
-		label: "Active energy",
-		unit: "kcal",
-		agg: "sum",
-		min: 0,
-		max: 1e4,
-		decimals: 0,
-		hae: ["active_energy"],
-		description: "Active calories burned."
-	},
-	{
-		key: "basalKcal",
-		label: "Resting energy",
-		unit: "kcal",
-		agg: "sum",
-		min: 0,
-		max: 6e3,
-		decimals: 0,
-		hae: ["basal_energy_burned"],
-		description: "Resting calories burned."
-	},
-	{
-		key: "exerciseMin",
-		label: "Exercise",
-		unit: "min",
-		agg: "sum",
-		min: 0,
-		max: 1440,
-		decimals: 0,
-		hae: ["apple_exercise_time"],
-		description: "Apple Watch exercise minutes."
-	},
-	{
-		key: "standHours",
-		label: "Stand hours",
-		unit: "h",
-		agg: "sum",
-		min: 0,
-		max: 24,
-		decimals: 0,
-		hae: ["apple_stand_hour"],
-		description: "Hours with at least a minute of standing."
-	},
-	{
-		key: "distanceKm",
-		label: "Walking + running",
-		unit: "km",
-		agg: "sum",
-		min: 0,
-		max: 300,
-		decimals: 1,
-		hae: ["walking_running_distance"],
-		description: "Walking and running distance in km."
-	},
-	{
-		key: "flights",
-		label: "Flights climbed",
-		unit: "floors",
-		agg: "sum",
-		min: 0,
-		max: 500,
-		decimals: 0,
-		hae: ["flights_climbed"],
-		description: "Flights of stairs climbed."
-	},
-	{
-		key: "daylightMin",
-		label: "Time in daylight",
-		unit: "min",
-		agg: "sum",
-		min: 0,
-		max: 1440,
-		decimals: 0,
-		hae: ["time_in_daylight"],
-		description: "Minutes spent in daylight."
-	},
-	{
-		key: "restingHr",
-		label: "Resting heart rate",
-		unit: "bpm",
-		agg: "avg",
-		min: 25,
-		max: 150,
-		decimals: 0,
-		hae: ["resting_heart_rate"],
-		description: "Resting heart rate in beats per minute."
-	},
-	{
-		key: "hrv",
-		label: "HRV",
-		unit: "ms",
-		agg: "avg",
-		min: 3,
-		max: 300,
-		decimals: 0,
-		hae: ["heart_rate_variability"],
-		description: "Heart rate variability (SDNN) in milliseconds."
-	},
-	{
-		key: "walkingHr",
-		label: "Walking heart rate",
-		unit: "bpm",
-		agg: "avg",
-		min: 40,
-		max: 200,
-		decimals: 0,
-		hae: ["walking_heart_rate_average"],
-		description: "Average heart rate while walking."
-	},
-	{
-		key: "maxHr",
-		label: "Highest heart rate",
-		unit: "bpm",
-		agg: "max",
-		min: 60,
-		max: 230,
-		decimals: 0,
-		hae: [],
-		description: "Highest heart rate recorded that day."
-	},
-	{
-		key: "respRate",
-		label: "Respiratory rate",
-		unit: "br/min",
-		agg: "avg",
-		min: 5,
-		max: 40,
-		decimals: 1,
-		hae: ["respiratory_rate"],
-		description: "Breaths per minute, measured during sleep."
-	},
-	{
-		key: "spo2",
-		label: "Blood oxygen",
-		unit: "%",
-		agg: "avg",
-		min: 70,
-		max: 100,
-		decimals: 0,
-		hae: ["blood_oxygen_saturation"],
-		description: "Blood oxygen saturation in percent."
-	},
-	{
-		key: "wristTempC",
-		label: "Sleeping wrist temperature",
-		unit: "°C",
-		agg: "avg",
-		min: 25,
-		max: 42,
-		decimals: 2,
-		hae: ["apple_sleeping_wrist_temperature"],
-		description: "Wrist temperature during sleep in °C."
-	},
-	{
-		key: "vo2max",
-		label: "Cardio fitness (VO₂ max)",
-		unit: "ml/kg/min",
-		agg: "last",
-		min: 10,
-		max: 95,
-		decimals: 1,
-		hae: ["vo2_max"],
-		description: "Estimated VO2 max."
-	},
-	{
-		key: "weightKg",
-		label: "Weight",
-		unit: "kg",
-		agg: "last",
-		min: 20,
-		max: 400,
-		decimals: 2,
-		hae: ["weight_body_mass"],
-		description: "Body weight in kg."
-	},
-	{
-		key: "bodyFatPct",
-		label: "Body fat",
-		unit: "%",
-		agg: "last",
-		min: 2,
-		max: 70,
-		decimals: 1,
-		hae: ["body_fat_percentage"],
-		description: "Body fat percentage."
-	},
-	{
-		key: "waistCm",
-		label: "Waist",
-		unit: "cm",
-		agg: "last",
-		min: 30,
-		max: 250,
-		decimals: 1,
-		hae: [],
-		description: "Waist circumference in cm."
-	},
-	{
-		key: "chestCm",
-		label: "Chest",
-		unit: "cm",
-		agg: "last",
-		min: 40,
-		max: 250,
-		decimals: 1,
-		hae: [],
-		description: "Chest circumference in cm."
-	},
-	{
-		key: "armCm",
-		label: "Arm",
-		unit: "cm",
-		agg: "last",
-		min: 15,
-		max: 100,
-		decimals: 1,
-		hae: [],
-		description: "Arm circumference in cm."
-	},
-	{
-		key: "hipCm",
-		label: "Hips",
-		unit: "cm",
-		agg: "last",
-		min: 40,
-		max: 250,
-		decimals: 1,
-		hae: [],
-		description: "Hip circumference in cm."
-	},
-	{
-		key: "thighCm",
-		label: "Thigh",
-		unit: "cm",
-		agg: "last",
-		min: 25,
-		max: 150,
-		decimals: 1,
-		hae: [],
-		description: "Thigh circumference in cm."
-	},
-	{
-		key: "sleepMin",
-		label: "Sleep",
-		unit: "min",
-		agg: "sum",
-		min: 0,
-		max: 1200,
-		decimals: 0,
-		hae: [],
-		description: "Minutes asleep in the night that ended this morning."
-	},
-	{
-		key: "inBedMin",
-		label: "Time in bed",
-		unit: "min",
-		agg: "sum",
-		min: 0,
-		max: 1440,
-		decimals: 0,
-		hae: [],
-		description: "Minutes in bed."
-	},
-	{
-		key: "deepMin",
-		label: "Deep sleep",
-		unit: "min",
-		agg: "sum",
-		min: 0,
-		max: 600,
-		decimals: 0,
-		hae: [],
-		description: "Minutes of deep sleep."
-	},
-	{
-		key: "remMin",
-		label: "REM sleep",
-		unit: "min",
-		agg: "sum",
-		min: 0,
-		max: 600,
-		decimals: 0,
-		hae: [],
-		description: "Minutes of REM sleep."
-	},
-	{
-		key: "coreMin",
-		label: "Core sleep",
-		unit: "min",
-		agg: "sum",
-		min: 0,
-		max: 1e3,
-		decimals: 0,
-		hae: [],
-		description: "Minutes of core (light) sleep."
-	},
-	{
-		key: "awakeMin",
-		label: "Awake in bed",
-		unit: "min",
-		agg: "sum",
-		min: 0,
-		max: 600,
-		decimals: 0,
-		hae: [],
-		description: "Minutes awake during the night."
-	}
-];
-const HEALTH_METRIC_KEYS = HEALTH_METRICS.map((m) => m.key);
-const METRIC_BY_KEY = new Map(HEALTH_METRICS.map((m) => [m.key, m]));
-const healthMetric = (key) => METRIC_BY_KEY.get(key);
-const healthDayId = (date) => `health-${date}`;
-const DATE$1 = /^\d{4}-\d{2}-\d{2}$/;
-const LOCAL_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
-const isHealthDate = (value) => {
-	if (typeof value !== "string" || !DATE$1.test(value)) return false;
-	const time = Date.parse(`${value}T12:00:00Z`);
-	return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
-};
-/** A value rounded to the metric's precision, or undefined when it is not a plausible reading. */
-function cleanMetric(key, value) {
-	const def = METRIC_BY_KEY.get(key);
-	const n = typeof value === "string" && value.trim() ? Number(value) : value;
-	if (!def || typeof n !== "number" || !Number.isFinite(n) || n < def.min || n > def.max) return void 0;
-	const f = 10 ** def.decimals;
-	return Math.round(n * f) / f;
-}
-function cleanTags(value) {
-	if (!Array.isArray(value)) return [];
-	const seen = /* @__PURE__ */ new Set();
-	const tags = [];
-	for (const raw of value) {
-		if (typeof raw !== "string") continue;
-		const tag = raw.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 40);
-		if (tag && !seen.has(tag)) {
-			seen.add(tag);
-			tags.push(tag);
-		}
-		if (tags.length >= 20) break;
-	}
-	return tags;
-}
-function cleanWorkout(value) {
-	if (!value || typeof value !== "object") return void 0;
-	const w = value;
-	const minutes = typeof w.minutes === "number" && Number.isFinite(w.minutes) ? Math.round(w.minutes) : NaN;
-	if (typeof w.start !== "string" || !LOCAL_TIME.test(w.start) || !(minutes > 0 && minutes <= 1440)) return void 0;
-	const num = (v, lo, hi, d = 0) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v * 10 ** d) / 10 ** d : void 0;
-	const workout = {
-		id: typeof w.id === "string" && w.id ? w.id.slice(0, 120) : `${w.start}|${String(w.type || "")}`,
-		type: typeof w.type === "string" && w.type.trim() ? w.type.trim().slice(0, 60) : "Workout",
-		start: w.start,
-		minutes
-	};
-	const energy = num(w.energyKcal, 0, 1e4), distance = num(w.distanceKm, 0, 500, 2), avg = num(w.avgHr, 30, 230), max = num(w.maxHr, 30, 240);
-	if (energy !== void 0) workout.energyKcal = energy;
-	if (distance !== void 0) workout.distanceKm = distance;
-	if (avg !== void 0) workout.avgHr = avg;
-	if (max !== void 0) workout.maxHr = max;
-	return workout;
-}
-/** A stored or received day in canonical shape, or undefined if it is not a usable day. */
-function normalizeHealthDay(value) {
-	if (!value || typeof value !== "object") return void 0;
-	const d = value;
-	if (!isHealthDate(d.date)) return void 0;
-	const metrics = {};
-	const raw = d.metrics && typeof d.metrics === "object" ? d.metrics : {};
-	for (const key of HEALTH_METRIC_KEYS) {
-		const v = cleanMetric(key, raw[key]);
-		if (v !== void 0) metrics[key] = v;
-	}
-	const day = {
-		id: healthDayId(d.date),
-		date: d.date,
-		metrics,
-		updatedAt: typeof d.updatedAt === "string" ? d.updatedAt : (/* @__PURE__ */ new Date()).toISOString()
-	};
-	if (typeof d.sleepStart === "string" && LOCAL_TIME.test(d.sleepStart)) day.sleepStart = d.sleepStart;
-	if (typeof d.sleepEnd === "string" && LOCAL_TIME.test(d.sleepEnd)) day.sleepEnd = d.sleepEnd;
-	const workouts = Array.isArray(d.workouts) ? d.workouts.map(cleanWorkout).filter((w) => !!w).slice(0, 30) : [];
-	if (workouts.length) day.workouts = workouts;
-	const tags = cleanTags(d.tags);
-	if (tags.length) day.tags = tags;
-	if (typeof d.note === "string" && d.note.trim()) day.note = d.note.trim().slice(0, 2e3);
-	if (typeof d.source === "string" && d.source.trim()) day.source = d.source.trim().slice(0, 80);
-	return day;
-}
-new Map(HEALTH_METRICS.flatMap((m) => m.hae.map((name) => [name, m.key])));
-function normalizeHealthProfile(value) {
-	if (!value || typeof value !== "object") return void 0;
-	const p = value;
-	const int = (v, lo, hi) => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : void 0;
-	const profile = {};
-	const sleep = int(p.sleepGoalMin, 240, 720), steps = int(p.stepGoal, 1e3, 5e4), maxHr = int(p.maxHr, 120, 230), born = int(p.birthYear, 1900, 2030);
-	if (sleep !== void 0) profile.sleepGoalMin = sleep;
-	if (steps !== void 0) profile.stepGoal = steps;
-	if (maxHr !== void 0) profile.maxHr = maxHr;
-	if (born !== void 0) profile.birthYear = born;
-	if (p.sex === "female" || p.sex === "male") profile.sex = p.sex;
-	if (p.weightUnit === "kg" || p.weightUnit === "lb") profile.weightUnit = p.weightUnit;
-	if (p.lengthUnit === "cm" || p.lengthUnit === "in") profile.lengthUnit = p.lengthUnit;
-	if (typeof p.goalWeightKg === "number" && Number.isFinite(p.goalWeightKg) && p.goalWeightKg >= 20 && p.goalWeightKg <= 400) profile.goalWeightKg = Math.round(p.goalWeightKg * 100) / 100;
-	if (typeof p.startWeightKg === "number" && Number.isFinite(p.startWeightKg) && p.startWeightKg >= 20 && p.startWeightKg <= 400) profile.startWeightKg = Math.round(p.startWeightKg * 100) / 100;
-	if (typeof p.heightCm === "number" && Number.isFinite(p.heightCm) && p.heightCm >= 90 && p.heightCm <= 260) profile.heightCm = Math.round(p.heightCm * 10) / 10;
-	return Object.keys(profile).length ? profile : void 0;
-}
-// src/utils/exercises.ts
-const EXERCISES = [
+// src/data/exercises.json
+var exercises_default = [
 	[
 		"3_4_Sit-Up",
 		"3/4 Sit-Up",
@@ -18977,7 +18559,10 @@ const EXERCISES = [
 		"isolation",
 		2
 	]
-].map(([id, name, category, equipment, primary, secondary, level, force, mechanic, images]) => ({
+];
+// src/utils/exercises.ts
+init_imageInput();
+const EXERCISES = exercises_default.map(([id, name, category, equipment, primary, secondary, level, force, mechanic, images]) => ({
 	id,
 	name,
 	category,
@@ -19276,7 +18861,7 @@ function fmtWeight(kg, unit, withUnit = true) {
 	const v = Math.round(toUnit(kg, unit) * 10) / 10;
 	return `${Number.isInteger(v) ? v : v.toFixed(1)}${withUnit ? ` ${unit}` : ""}`;
 }
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const DATE$1 = /^\d{4}-\d{2}-\d{2}$/;
 const num = (v, lo, hi, digits = 3) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v * 10 ** digits) / 10 ** digits : void 0;
 const text$1 = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : void 0;
 const SET_KINDS = [
@@ -19317,7 +18902,7 @@ function normalizeWorkoutExercise(value) {
 function normalizeWorkout(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const w = value;
-	const id = text$1(w.id, 200), date = typeof w.date === "string" && DATE.test(w.date) ? w.date : void 0;
+	const id = text$1(w.id, 200), date = typeof w.date === "string" && DATE$1.test(w.date) ? w.date : void 0;
 	if (!id || !date) return void 0;
 	const now = (/* @__PURE__ */ new Date()).toISOString();
 	const out = {
@@ -19878,6 +19463,1306 @@ function trainingSummaryForAssistant(workouts, plans, days, today, unit, goalWei
 		})),
 		recentSessions: recent
 	};
+}
+// src/utils/nutrition.ts
+const NUTRIENTS = [
+	{
+		key: "calories",
+		label: "Calories",
+		shortLabel: "Cal",
+		unit: "kcal",
+		group: "macros",
+		decimals: 0,
+		defaultTarget: 2e3
+	},
+	{
+		key: "proteinG",
+		label: "Protein",
+		shortLabel: "Protein",
+		unit: "g",
+		group: "macros",
+		decimals: 1,
+		defaultTarget: 150
+	},
+	{
+		key: "carbsG",
+		label: "Carbohydrates",
+		shortLabel: "Carbs",
+		unit: "g",
+		group: "macros",
+		decimals: 1,
+		defaultTarget: 225
+	},
+	{
+		key: "fatG",
+		label: "Total Fat",
+		shortLabel: "Fat",
+		unit: "g",
+		group: "macros",
+		decimals: 1,
+		defaultTarget: 65
+	},
+	{
+		key: "fiberG",
+		label: "Dietary Fiber",
+		shortLabel: "Fiber",
+		unit: "g",
+		group: "macros",
+		decimals: 1,
+		defaultTarget: 34,
+		femaleTarget: 28
+	},
+	{
+		key: "sugarG",
+		label: "Total Sugars",
+		shortLabel: "Sugar",
+		unit: "g",
+		group: "macros",
+		decimals: 1,
+		defaultTarget: 50,
+		isLimit: true
+	},
+	{
+		key: "addedSugarG",
+		label: "Added Sugars",
+		shortLabel: "Added Sugar",
+		unit: "g",
+		group: "macros",
+		decimals: 1,
+		defaultTarget: 36,
+		femaleTarget: 25,
+		isLimit: true
+	},
+	{
+		key: "saturatedFatG",
+		label: "Saturated Fat",
+		shortLabel: "Sat Fat",
+		unit: "g",
+		group: "lipids",
+		decimals: 1,
+		defaultTarget: 22,
+		isLimit: true
+	},
+	{
+		key: "monounsaturatedFatG",
+		label: "Monounsaturated Fat",
+		shortLabel: "MUFA",
+		unit: "g",
+		group: "lipids",
+		decimals: 1
+	},
+	{
+		key: "polyunsaturatedFatG",
+		label: "Polyunsaturated Fat",
+		shortLabel: "PUFA",
+		unit: "g",
+		group: "lipids",
+		decimals: 1
+	},
+	{
+		key: "transFatG",
+		label: "Trans Fat",
+		shortLabel: "Trans Fat",
+		unit: "g",
+		group: "lipids",
+		decimals: 2,
+		defaultTarget: 2,
+		isLimit: true
+	},
+	{
+		key: "cholesterolMg",
+		label: "Cholesterol",
+		shortLabel: "Chol",
+		unit: "mg",
+		group: "lipids",
+		decimals: 0,
+		defaultTarget: 300,
+		isLimit: true
+	},
+	{
+		key: "sodiumMg",
+		label: "Sodium",
+		shortLabel: "Sodium",
+		unit: "mg",
+		group: "minerals",
+		decimals: 0,
+		defaultTarget: 2300,
+		isLimit: true
+	},
+	{
+		key: "potassiumMg",
+		label: "Potassium",
+		shortLabel: "Potassium",
+		unit: "mg",
+		group: "minerals",
+		decimals: 0,
+		defaultTarget: 3400,
+		femaleTarget: 2600
+	},
+	{
+		key: "calciumMg",
+		label: "Calcium",
+		shortLabel: "Calcium",
+		unit: "mg",
+		group: "minerals",
+		decimals: 0,
+		defaultTarget: 1e3
+	},
+	{
+		key: "ironMg",
+		label: "Iron",
+		shortLabel: "Iron",
+		unit: "mg",
+		group: "minerals",
+		decimals: 1,
+		defaultTarget: 8,
+		femaleTarget: 18
+	},
+	{
+		key: "magnesiumMg",
+		label: "Magnesium",
+		shortLabel: "Magnesium",
+		unit: "mg",
+		group: "minerals",
+		decimals: 0,
+		defaultTarget: 420,
+		femaleTarget: 320
+	},
+	{
+		key: "phosphorusMg",
+		label: "Phosphorus",
+		shortLabel: "Phosphorus",
+		unit: "mg",
+		group: "minerals",
+		decimals: 0,
+		defaultTarget: 700
+	},
+	{
+		key: "zincMg",
+		label: "Zinc",
+		shortLabel: "Zinc",
+		unit: "mg",
+		group: "minerals",
+		decimals: 1,
+		defaultTarget: 11,
+		femaleTarget: 8
+	},
+	{
+		key: "copperMg",
+		label: "Copper",
+		shortLabel: "Copper",
+		unit: "mg",
+		group: "minerals",
+		decimals: 2,
+		defaultTarget: .9
+	},
+	{
+		key: "manganeseMg",
+		label: "Manganese",
+		shortLabel: "Manganese",
+		unit: "mg",
+		group: "minerals",
+		decimals: 2,
+		defaultTarget: 2.3,
+		femaleTarget: 1.8
+	},
+	{
+		key: "seleniumMcg",
+		label: "Selenium",
+		shortLabel: "Selenium",
+		unit: "mcg",
+		group: "minerals",
+		decimals: 1,
+		defaultTarget: 55
+	},
+	{
+		key: "vitaminAMcg",
+		label: "Vitamin A",
+		shortLabel: "Vit A",
+		unit: "mcg",
+		group: "vitamins",
+		decimals: 0,
+		defaultTarget: 900,
+		femaleTarget: 700
+	},
+	{
+		key: "vitaminCMg",
+		label: "Vitamin C",
+		shortLabel: "Vit C",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 1,
+		defaultTarget: 90,
+		femaleTarget: 75
+	},
+	{
+		key: "vitaminDMcg",
+		label: "Vitamin D",
+		shortLabel: "Vit D",
+		unit: "mcg",
+		group: "vitamins",
+		decimals: 1,
+		defaultTarget: 15
+	},
+	{
+		key: "vitaminEMg",
+		label: "Vitamin E",
+		shortLabel: "Vit E",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 1,
+		defaultTarget: 15
+	},
+	{
+		key: "vitaminKMcg",
+		label: "Vitamin K",
+		shortLabel: "Vit K",
+		unit: "mcg",
+		group: "vitamins",
+		decimals: 1,
+		defaultTarget: 120,
+		femaleTarget: 90
+	},
+	{
+		key: "vitaminB1Mg",
+		label: "Thiamin (B1)",
+		shortLabel: "Vit B1",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 2,
+		defaultTarget: 1.2,
+		femaleTarget: 1.1
+	},
+	{
+		key: "vitaminB2Mg",
+		label: "Riboflavin (B2)",
+		shortLabel: "Vit B2",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 2,
+		defaultTarget: 1.3,
+		femaleTarget: 1.1
+	},
+	{
+		key: "vitaminB3Mg",
+		label: "Niacin (B3)",
+		shortLabel: "Vit B3",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 1,
+		defaultTarget: 16,
+		femaleTarget: 14
+	},
+	{
+		key: "vitaminB5Mg",
+		label: "Pantothenic Acid (B5)",
+		shortLabel: "Vit B5",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 2,
+		defaultTarget: 5
+	},
+	{
+		key: "vitaminB6Mg",
+		label: "Vitamin B6",
+		shortLabel: "Vit B6",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 2,
+		defaultTarget: 1.3
+	},
+	{
+		key: "vitaminB9Mcg",
+		label: "Folate (B9)",
+		shortLabel: "Folate",
+		unit: "mcg",
+		group: "vitamins",
+		decimals: 0,
+		defaultTarget: 400
+	},
+	{
+		key: "vitaminB12Mcg",
+		label: "Vitamin B12",
+		shortLabel: "Vit B12",
+		unit: "mcg",
+		group: "vitamins",
+		decimals: 2,
+		defaultTarget: 2.4
+	},
+	{
+		key: "cholineMg",
+		label: "Choline",
+		shortLabel: "Choline",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 0,
+		defaultTarget: 550,
+		femaleTarget: 425
+	},
+	{
+		key: "waterG",
+		label: "Water from food",
+		shortLabel: "Food Water",
+		unit: "g",
+		group: "other",
+		decimals: 0
+	},
+	{
+		key: "caffeineMg",
+		label: "Caffeine",
+		shortLabel: "Caffeine",
+		unit: "mg",
+		group: "other",
+		decimals: 0,
+		defaultTarget: 400,
+		isLimit: true
+	},
+	{
+		key: "alcoholG",
+		label: "Alcohol",
+		shortLabel: "Alcohol",
+		unit: "g",
+		group: "other",
+		decimals: 1
+	}
+];
+NUTRIENTS.map((n) => n.key);
+new Map(NUTRIENTS.map((n) => [n.key, n]));
+const MEAL_SLOTS = [
+	{
+		id: "breakfast",
+		label: "Breakfast"
+	},
+	{
+		id: "lunch",
+		label: "Lunch"
+	},
+	{
+		id: "dinner",
+		label: "Dinner"
+	},
+	{
+		id: "snack",
+		label: "Snacks"
+	}
+];
+const DEFAULT_NUTRITION_GOALS = {
+	calories: 2e3,
+	proteinG: 150,
+	carbsG: 200,
+	fatG: 67,
+	fiberG: 30,
+	sugarMaxG: 50,
+	saturatedFatMaxG: 22,
+	sodiumMaxMg: 2300,
+	potassiumMg: 3400,
+	cholesterolMaxMg: 300,
+	waterMl: 2500,
+	macroMode: "grams"
+};
+const roundN = (v, decimals) => {
+	const f = 10 ** decimals;
+	return Math.round(v * f) / f;
+};
+function cleanNutrientMap(raw) {
+	const out = {};
+	if (!raw || typeof raw !== "object") return out;
+	const obj = raw;
+	for (const def of NUTRIENTS) {
+		const val = obj[def.key];
+		if (typeof val !== "number" || !Number.isFinite(val) || val < 0 || val > 5e5) continue;
+		if (val === 0 && def.key !== "calories") continue;
+		out[def.key] = roundN(val, def.key === "calories" ? 1 : Math.max(2, def.decimals));
+	}
+	return out;
+}
+function scaleNutrients(per100g, grams) {
+	const factor = Math.max(0, grams) / 100;
+	const out = {};
+	for (const def of NUTRIENTS) {
+		const base = per100g[def.key];
+		if (typeof base !== "number" || !Number.isFinite(base) || base < 0) continue;
+		const scaled = base * factor;
+		if (scaled === 0 && def.key !== "calories") continue;
+		out[def.key] = roundN(scaled, def.key === "calories" ? 1 : Math.max(2, def.decimals));
+	}
+	return out;
+}
+function sumNutrients(logs) {
+	const totals = {};
+	for (const log of logs) for (const def of NUTRIENTS) {
+		const val = log.nutrients[def.key];
+		if (typeof val === "number" && Number.isFinite(val) && val > 0) totals[def.key] = (totals[def.key] || 0) + val;
+	}
+	const out = {};
+	for (const def of NUTRIENTS) {
+		const v = totals[def.key];
+		if (v !== void 0) out[def.key] = roundN(v, def.key === "calories" ? 0 : Math.max(1, def.decimals));
+	}
+	if (out.calories === void 0 && logs.length > 0) out.calories = 0;
+	return out;
+}
+function normalizePortions(raw) {
+	if (!Array.isArray(raw)) return [];
+	const seen = /* @__PURE__ */ new Set();
+	const out = [];
+	for (const item of raw) {
+		if (!item || typeof item !== "object") continue;
+		const obj = item;
+		const label = typeof obj.label === "string" ? obj.label.trim().slice(0, 64) : "";
+		const grams = typeof obj.grams === "number" && Number.isFinite(obj.grams) && obj.grams > 0 && obj.grams <= 1e4 ? roundN(obj.grams, 2) : void 0;
+		if (!label || !grams) continue;
+		const key = `${label.toLowerCase()}|${grams}`;
+		if (seen.has(key)) continue;
+		seen.add(key);
+		out.push({
+			label,
+			grams
+		});
+		if (out.length >= 12) break;
+	}
+	return out;
+}
+function normalizeNutritionGoals(raw) {
+	if (!raw || typeof raw !== "object") return void 0;
+	const g = raw;
+	const num = (v, lo, hi, dec = 0) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? roundN(v, dec) : void 0;
+	const out = {};
+	const calories = num(g.calories, 400, 12e3);
+	const proteinG = num(g.proteinG, 10, 800, 1);
+	const carbsG = num(g.carbsG, 0, 1500, 1);
+	const fatG = num(g.fatG, 5, 500, 1);
+	const fiberG = num(g.fiberG, 0, 200, 1);
+	const sugarMaxG = num(g.sugarMaxG, 0, 500, 1);
+	const saturatedFatMaxG = num(g.saturatedFatMaxG, 0, 250, 1);
+	const sodiumMaxMg = num(g.sodiumMaxMg, 200, 15e3);
+	const potassiumMg = num(g.potassiumMg, 200, 15e3);
+	const cholesterolMaxMg = num(g.cholesterolMaxMg, 0, 3e3);
+	const waterMl = num(g.waterMl, 250, 12e3);
+	if (calories !== void 0) out.calories = calories;
+	if (proteinG !== void 0) out.proteinG = proteinG;
+	if (carbsG !== void 0) out.carbsG = carbsG;
+	if (fatG !== void 0) out.fatG = fatG;
+	if (fiberG !== void 0) out.fiberG = fiberG;
+	if (sugarMaxG !== void 0) out.sugarMaxG = sugarMaxG;
+	if (saturatedFatMaxG !== void 0) out.saturatedFatMaxG = saturatedFatMaxG;
+	if (sodiumMaxMg !== void 0) out.sodiumMaxMg = sodiumMaxMg;
+	if (potassiumMg !== void 0) out.potassiumMg = potassiumMg;
+	if (cholesterolMaxMg !== void 0) out.cholesterolMaxMg = cholesterolMaxMg;
+	if (waterMl !== void 0) out.waterMl = waterMl;
+	if (g.macroMode === "grams" || g.macroMode === "percent") out.macroMode = g.macroMode;
+	return Object.keys(out).length ? out : void 0;
+}
+const VALID_MEALS = /* @__PURE__ */ new Set([
+	"breakfast",
+	"lunch",
+	"dinner",
+	"snack"
+]);
+const VALID_SOURCES = /* @__PURE__ */ new Set([
+	"usda",
+	"openfoodfacts",
+	"builtin",
+	"custom"
+]);
+function normalizeNutritionLog(raw) {
+	if (!raw || typeof raw !== "object") return void 0;
+	const r = raw;
+	const id = typeof r.id === "string" && r.id.trim() ? r.id.trim().slice(0, 180) : "";
+	if (!id || !isHealthDate(r.date)) return void 0;
+	const meal = VALID_MEALS.has(r.meal) ? r.meal : "snack";
+	const name = typeof r.name === "string" ? r.name.trim().slice(0, 200) : "";
+	if (!name) return void 0;
+	const amount = typeof r.amount === "number" && Number.isFinite(r.amount) && r.amount > 0 && r.amount <= 5e4 ? roundN(r.amount, 2) : 1;
+	const grams = typeof r.grams === "number" && Number.isFinite(r.grams) && r.grams > 0 && r.grams <= 5e4 ? roundN(r.grams, 2) : 100;
+	const unit = typeof r.unit === "string" && r.unit.trim() ? r.unit.trim().slice(0, 64) : "g";
+	const foodId = typeof r.foodId === "string" && r.foodId.trim() ? r.foodId.trim().slice(0, 120) : `food-${id}`;
+	const source = VALID_SOURCES.has(String(r.source)) ? r.source : "custom";
+	const nutrients = cleanNutrientMap(r.nutrients);
+	if (nutrients.calories === void 0) {
+		const est = (nutrients.proteinG || 0) * 4 + (nutrients.carbsG || 0) * 4 + (nutrients.fatG || 0) * 9;
+		nutrients.calories = roundN(est, 1);
+	}
+	const now = (/* @__PURE__ */ new Date()).toISOString();
+	const out = {
+		id,
+		date: r.date,
+		meal,
+		foodId,
+		name,
+		source,
+		amount,
+		unit,
+		grams,
+		nutrients,
+		createdAt: typeof r.createdAt === "string" ? r.createdAt : now,
+		updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : now
+	};
+	if (typeof r.brand === "string" && r.brand.trim()) out.brand = r.brand.trim().slice(0, 120);
+	if (r.per100g && typeof r.per100g === "object") {
+		const p100 = cleanNutrientMap(r.per100g);
+		if (Object.keys(p100).length) out.per100g = p100;
+	}
+	const portions = normalizePortions(r.portions);
+	if (portions.length) out.portions = portions;
+	if (typeof r.time === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(r.time)) out.time = r.time;
+	if (typeof r.note === "string" && r.note.trim()) out.note = r.note.trim().slice(0, 1e3);
+	return out;
+}
+function normalizeCustomFood(raw) {
+	if (!raw || typeof raw !== "object") return void 0;
+	const r = raw;
+	const id = typeof r.id === "string" && r.id.trim() ? r.id.trim().slice(0, 180) : "";
+	const name = typeof r.name === "string" ? r.name.trim().slice(0, 160) : "";
+	if (!id || !name) return void 0;
+	const servingLabel = typeof r.servingLabel === "string" && r.servingLabel.trim() ? r.servingLabel.trim().slice(0, 64) : "1 serving";
+	const servingGrams = typeof r.servingGrams === "number" && Number.isFinite(r.servingGrams) && r.servingGrams > 0 && r.servingGrams <= 1e4 ? roundN(r.servingGrams, 2) : 100;
+	const nutrientsPer100g = cleanNutrientMap(r.nutrientsPer100g);
+	if (nutrientsPer100g.calories === void 0) nutrientsPer100g.calories = 0;
+	const now = (/* @__PURE__ */ new Date()).toISOString();
+	const out = {
+		id,
+		name,
+		servingLabel,
+		servingGrams,
+		nutrientsPer100g,
+		createdAt: typeof r.createdAt === "string" ? r.createdAt : now,
+		updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : now
+	};
+	if (typeof r.brand === "string" && r.brand.trim()) out.brand = r.brand.trim().slice(0, 120);
+	if (typeof r.category === "string" && r.category.trim()) out.category = r.category.trim().slice(0, 80);
+	if (typeof r.barcode === "string" && r.barcode.trim()) out.barcode = r.barcode.trim().slice(0, 40);
+	const portions = normalizePortions(r.portions);
+	if (portions.length) out.portions = portions;
+	if (r.favorite === true) out.favorite = true;
+	return out;
+}
+function customFoodToFoodItem(food) {
+	const portions = [{
+		label: food.servingLabel,
+		grams: food.servingGrams
+	}, ...food.portions || []];
+	return {
+		id: food.id,
+		name: food.name,
+		brand: food.brand,
+		category: food.category || "Custom Food",
+		barcode: food.barcode,
+		source: "custom",
+		nutrientsPer100g: food.nutrientsPer100g,
+		portions: ensureStandardPortions(portions)
+	};
+}
+function ensureStandardPortions(portions) {
+	const out = [];
+	const seen = /* @__PURE__ */ new Set();
+	const add = (label, grams) => {
+		const k = `${label.toLowerCase()}|${roundN(grams, 2)}`;
+		if (!seen.has(k) && grams > 0) {
+			seen.add(k);
+			out.push({
+				label,
+				grams: roundN(grams, 2)
+			});
+		}
+	};
+	for (const p of portions) add(p.label, p.grams);
+	add("100 g", 100);
+	add("g", 1);
+	add("oz", 28.35);
+	return out;
+}
+function effectiveNutritionTargets(profile) {
+	const g = profile?.nutrition || {};
+	const female = profile?.sex === "female";
+	const calories = g.calories ?? DEFAULT_NUTRITION_GOALS.calories;
+	const proteinG = g.proteinG ?? DEFAULT_NUTRITION_GOALS.proteinG;
+	const carbsG = g.carbsG ?? DEFAULT_NUTRITION_GOALS.carbsG;
+	const fatG = g.fatG ?? DEFAULT_NUTRITION_GOALS.fatG;
+	const fiberG = g.fiberG ?? (female ? 28 : 34);
+	const sugarMaxG = g.sugarMaxG ?? DEFAULT_NUTRITION_GOALS.sugarMaxG;
+	const saturatedFatMaxG = g.saturatedFatMaxG ?? DEFAULT_NUTRITION_GOALS.saturatedFatMaxG;
+	const sodiumMaxMg = g.sodiumMaxMg ?? DEFAULT_NUTRITION_GOALS.sodiumMaxMg;
+	const potassiumMg = g.potassiumMg ?? (female ? 2600 : 3400);
+	const cholesterolMaxMg = g.cholesterolMaxMg ?? DEFAULT_NUTRITION_GOALS.cholesterolMaxMg;
+	const waterMl = g.waterMl ?? DEFAULT_NUTRITION_GOALS.waterMl;
+	const nutrients = {};
+	for (const def of NUTRIENTS) {
+		const fallback = female && def.femaleTarget !== void 0 ? def.femaleTarget : def.defaultTarget;
+		if (fallback !== void 0) nutrients[def.key] = fallback;
+	}
+	nutrients.calories = calories;
+	nutrients.proteinG = proteinG;
+	nutrients.carbsG = carbsG;
+	nutrients.fatG = fatG;
+	nutrients.fiberG = fiberG;
+	nutrients.sugarG = sugarMaxG;
+	nutrients.saturatedFatG = saturatedFatMaxG;
+	nutrients.sodiumMg = sodiumMaxMg;
+	nutrients.potassiumMg = potassiumMg;
+	nutrients.cholesterolMg = cholesterolMaxMg;
+	return {
+		calories,
+		proteinG,
+		carbsG,
+		fatG,
+		fiberG,
+		sugarMaxG,
+		saturatedFatMaxG,
+		sodiumMaxMg,
+		potassiumMg,
+		cholesterolMaxMg,
+		waterMl,
+		nutrients
+	};
+}
+function dailyNutritionSummary(logs, date, profile) {
+	const dayLogs = logs.filter((l) => l.date === date);
+	const totals = sumNutrients(dayLogs);
+	const targets = effectiveNutritionTargets(profile);
+	const byMeal = {
+		breakfast: {
+			logs: [],
+			totals: {}
+		},
+		lunch: {
+			logs: [],
+			totals: {}
+		},
+		dinner: {
+			logs: [],
+			totals: {}
+		},
+		snack: {
+			logs: [],
+			totals: {}
+		}
+	};
+	for (const l of dayLogs) byMeal[l.meal].logs.push(l);
+	for (const m of MEAL_SLOTS) byMeal[m.id].totals = sumNutrients(byMeal[m.id].logs);
+	const pCal = (totals.proteinG || 0) * 4;
+	const cCal = (totals.carbsG || 0) * 4;
+	const fCal = (totals.fatG || 0) * 9;
+	const macroTotalCal = pCal + cCal + fCal;
+	const macroEnergyPct = macroTotalCal > 0 ? {
+		protein: Math.round(pCal / macroTotalCal * 100),
+		carbs: Math.round(cCal / macroTotalCal * 100),
+		fat: Math.round(fCal / macroTotalCal * 100)
+	} : {
+		protein: 0,
+		carbs: 0,
+		fat: 0
+	};
+	const progress = NUTRIENTS.map((def) => {
+		const value = totals[def.key] || 0;
+		const target = targets.nutrients[def.key];
+		const pct = target && target > 0 ? Math.round(value / target * 100) : void 0;
+		let status = "none";
+		if (target && target > 0) {
+			if (def.isLimit) status = value > target ? "over" : value >= target * .85 ? "progress" : "met";
+			else status = value >= target ? "met" : "progress";
+		}
+		const contributors = dayLogs.map((l) => ({
+			id: l.id,
+			name: l.name,
+			meal: l.meal,
+			amount: l.nutrients[def.key] || 0
+		})).filter((c) => c.amount > 0).sort((a, b) => b.amount - a.amount);
+		return {
+			def,
+			value,
+			target,
+			pct,
+			status,
+			contributors
+		};
+	});
+	const consumed = Math.round(totals.calories || 0);
+	const target = targets.calories;
+	return {
+		date,
+		logs: dayLogs,
+		totals,
+		netCarbsG: roundN(Math.max(0, (totals.carbsG || 0) - (totals.fiberG || 0)), 1),
+		targets,
+		macroEnergyPct,
+		byMeal,
+		progress,
+		calorieBalance: {
+			consumed,
+			target,
+			remaining: target - consumed,
+			pct: target > 0 ? Math.round(consumed / target * 100) : 0
+		}
+	};
+}
+function nutritionTrends(logs, rangeDays, endDate, profile) {
+	const byDate = /* @__PURE__ */ new Map();
+	for (const l of logs) {
+		const arr = byDate.get(l.date) || [];
+		arr.push(l);
+		byDate.set(l.date, arr);
+	}
+	const targets = effectiveNutritionTargets(profile);
+	const start = addDays$3(endDate, -(rangeDays - 1));
+	const series = [];
+	for (let d = start; d <= endDate; d = addDays$3(d, 1)) {
+		const dayLogs = byDate.get(d);
+		if (!dayLogs?.length) {
+			series.push({
+				date: d,
+				logged: false
+			});
+			continue;
+		}
+		const t = sumNutrients(dayLogs);
+		series.push({
+			date: d,
+			logged: true,
+			calories: Math.round(t.calories || 0),
+			proteinG: roundN(t.proteinG || 0, 1),
+			carbsG: roundN(t.carbsG || 0, 1),
+			fatG: roundN(t.fatG || 0, 1),
+			fiberG: roundN(t.fiberG || 0, 1),
+			sugarG: roundN(t.sugarG || 0, 1),
+			sodiumMg: Math.round(t.sodiumMg || 0)
+		});
+	}
+	const logged = series.filter((p) => p.logged);
+	const avg = (pick) => {
+		const vals = logged.map(pick).filter((v) => v !== void 0);
+		return vals.length ? roundN(vals.reduce((a, b) => a + b, 0) / vals.length, 1) : void 0;
+	};
+	let streak = 0;
+	let cursor = byDate.has(endDate) ? endDate : addDays$3(endDate, -1);
+	while (byDate.has(cursor) && streak < 3650) {
+		streak++;
+		cursor = addDays$3(cursor, -1);
+	}
+	const onTargetDays = logged.filter((p) => p.calories !== void 0 && Math.abs(p.calories - targets.calories) <= targets.calories * .12).length;
+	const proteinHitDays = logged.filter((p) => p.proteinG !== void 0 && p.proteinG >= targets.proteinG * .9).length;
+	return {
+		series,
+		loggedDays: logged.length,
+		streak,
+		avgCalories: avg((p) => p.calories),
+		avgProteinG: avg((p) => p.proteinG),
+		avgCarbsG: avg((p) => p.carbsG),
+		avgFatG: avg((p) => p.fatG),
+		avgFiberG: avg((p) => p.fiberG),
+		avgSodiumMg: avg((p) => p.sodiumMg),
+		onTargetDays,
+		proteinHitDays
+	};
+}
+function nutritionSummaryForAssistant(logs, customFoods, healthDays, profile, date) {
+	const summary = dailyNutritionSummary(logs, date, profile);
+	const trends = nutritionTrends(logs, 7, date, profile);
+	const healthDay = healthDays.find((d) => d.date === date);
+	const keyMicros = summary.progress.filter((p) => [
+		"fiberG",
+		"sugarG",
+		"saturatedFatG",
+		"sodiumMg",
+		"potassiumMg",
+		"calciumMg",
+		"ironMg",
+		"vitaminCMg",
+		"vitaminDMcg",
+		"vitaminB12Mcg"
+	].includes(p.def.key)).map((p) => ({
+		key: p.def.key,
+		label: p.def.label,
+		unit: p.def.unit,
+		value: p.value,
+		target: p.target,
+		pct: p.pct,
+		isLimit: !!p.def.isLimit
+	}));
+	return {
+		date,
+		targets: {
+			calories: summary.targets.calories,
+			proteinG: summary.targets.proteinG,
+			carbsG: summary.targets.carbsG,
+			fatG: summary.targets.fatG,
+			fiberG: summary.targets.fiberG,
+			sugarMaxG: summary.targets.sugarMaxG,
+			sodiumMaxMg: summary.targets.sodiumMaxMg,
+			waterMl: summary.targets.waterMl
+		},
+		today: {
+			entries: summary.logs.length,
+			calories: summary.calorieBalance.consumed,
+			caloriesRemaining: summary.calorieBalance.remaining,
+			proteinG: summary.totals.proteinG || 0,
+			carbsG: summary.totals.carbsG || 0,
+			netCarbsG: summary.netCarbsG,
+			fatG: summary.totals.fatG || 0,
+			fiberG: summary.totals.fiberG || 0,
+			sugarG: summary.totals.sugarG || 0,
+			sodiumMg: summary.totals.sodiumMg || 0,
+			waterMl: healthDay?.metrics.waterMl || 0,
+			macroEnergyPct: summary.macroEnergyPct,
+			meals: Object.fromEntries(MEAL_SLOTS.map((m) => [m.id, summary.byMeal[m.id].logs.map((l) => ({
+				id: l.id,
+				name: l.name,
+				amount: l.amount,
+				unit: l.unit,
+				grams: l.grams,
+				calories: l.nutrients.calories || 0,
+				proteinG: l.nutrients.proteinG || 0,
+				carbsG: l.nutrients.carbsG || 0,
+				fatG: l.nutrients.fatG || 0
+			}))])),
+			keyNutrients: keyMicros
+		},
+		last7Days: {
+			loggedDays: trends.loggedDays,
+			streak: trends.streak,
+			avgCalories: trends.avgCalories,
+			avgProteinG: trends.avgProteinG,
+			avgCarbsG: trends.avgCarbsG,
+			avgFatG: trends.avgFatG,
+			avgFiberG: trends.avgFiberG,
+			avgSodiumMg: trends.avgSodiumMg
+		},
+		customFoodsCount: customFoods.length
+	};
+}
+// src/utils/health.ts
+const HEALTH_METRICS = [
+	{
+		key: "steps",
+		label: "Steps",
+		unit: "steps",
+		agg: "sum",
+		min: 0,
+		max: 15e4,
+		decimals: 0,
+		hae: ["step_count"],
+		description: "Steps walked."
+	},
+	{
+		key: "activeKcal",
+		label: "Active energy",
+		unit: "kcal",
+		agg: "sum",
+		min: 0,
+		max: 1e4,
+		decimals: 0,
+		hae: ["active_energy"],
+		description: "Active calories burned."
+	},
+	{
+		key: "basalKcal",
+		label: "Resting energy",
+		unit: "kcal",
+		agg: "sum",
+		min: 0,
+		max: 6e3,
+		decimals: 0,
+		hae: ["basal_energy_burned"],
+		description: "Resting calories burned."
+	},
+	{
+		key: "exerciseMin",
+		label: "Exercise",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 1440,
+		decimals: 0,
+		hae: ["apple_exercise_time"],
+		description: "Apple Watch exercise minutes."
+	},
+	{
+		key: "standHours",
+		label: "Stand hours",
+		unit: "h",
+		agg: "sum",
+		min: 0,
+		max: 24,
+		decimals: 0,
+		hae: ["apple_stand_hour"],
+		description: "Hours with at least a minute of standing."
+	},
+	{
+		key: "distanceKm",
+		label: "Walking + running",
+		unit: "km",
+		agg: "sum",
+		min: 0,
+		max: 300,
+		decimals: 1,
+		hae: ["walking_running_distance"],
+		description: "Walking and running distance in km."
+	},
+	{
+		key: "flights",
+		label: "Flights climbed",
+		unit: "floors",
+		agg: "sum",
+		min: 0,
+		max: 500,
+		decimals: 0,
+		hae: ["flights_climbed"],
+		description: "Flights of stairs climbed."
+	},
+	{
+		key: "daylightMin",
+		label: "Time in daylight",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 1440,
+		decimals: 0,
+		hae: ["time_in_daylight"],
+		description: "Minutes spent in daylight."
+	},
+	{
+		key: "restingHr",
+		label: "Resting heart rate",
+		unit: "bpm",
+		agg: "avg",
+		min: 25,
+		max: 150,
+		decimals: 0,
+		hae: ["resting_heart_rate"],
+		description: "Resting heart rate in beats per minute."
+	},
+	{
+		key: "hrv",
+		label: "HRV",
+		unit: "ms",
+		agg: "avg",
+		min: 3,
+		max: 300,
+		decimals: 0,
+		hae: ["heart_rate_variability"],
+		description: "Heart rate variability (SDNN) in milliseconds."
+	},
+	{
+		key: "walkingHr",
+		label: "Walking heart rate",
+		unit: "bpm",
+		agg: "avg",
+		min: 40,
+		max: 200,
+		decimals: 0,
+		hae: ["walking_heart_rate_average"],
+		description: "Average heart rate while walking."
+	},
+	{
+		key: "maxHr",
+		label: "Highest heart rate",
+		unit: "bpm",
+		agg: "max",
+		min: 60,
+		max: 230,
+		decimals: 0,
+		hae: [],
+		description: "Highest heart rate recorded that day."
+	},
+	{
+		key: "respRate",
+		label: "Respiratory rate",
+		unit: "br/min",
+		agg: "avg",
+		min: 5,
+		max: 40,
+		decimals: 1,
+		hae: ["respiratory_rate"],
+		description: "Breaths per minute, measured during sleep."
+	},
+	{
+		key: "spo2",
+		label: "Blood oxygen",
+		unit: "%",
+		agg: "avg",
+		min: 70,
+		max: 100,
+		decimals: 0,
+		hae: ["blood_oxygen_saturation"],
+		description: "Blood oxygen saturation in percent."
+	},
+	{
+		key: "wristTempC",
+		label: "Sleeping wrist temperature",
+		unit: "°C",
+		agg: "avg",
+		min: 25,
+		max: 42,
+		decimals: 2,
+		hae: ["apple_sleeping_wrist_temperature"],
+		description: "Wrist temperature during sleep in °C."
+	},
+	{
+		key: "vo2max",
+		label: "Cardio fitness (VO₂ max)",
+		unit: "ml/kg/min",
+		agg: "last",
+		min: 10,
+		max: 95,
+		decimals: 1,
+		hae: ["vo2_max"],
+		description: "Estimated VO2 max."
+	},
+	{
+		key: "weightKg",
+		label: "Weight",
+		unit: "kg",
+		agg: "last",
+		min: 20,
+		max: 400,
+		decimals: 2,
+		hae: ["weight_body_mass"],
+		description: "Body weight in kg."
+	},
+	{
+		key: "bodyFatPct",
+		label: "Body fat",
+		unit: "%",
+		agg: "last",
+		min: 2,
+		max: 70,
+		decimals: 1,
+		hae: ["body_fat_percentage"],
+		description: "Body fat percentage."
+	},
+	{
+		key: "waistCm",
+		label: "Waist",
+		unit: "cm",
+		agg: "last",
+		min: 30,
+		max: 250,
+		decimals: 1,
+		hae: [],
+		description: "Waist circumference in cm."
+	},
+	{
+		key: "chestCm",
+		label: "Chest",
+		unit: "cm",
+		agg: "last",
+		min: 40,
+		max: 250,
+		decimals: 1,
+		hae: [],
+		description: "Chest circumference in cm."
+	},
+	{
+		key: "armCm",
+		label: "Arm",
+		unit: "cm",
+		agg: "last",
+		min: 15,
+		max: 100,
+		decimals: 1,
+		hae: [],
+		description: "Arm circumference in cm."
+	},
+	{
+		key: "hipCm",
+		label: "Hips",
+		unit: "cm",
+		agg: "last",
+		min: 40,
+		max: 250,
+		decimals: 1,
+		hae: [],
+		description: "Hip circumference in cm."
+	},
+	{
+		key: "thighCm",
+		label: "Thigh",
+		unit: "cm",
+		agg: "last",
+		min: 25,
+		max: 150,
+		decimals: 1,
+		hae: [],
+		description: "Thigh circumference in cm."
+	},
+	{
+		key: "sleepMin",
+		label: "Sleep",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 1200,
+		decimals: 0,
+		hae: [],
+		description: "Minutes asleep in the night that ended this morning."
+	},
+	{
+		key: "inBedMin",
+		label: "Time in bed",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 1440,
+		decimals: 0,
+		hae: [],
+		description: "Minutes in bed."
+	},
+	{
+		key: "deepMin",
+		label: "Deep sleep",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 600,
+		decimals: 0,
+		hae: [],
+		description: "Minutes of deep sleep."
+	},
+	{
+		key: "remMin",
+		label: "REM sleep",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 600,
+		decimals: 0,
+		hae: [],
+		description: "Minutes of REM sleep."
+	},
+	{
+		key: "coreMin",
+		label: "Core sleep",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 1e3,
+		decimals: 0,
+		hae: [],
+		description: "Minutes of core (light) sleep."
+	},
+	{
+		key: "awakeMin",
+		label: "Awake in bed",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 600,
+		decimals: 0,
+		hae: [],
+		description: "Minutes awake during the night."
+	},
+	{
+		key: "waterMl",
+		label: "Water",
+		unit: "ml",
+		agg: "sum",
+		min: 0,
+		max: 2e4,
+		decimals: 0,
+		hae: ["dietary_water"],
+		description: "Water consumed in milliliters."
+	}
+];
+const HEALTH_METRIC_KEYS = HEALTH_METRICS.map((m) => m.key);
+const METRIC_BY_KEY = new Map(HEALTH_METRICS.map((m) => [m.key, m]));
+const healthMetric = (key) => METRIC_BY_KEY.get(key);
+const healthDayId = (date) => `health-${date}`;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const LOCAL_TIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+const isHealthDate = (value) => {
+	if (typeof value !== "string" || !DATE.test(value)) return false;
+	const time = Date.parse(`${value}T12:00:00Z`);
+	return !Number.isNaN(time) && new Date(time).toISOString().slice(0, 10) === value;
+};
+/** A value rounded to the metric's precision, or undefined when it is not a plausible reading. */
+function cleanMetric(key, value) {
+	const def = METRIC_BY_KEY.get(key);
+	const n = typeof value === "string" && value.trim() ? Number(value) : value;
+	if (!def || typeof n !== "number" || !Number.isFinite(n) || n < def.min || n > def.max) return void 0;
+	const f = 10 ** def.decimals;
+	return Math.round(n * f) / f;
+}
+function cleanTags(value) {
+	if (!Array.isArray(value)) return [];
+	const seen = /* @__PURE__ */ new Set();
+	const tags = [];
+	for (const raw of value) {
+		if (typeof raw !== "string") continue;
+		const tag = raw.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 40);
+		if (tag && !seen.has(tag)) {
+			seen.add(tag);
+			tags.push(tag);
+		}
+		if (tags.length >= 20) break;
+	}
+	return tags;
+}
+function cleanWorkout(value) {
+	if (!value || typeof value !== "object") return void 0;
+	const w = value;
+	const minutes = typeof w.minutes === "number" && Number.isFinite(w.minutes) ? Math.round(w.minutes) : NaN;
+	if (typeof w.start !== "string" || !LOCAL_TIME.test(w.start) || !(minutes > 0 && minutes <= 1440)) return void 0;
+	const num = (v, lo, hi, d = 0) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v * 10 ** d) / 10 ** d : void 0;
+	const workout = {
+		id: typeof w.id === "string" && w.id ? w.id.slice(0, 120) : `${w.start}|${String(w.type || "")}`,
+		type: typeof w.type === "string" && w.type.trim() ? w.type.trim().slice(0, 60) : "Workout",
+		start: w.start,
+		minutes
+	};
+	const energy = num(w.energyKcal, 0, 1e4), distance = num(w.distanceKm, 0, 500, 2), avg = num(w.avgHr, 30, 230), max = num(w.maxHr, 30, 240);
+	if (energy !== void 0) workout.energyKcal = energy;
+	if (distance !== void 0) workout.distanceKm = distance;
+	if (avg !== void 0) workout.avgHr = avg;
+	if (max !== void 0) workout.maxHr = max;
+	return workout;
+}
+/** A stored or received day in canonical shape, or undefined if it is not a usable day. */
+function normalizeHealthDay(value) {
+	if (!value || typeof value !== "object") return void 0;
+	const d = value;
+	if (!isHealthDate(d.date)) return void 0;
+	const metrics = {};
+	const raw = d.metrics && typeof d.metrics === "object" ? d.metrics : {};
+	for (const key of HEALTH_METRIC_KEYS) {
+		const v = cleanMetric(key, raw[key]);
+		if (v !== void 0) metrics[key] = v;
+	}
+	const day = {
+		id: healthDayId(d.date),
+		date: d.date,
+		metrics,
+		updatedAt: typeof d.updatedAt === "string" ? d.updatedAt : (/* @__PURE__ */ new Date()).toISOString()
+	};
+	if (typeof d.sleepStart === "string" && LOCAL_TIME.test(d.sleepStart)) day.sleepStart = d.sleepStart;
+	if (typeof d.sleepEnd === "string" && LOCAL_TIME.test(d.sleepEnd)) day.sleepEnd = d.sleepEnd;
+	const workouts = Array.isArray(d.workouts) ? d.workouts.map(cleanWorkout).filter((w) => !!w).slice(0, 30) : [];
+	if (workouts.length) day.workouts = workouts;
+	const tags = cleanTags(d.tags);
+	if (tags.length) day.tags = tags;
+	if (typeof d.note === "string" && d.note.trim()) day.note = d.note.trim().slice(0, 2e3);
+	if (typeof d.source === "string" && d.source.trim()) day.source = d.source.trim().slice(0, 80);
+	return day;
+}
+new Map(HEALTH_METRICS.flatMap((m) => m.hae.map((name) => [name, m.key])));
+function normalizeHealthProfile(value) {
+	if (!value || typeof value !== "object") return void 0;
+	const p = value;
+	const int = (v, lo, hi) => typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi ? v : void 0;
+	const profile = {};
+	const sleep = int(p.sleepGoalMin, 240, 720), steps = int(p.stepGoal, 1e3, 5e4), maxHr = int(p.maxHr, 120, 230), born = int(p.birthYear, 1900, 2030);
+	if (sleep !== void 0) profile.sleepGoalMin = sleep;
+	if (steps !== void 0) profile.stepGoal = steps;
+	if (maxHr !== void 0) profile.maxHr = maxHr;
+	if (born !== void 0) profile.birthYear = born;
+	if (p.sex === "female" || p.sex === "male") profile.sex = p.sex;
+	if (p.weightUnit === "kg" || p.weightUnit === "lb") profile.weightUnit = p.weightUnit;
+	if (p.lengthUnit === "cm" || p.lengthUnit === "in") profile.lengthUnit = p.lengthUnit;
+	if (typeof p.goalWeightKg === "number" && Number.isFinite(p.goalWeightKg) && p.goalWeightKg >= 20 && p.goalWeightKg <= 400) profile.goalWeightKg = Math.round(p.goalWeightKg * 100) / 100;
+	if (typeof p.startWeightKg === "number" && Number.isFinite(p.startWeightKg) && p.startWeightKg >= 20 && p.startWeightKg <= 400) profile.startWeightKg = Math.round(p.startWeightKg * 100) / 100;
+	if (typeof p.heightCm === "number" && Number.isFinite(p.heightCm) && p.heightCm >= 90 && p.heightCm <= 260) profile.heightCm = Math.round(p.heightCm * 10) / 10;
+	const nutrition = normalizeNutritionGoals(p.nutrition);
+	if (nutrition) profile.nutrition = nutrition;
+	return Object.keys(profile).length ? profile : void 0;
 }
 // src/utils/bodyProgress.ts
 const CM_PER_IN = 2.54;
@@ -20451,6 +21336,14 @@ function recordProse(type, d) {
 			const meas = d.measurements && typeof d.measurements === "object" ? MEASUREMENT_DEFS.filter((m) => typeof d.measurements[m.key] === "number").map((m) => `${m.label}: ${d.measurements[m.key]} cm`).join(", ") : "";
 			return lines(`Progress photo: ${poseLabel(d.pose)} on ${d.date}${d.time ? ` at ${d.time}` : ""}${d.milestone ? " (milestone)" : ""}`, d.weightKg !== void 0 && `Weight: ${d.weightKg} kg`, d.bodyFatPct !== void 0 && `Body fat: ${d.bodyFatPct}%`, meas && `Measurements: ${meas}`, d.phase && `Phase: ${d.phase}`, list$2(d.tags) && `Tags: ${list$2(d.tags)}`, d.note && `Note: ${d.note}`);
 		}
+		case "nutrition_log": {
+			const n = d.nutrients || {};
+			return lines(`Food log (${d.meal || "meal"}) on ${d.date}: ${d.name}${d.brand ? ` (${d.brand})` : ""}`, `${d.amount} ${d.unit} (${d.grams} g)`, `${Math.round(n.calories || 0)} kcal · P ${n.proteinG || 0}g · C ${n.carbsG || 0}g · F ${n.fatG || 0}g${n.fiberG ? ` · Fiber ${n.fiberG}g` : ""}${n.sugarG ? ` · Sugar ${n.sugarG}g` : ""}${n.sodiumMg ? ` · Sodium ${Math.round(n.sodiumMg)}mg` : ""}`, d.note && `Note: ${d.note}`);
+		}
+		case "custom_food": {
+			const n = d.nutrientsPer100g || {};
+			return lines(`Custom food: ${d.name}${d.brand ? ` (${d.brand})` : ""}`, `Serving: ${d.servingLabel} (${d.servingGrams} g)`, `Per 100g: ${Math.round(n.calories || 0)} kcal · P ${n.proteinG || 0}g · C ${n.carbsG || 0}g · F ${n.fatG || 0}g${n.sodiumMg ? ` · Sodium ${Math.round(n.sodiumMg)}mg` : ""}`);
+		}
 		case "tracker": {
 			const fields = Object.entries(d.fields || {}).filter(([, v]) => typeof v === "string" && v.trim() && !/^https?:/i.test(v) || typeof v === "number").map(([k, v]) => `${k.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ")}: ${v}`);
 			return lines(`${String(d.kind || "tracker").replace(/_/g, " ")}: ${d.title}`, d.subject && d.subject !== d.title && `Subject: ${d.subject}`, `Status: ${String(d.status).replace(/_/g, " ")}`, ...fields, list$2(d.tags) && `Tags: ${list$2(d.tags)}`, d.notes && `Notes: ${d.notes}`);
@@ -20581,14 +21474,16 @@ const studyChunkCache = /* @__PURE__ */ new Map();
 const hiddenImageNotes = /* @__PURE__ */ new WeakMap();
 /** The note as the assistant sees it: inline image data replaced by `note-image:N` tokens. Same object when it has none. */
 function noteWithoutImages(item) {
-	if (!item.content || !hasInlineImages(item.content)) return item;
-	const known = hiddenImageNotes.get(item);
-	if (known && known.content === item.content) return known.hidden;
+	const hasWhiteboards = "whiteboards" in item && item.whiteboards !== void 0;
+	if ((!item.content || !hasInlineImages(item.content)) && !hasWhiteboards) return item;
+	const cached = item.content && hasInlineImages(item.content) ? hiddenImageNotes.get(item) : void 0;
+	if (cached && cached.content === item.content && !hasWhiteboards) return cached.hidden;
 	const hidden = {
 		...item,
-		content: hideNoteImages(item.content)
+		...item.content && hasInlineImages(item.content) ? { content: hideNoteImages(item.content) } : {},
+		...hasWhiteboards ? { whiteboards: void 0 } : {}
 	};
-	hiddenImageNotes.set(item, {
+	if (item.content && hasInlineImages(item.content) && !hasWhiteboards) hiddenImageNotes.set(item, {
 		content: item.content,
 		hidden
 	});
@@ -20669,6 +21564,20 @@ function records(state, type, ctx) {
 			type: "progress_photo",
 			title: `${poseLabel(data.pose)} photo (${data.date})`,
 			date: data.date,
+			data,
+			source: data
+		})),
+		...(want("nutrition_log") ? state.nutritionLogs || [] : []).map((data) => ({
+			type: "nutrition_log",
+			title: `${data.name} (${data.meal})`,
+			date: data.date,
+			data,
+			source: data
+		})),
+		...(want("custom_food") ? state.customFoods || [] : []).map((data) => ({
+			type: "custom_food",
+			title: data.name,
+			date: void 0,
 			data,
 			source: data
 		})),
@@ -20856,7 +21765,7 @@ function splitRecord(record, text = record.index) {
 }
 const STOP_WORDS = new Set("a an and are as at be been but by can could did do does for from had has have how i if in into is it its me my of on or our so than that the their them then there these they this to too was we were what when where which who why will with you your about after again all also am any because before being both each few more most other over same should some such through under until up very just".split(" "));
 /** Lowercase words without stop words; a light plural fold lets "deadlines" match "deadline". */
-function tokenize(text) {
+function tokenize$1(text) {
 	return (text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter((t) => !STOP_WORDS.has(t) && (t.length > 1 || /\d/.test(t))).map((t) => t.length > 4 && t.endsWith("s") && !t.endsWith("ss") ? t.slice(0, -1) : t);
 }
 function termCounts(tokens) {
@@ -21016,7 +21925,7 @@ const passageTerms = /* @__PURE__ */ new Map();
 function passageCounts({ source, slot }) {
 	const known = passageTerms.get(slot);
 	if (known && known.snippet === source.snippet && known.title === source.title) return known.counts;
-	const counts = termCounts([...tokenize(source.snippet), ...tokenize(source.title)]);
+	const counts = termCounts([...tokenize$1(source.snippet), ...tokenize$1(source.title)]);
 	passageTerms.delete(slot);
 	passageTerms.set(slot, {
 		title: source.title,
@@ -21105,7 +22014,7 @@ async function rankPassages(state, query, type, key, signal, progress, ctx) {
 		neural: false,
 		warning: void 0
 	};
-	const queryTerms = tokenize(query);
+	const queryTerms = tokenize$1(query);
 	const lexical = bm25Counts(items.map(passageCounts), queryTerms);
 	while (passageTerms.size > MAX_PASSAGE_VECTORS) passageTerms.delete(passageTerms.keys().next().value);
 	let neural;
@@ -23085,6 +23994,7733 @@ function syncWorkspaceFolders(state) {
 		workspaces: nextWorkspaces
 	} : state;
 }
+// src/data/foods.json
+var foods_default = [
+	{
+		"id": "usda-171477",
+		"n": "Chicken, broilers or fryers, breast, meat only, cooked, roasted",
+		"c": "Poultry Products",
+		"nut": {
+			"vitaminB9Mcg": 4,
+			"vitaminDMcg": .1,
+			"vitaminAMcg": 6,
+			"fatG": 3.57,
+			"calories": 165,
+			"waterG": 65.3,
+			"calciumMg": 15,
+			"potassiumMg": 256,
+			"zincMg": 1,
+			"vitaminB3Mg": 13.7,
+			"vitaminB5Mg": .97,
+			"vitaminB6Mg": .6,
+			"monounsaturatedFatG": 1.24,
+			"polyunsaturatedFatG": .77,
+			"proteinG": 31,
+			"ironMg": 1.04,
+			"magnesiumMg": 29,
+			"phosphorusMg": 228,
+			"sodiumMg": 74,
+			"copperMg": .05,
+			"manganeseMg": .02,
+			"cholesterolMg": 85,
+			"saturatedFatG": 1.01,
+			"vitaminB1Mg": .07,
+			"vitaminB2Mg": .11,
+			"vitaminB12Mcg": .34,
+			"vitaminEMg": .27,
+			"vitaminKMcg": .3,
+			"cholineMg": 85.3,
+			"seleniumMcg": 27.6
+		},
+		"p": [
+			{
+				"l": "1 cup, chopped or diced",
+				"g": 140
+			},
+			{
+				"l": "1 unit (yield from 1 lb ready-to-cook chicken)",
+				"g": 52
+			},
+			{
+				"l": "1/2 breast, bone and skin removed",
+				"g": 86
+			}
+		]
+	},
+	{
+		"id": "usda-171077",
+		"n": "Chicken, broiler or fryers, breast, skinless, boneless, meat only, raw",
+		"c": "Poultry Products",
+		"nut": {
+			"calciumMg": 5,
+			"ironMg": .37,
+			"vitaminB3Mg": 9.6,
+			"vitaminB5Mg": 1.5,
+			"vitaminB6Mg": .81,
+			"monounsaturatedFatG": .69,
+			"polyunsaturatedFatG": .42,
+			"potassiumMg": 334,
+			"zincMg": .68,
+			"seleniumMcg": 22.8,
+			"vitaminEMg": .56,
+			"fatG": 2.62,
+			"calories": 120,
+			"waterG": 73.9,
+			"saturatedFatG": .56,
+			"vitaminB1Mg": .09,
+			"vitaminB2Mg": .18,
+			"magnesiumMg": 28,
+			"phosphorusMg": 213,
+			"sodiumMg": 45,
+			"copperMg": .04,
+			"manganeseMg": .01,
+			"proteinG": 22.5,
+			"vitaminB12Mcg": .21,
+			"cholesterolMg": 73,
+			"transFatG": .01,
+			"vitaminB9Mcg": 9,
+			"cholineMg": 82.1,
+			"vitaminAMcg": 9,
+			"vitaminDMcg": .03
+		},
+		"p": [
+			{
+				"l": "4 oz",
+				"g": 113
+			},
+			{
+				"l": "1 package",
+				"g": 926
+			},
+			{
+				"l": "1 piece",
+				"g": 272
+			}
+		]
+	},
+	{
+		"id": "usda-172388",
+		"n": "Chicken, broilers or fryers, thigh, meat only, cooked, roasted",
+		"c": "Poultry Products",
+		"nut": {
+			"phosphorusMg": 230,
+			"sodiumMg": 106,
+			"copperMg": .07,
+			"manganeseMg": .02,
+			"proteinG": 24.8,
+			"ironMg": 1.13,
+			"vitaminB1Mg": .1,
+			"vitaminB2Mg": .22,
+			"vitaminB12Mcg": .42,
+			"cholesterolMg": 133,
+			"transFatG": .04,
+			"saturatedFatG": 2.31,
+			"fatG": 8.15,
+			"monounsaturatedFatG": 3.36,
+			"polyunsaturatedFatG": 1.7,
+			"calories": 179,
+			"waterG": 67,
+			"calciumMg": 9,
+			"potassiumMg": 269,
+			"zincMg": 1.92,
+			"seleniumMcg": 27.1,
+			"vitaminB3Mg": 6.21,
+			"vitaminB6Mg": .46,
+			"vitaminB5Mg": 1.3,
+			"vitaminEMg": .18,
+			"vitaminB9Mcg": 5,
+			"vitaminDMcg": .2,
+			"vitaminAMcg": 8,
+			"magnesiumMg": 24,
+			"vitaminKMcg": 3.9,
+			"cholineMg": 71.8
+		},
+		"p": [
+			{
+				"l": "1 thigh with skin",
+				"g": 137
+			},
+			{
+				"l": "3 oz",
+				"g": 85
+			},
+			{
+				"l": "1 thigh without skin",
+				"g": 116
+			}
+		]
+	},
+	{
+		"id": "usda-2514743",
+		"n": "Beef, ground, 90% lean meat / 10% fat, raw",
+		"c": "Beef Products",
+		"nut": {
+			"ironMg": 2.13,
+			"magnesiumMg": 16.5,
+			"phosphorusMg": 148,
+			"potassiumMg": 281,
+			"cholesterolMg": 65.9,
+			"sodiumMg": 61.6,
+			"zincMg": 4.19,
+			"copperMg": .06,
+			"fatG": 12.8,
+			"waterG": 69,
+			"calciumMg": 7.14,
+			"proteinG": 18.2,
+			"polyunsaturatedFatG": .36,
+			"monounsaturatedFatG": 4.48,
+			"transFatG": .48,
+			"saturatedFatG": 5.05,
+			"calories": 185
+		}
+	},
+	{
+		"id": "usda-2514744",
+		"n": "Beef, ground, 80% lean meat / 20% fat, raw",
+		"c": "Beef Products",
+		"nut": {
+			"ironMg": 1.96,
+			"magnesiumMg": 16.4,
+			"phosphorusMg": 144,
+			"potassiumMg": 273,
+			"cholesterolMg": 67.7,
+			"sodiumMg": 54.9,
+			"zincMg": 3.85,
+			"copperMg": .06,
+			"fatG": 19.4,
+			"waterG": 62.8,
+			"calciumMg": 6.89,
+			"proteinG": 17.5,
+			"polyunsaturatedFatG": .49,
+			"monounsaturatedFatG": 7.25,
+			"transFatG": .7,
+			"saturatedFatG": 6.84,
+			"calories": 243
+		}
+	},
+	{
+		"id": "usda-168636",
+		"n": "Beef, top sirloin, steak, separable lean only, trimmed to 0\" fat, select, cooked, broiled",
+		"c": "Beef Products",
+		"nut": {
+			"cholineMg": 117,
+			"fatG": 5.03,
+			"waterG": 63.6,
+			"calciumMg": 22,
+			"potassiumMg": 410,
+			"zincMg": 5.7,
+			"seleniumMcg": 38.9,
+			"vitaminEMg": .39,
+			"vitaminB3Mg": 9,
+			"vitaminB5Mg": .61,
+			"vitaminB6Mg": .68,
+			"proteinG": 30.8,
+			"ironMg": 1.92,
+			"magnesiumMg": 27,
+			"phosphorusMg": 253,
+			"sodiumMg": 66,
+			"copperMg": .09,
+			"manganeseMg": .01,
+			"vitaminB1Mg": .09,
+			"vitaminB2Mg": .16,
+			"vitaminB12Mcg": 1.47,
+			"vitaminKMcg": 1.4,
+			"calories": 177,
+			"vitaminB9Mcg": 10,
+			"monounsaturatedFatG": 2.01,
+			"polyunsaturatedFatG": .19,
+			"cholesterolMg": 81,
+			"saturatedFatG": 1.92
+		},
+		"p": [{
+			"l": "1 steak (yield from 505 g raw meat)",
+			"g": 375
+		}, {
+			"l": "3 oz",
+			"g": 85
+		}]
+	},
+	{
+		"id": "usda-175168",
+		"n": "Fish, salmon, Atlantic, farmed, cooked, dry heat",
+		"c": "Finfish and Shellfish Products",
+		"nut": {
+			"calciumMg": 15,
+			"cholineMg": 90.5,
+			"vitaminEMg": 1.14,
+			"monounsaturatedFatG": 4.18,
+			"polyunsaturatedFatG": 4.55,
+			"vitaminAMcg": 69,
+			"vitaminDMcg": 13.1,
+			"vitaminKMcg": .1,
+			"saturatedFatG": 2.4,
+			"vitaminB3Mg": 8.04,
+			"vitaminB5Mg": 1.48,
+			"vitaminB6Mg": .65,
+			"waterG": 64.8,
+			"potassiumMg": 384,
+			"zincMg": .43,
+			"fatG": 12.4,
+			"proteinG": 22.1,
+			"cholesterolMg": 63,
+			"vitaminCMg": 3.7,
+			"vitaminB1Mg": .34,
+			"vitaminB2Mg": .14,
+			"vitaminB12Mcg": 2.8,
+			"ironMg": .34,
+			"magnesiumMg": 30,
+			"phosphorusMg": 252,
+			"sodiumMg": 61,
+			"copperMg": .05,
+			"manganeseMg": .02,
+			"seleniumMcg": 41.4,
+			"calories": 206,
+			"vitaminB9Mcg": 34
+		},
+		"p": [{
+			"l": "1/2 fillet",
+			"g": 178
+		}, {
+			"l": "3 oz",
+			"g": 85
+		}]
+	},
+	{
+		"id": "usda-171998",
+		"n": "Fish, salmon, Atlantic, wild, cooked, dry heat",
+		"c": "Finfish and Shellfish Products",
+		"nut": {
+			"vitaminB9Mcg": 29,
+			"vitaminAMcg": 13,
+			"proteinG": 25.4,
+			"vitaminB1Mg": .28,
+			"vitaminB2Mg": .49,
+			"vitaminB12Mcg": 3.05,
+			"ironMg": 1.03,
+			"magnesiumMg": 37,
+			"phosphorusMg": 256,
+			"sodiumMg": 56,
+			"copperMg": .32,
+			"manganeseMg": .02,
+			"cholesterolMg": 71,
+			"saturatedFatG": 1.26,
+			"fatG": 8.13,
+			"calories": 182,
+			"waterG": 59.6,
+			"calciumMg": 15,
+			"potassiumMg": 628,
+			"zincMg": .82,
+			"vitaminB3Mg": 10.1,
+			"vitaminB5Mg": 1.92,
+			"vitaminB6Mg": .94,
+			"monounsaturatedFatG": 2.7,
+			"polyunsaturatedFatG": 3.26,
+			"seleniumMcg": 46.8
+		},
+		"p": [{
+			"l": "3 oz",
+			"g": 85
+		}, {
+			"l": "1/2 fillet",
+			"g": 154
+		}]
+	},
+	{
+		"id": "usda-334194",
+		"n": "Fish, tuna, light, canned in water, drained solids",
+		"c": "Finfish and Shellfish Products",
+		"nut": {
+			"vitaminB3Mg": 9.92,
+			"vitaminB5Mg": .15,
+			"vitaminB6Mg": .32,
+			"seleniumMcg": 67.8,
+			"calciumMg": 18,
+			"potassiumMg": 176,
+			"zincMg": .66,
+			"fatG": .94,
+			"calories": 90,
+			"waterG": 79,
+			"monounsaturatedFatG": .11,
+			"polyunsaturatedFatG": .26,
+			"vitaminDMcg": 1.2,
+			"vitaminB12Mcg": 2.57,
+			"vitaminB1Mg": .03,
+			"vitaminB2Mg": .08,
+			"cholesterolMg": 36,
+			"transFatG": 0,
+			"saturatedFatG": .22,
+			"proteinG": 19,
+			"ironMg": 1.67,
+			"magnesiumMg": 22.7,
+			"phosphorusMg": 137,
+			"sodiumMg": 219,
+			"copperMg": .05,
+			"manganeseMg": .02,
+			"carbsG": .08
+		},
+		"p": [{
+			"l": "1 can total can contents",
+			"g": 142
+		}, {
+			"l": "1 can drained solids",
+			"g": 107
+		}]
+	},
+	{
+		"id": "usda-171956",
+		"n": "Fish, cod, Atlantic, cooked, dry heat",
+		"c": "Finfish and Shellfish Products",
+		"nut": {
+			"vitaminEMg": .81,
+			"vitaminKMcg": .1,
+			"vitaminDMcg": 1.2,
+			"vitaminAMcg": 14,
+			"calories": 105,
+			"vitaminB9Mcg": 8,
+			"fatG": .86,
+			"waterG": 75.9,
+			"calciumMg": 14,
+			"potassiumMg": 244,
+			"zincMg": .58,
+			"vitaminB3Mg": 2.51,
+			"vitaminB5Mg": .18,
+			"vitaminB6Mg": .28,
+			"monounsaturatedFatG": .12,
+			"polyunsaturatedFatG": .29,
+			"proteinG": 22.8,
+			"ironMg": .49,
+			"magnesiumMg": 42,
+			"phosphorusMg": 138,
+			"sodiumMg": 78,
+			"copperMg": .04,
+			"manganeseMg": .02,
+			"vitaminCMg": 1,
+			"vitaminB1Mg": .09,
+			"vitaminB2Mg": .08,
+			"vitaminB12Mcg": 1.05,
+			"cholesterolMg": 55,
+			"saturatedFatG": .17,
+			"seleniumMcg": 37.6,
+			"cholineMg": 83.7
+		},
+		"p": [{
+			"l": "3 oz",
+			"g": 85
+		}, {
+			"l": "1 fillet",
+			"g": 180
+		}]
+	},
+	{
+		"id": "usda-175180",
+		"n": "Crustaceans, shrimp, cooked",
+		"c": "Finfish and Shellfish Products",
+		"nut": {
+			"proteinG": 24,
+			"ironMg": .51,
+			"magnesiumMg": 39,
+			"phosphorusMg": 237,
+			"sodiumMg": 111,
+			"copperMg": .38,
+			"manganeseMg": .03,
+			"cholesterolMg": 189,
+			"transFatG": 0,
+			"saturatedFatG": .06,
+			"fatG": .28,
+			"carbsG": .2,
+			"calories": 99,
+			"waterG": 74.3,
+			"calciumMg": 70,
+			"potassiumMg": 259,
+			"zincMg": 1.64,
+			"monounsaturatedFatG": .05,
+			"polyunsaturatedFatG": .08
+		},
+		"p": [{
+			"l": "3 oz",
+			"g": 85
+		}]
+	},
+	{
+		"id": "usda-168240",
+		"n": "Pork, fresh, loin, center loin (chops), bone-in, separable lean only, cooked, broiled",
+		"c": "Pork Products",
+		"nut": {
+			"proteinG": 26.8,
+			"ironMg": .8,
+			"magnesiumMg": 26,
+			"phosphorusMg": 228,
+			"sodiumMg": 56,
+			"copperMg": .08,
+			"manganeseMg": .01,
+			"vitaminB1Mg": .62,
+			"vitaminB2Mg": .24,
+			"vitaminB12Mcg": .54,
+			"cholesterolMg": 84,
+			"transFatG": .07,
+			"saturatedFatG": 2.16,
+			"monounsaturatedFatG": 2.64,
+			"polyunsaturatedFatG": .82,
+			"vitaminB3Mg": 8.48,
+			"vitaminB5Mg": .67,
+			"vitaminB6Mg": .7,
+			"cholineMg": 76,
+			"fatG": 7.29,
+			"waterG": 65,
+			"calciumMg": 23,
+			"potassiumMg": 356,
+			"zincMg": 2.22,
+			"seleniumMcg": 45.7,
+			"vitaminEMg": .1,
+			"calories": 180,
+			"vitaminDMcg": .7
+		},
+		"p": [{
+			"l": "1 chop without refuse (Yield from 1 cooked chop, with refuse, we",
+			"g": 146
+		}, {
+			"l": "3 oz",
+			"g": 85
+		}]
+	},
+	{
+		"id": "usda-167914",
+		"n": "Pork, cured, bacon, cooked, baked",
+		"c": "Pork Products",
+		"nut": {
+			"vitaminAMcg": 11,
+			"proteinG": 35.7,
+			"ironMg": 1.49,
+			"magnesiumMg": 30,
+			"phosphorusMg": 506,
+			"sodiumMg": 2190,
+			"copperMg": .18,
+			"manganeseMg": .02,
+			"vitaminB1Mg": .35,
+			"vitaminB2Mg": .25,
+			"vitaminB12Mcg": 1.16,
+			"vitaminKMcg": .1,
+			"cholesterolMg": 107,
+			"fatG": 43.3,
+			"vitaminB3Mg": 10.6,
+			"waterG": 12.5,
+			"calciumMg": 10,
+			"potassiumMg": 539,
+			"zincMg": 3.36,
+			"seleniumMcg": 59,
+			"vitaminEMg": .32,
+			"vitaminB5Mg": 1.03,
+			"vitaminB6Mg": .31,
+			"carbsG": 1.35,
+			"calories": 548,
+			"cholineMg": 119,
+			"vitaminB9Mcg": 2,
+			"monounsaturatedFatG": 19.1,
+			"polyunsaturatedFatG": 4.86,
+			"saturatedFatG": 14.2
+		},
+		"p": [{
+			"l": "1 slice cooked",
+			"g": 8.1
+		}, {
+			"l": "3 oz",
+			"g": 85
+		}]
+	},
+	{
+		"id": "usda-172448",
+		"n": "Tofu, firm, prepared with calcium sulfate and magnesium chloride (nigari)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"vitaminEMg": .01,
+			"vitaminB9Mcg": 19,
+			"cholineMg": 28.1,
+			"vitaminKMcg": 2.4,
+			"fiberG": .9,
+			"saturatedFatG": .79,
+			"proteinG": 9.04,
+			"monounsaturatedFatG": 1.13,
+			"polyunsaturatedFatG": 1.65,
+			"carbsG": 2.85,
+			"calories": 78,
+			"waterG": 82.9,
+			"sugarG": .6,
+			"vitaminCMg": .2,
+			"calciumMg": 201,
+			"potassiumMg": 148,
+			"zincMg": .83,
+			"seleniumMcg": 9.9,
+			"vitaminB3Mg": .1,
+			"vitaminB5Mg": .11,
+			"vitaminB6Mg": .07,
+			"fatG": 4.17,
+			"vitaminB1Mg": .06,
+			"vitaminB2Mg": .06,
+			"ironMg": 1.61,
+			"magnesiumMg": 37,
+			"phosphorusMg": 121,
+			"sodiumMg": 12,
+			"copperMg": .21,
+			"manganeseMg": .63
+		},
+		"p": [
+			{
+				"l": "1/4 block",
+				"g": 81
+			},
+			{
+				"l": "1/2 cup",
+				"g": 126
+			},
+			{
+				"l": "0.2 block",
+				"g": 91
+			}
+		]
+	},
+	{
+		"id": "usda-171287",
+		"n": "Egg, whole, raw, fresh",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"calories": 143,
+			"cholineMg": 294,
+			"vitaminB1Mg": .04,
+			"vitaminB2Mg": .46,
+			"vitaminB12Mcg": .89,
+			"cholesterolMg": 372,
+			"transFatG": .04,
+			"saturatedFatG": 3.13,
+			"proteinG": 12.6,
+			"ironMg": 1.75,
+			"magnesiumMg": 12,
+			"phosphorusMg": 198,
+			"sodiumMg": 142,
+			"copperMg": .07,
+			"manganeseMg": .03,
+			"vitaminAMcg": 160,
+			"seleniumMcg": 30.7,
+			"vitaminEMg": 1.05,
+			"waterG": 76.2,
+			"sugarG": .37,
+			"calciumMg": 56,
+			"potassiumMg": 138,
+			"zincMg": 1.29,
+			"fatG": 9.51,
+			"monounsaturatedFatG": 3.66,
+			"polyunsaturatedFatG": 1.91,
+			"vitaminB3Mg": .08,
+			"vitaminB5Mg": 1.53,
+			"vitaminB6Mg": .17,
+			"vitaminB9Mcg": 47,
+			"carbsG": .72,
+			"vitaminDMcg": 2,
+			"vitaminKMcg": .3
+		},
+		"p": [
+			{
+				"l": "1 cup (4.86 large eggs)",
+				"g": 243
+			},
+			{
+				"l": "1 medium",
+				"g": 44
+			},
+			{
+				"l": "1 extra large",
+				"g": 56
+			},
+			{
+				"l": "1 small",
+				"g": 38
+			},
+			{
+				"l": "1 jumbo",
+				"g": 63
+			},
+			{
+				"l": "1 large",
+				"g": 50
+			}
+		]
+	},
+	{
+		"id": "usda-172187",
+		"n": "Egg, whole, cooked, scrambled",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"vitaminKMcg": 4,
+			"cholineMg": 221,
+			"sugarG": 1.39,
+			"vitaminB1Mg": .04,
+			"vitaminB2Mg": .38,
+			"vitaminB12Mcg": .76,
+			"ironMg": 1.31,
+			"magnesiumMg": 11,
+			"phosphorusMg": 165,
+			"sodiumMg": 145,
+			"copperMg": .06,
+			"manganeseMg": .02,
+			"vitaminAMcg": 161,
+			"proteinG": 9.99,
+			"cholesterolMg": 277,
+			"transFatG": .62,
+			"saturatedFatG": 3.33,
+			"monounsaturatedFatG": 4.44,
+			"polyunsaturatedFatG": 2.43,
+			"fatG": 11,
+			"carbsG": 1.61,
+			"waterG": 76.4,
+			"calciumMg": 66,
+			"potassiumMg": 132,
+			"zincMg": 1.04,
+			"seleniumMcg": 23.5,
+			"vitaminEMg": 1.15,
+			"vitaminB3Mg": .08,
+			"vitaminB5Mg": 1.22,
+			"vitaminB6Mg": .13,
+			"vitaminDMcg": 1.8,
+			"vitaminB9Mcg": 36,
+			"calories": 149
+		},
+		"p": [
+			{
+				"l": "1 cup",
+				"g": 220
+			},
+			{
+				"l": "1 large",
+				"g": 61
+			},
+			{
+				"l": "1 tbsp",
+				"g": 13.7
+			}
+		]
+	},
+	{
+		"id": "usda-173424",
+		"n": "Egg, whole, cooked, hard-boiled",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"vitaminKMcg": .3,
+			"sugarG": 1.12,
+			"vitaminEMg": 1.03,
+			"vitaminB6Mg": .12,
+			"calories": 155,
+			"cholineMg": 294,
+			"cholesterolMg": 373,
+			"vitaminB9Mcg": 44,
+			"vitaminAMcg": 149,
+			"vitaminDMcg": 2.2,
+			"proteinG": 12.6,
+			"ironMg": 1.19,
+			"magnesiumMg": 10,
+			"phosphorusMg": 172,
+			"sodiumMg": 124,
+			"copperMg": .01,
+			"manganeseMg": .03,
+			"vitaminB1Mg": .07,
+			"vitaminB2Mg": .51,
+			"vitaminB12Mcg": 1.11,
+			"saturatedFatG": 3.27,
+			"monounsaturatedFatG": 4.08,
+			"polyunsaturatedFatG": 1.41,
+			"calciumMg": 50,
+			"potassiumMg": 126,
+			"zincMg": 1.05,
+			"waterG": 74.6,
+			"fatG": 10.6,
+			"carbsG": 1.12,
+			"vitaminB3Mg": .06,
+			"vitaminB5Mg": 1.4,
+			"seleniumMcg": 30.8
+		},
+		"p": [
+			{
+				"l": "1 tbsp",
+				"g": 8.5
+			},
+			{
+				"l": "1 cup, chopped",
+				"g": 136
+			},
+			{
+				"l": "1 large",
+				"g": 50
+			}
+		]
+	},
+	{
+		"id": "usda-172183",
+		"n": "Egg, white, raw, fresh",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"manganeseMg": .01,
+			"vitaminB5Mg": .19,
+			"sugarG": .71,
+			"vitaminB1Mg": 0,
+			"vitaminB2Mg": .44,
+			"vitaminB12Mcg": .09,
+			"ironMg": .08,
+			"magnesiumMg": 11,
+			"phosphorusMg": 15,
+			"sodiumMg": 166,
+			"copperMg": .02,
+			"proteinG": 10.9,
+			"calciumMg": 7,
+			"potassiumMg": 163,
+			"zincMg": .03,
+			"seleniumMcg": 20,
+			"fatG": .17,
+			"waterG": 87.6,
+			"vitaminB6Mg": .01,
+			"vitaminB3Mg": .11,
+			"calories": 52,
+			"carbsG": .73,
+			"vitaminB9Mcg": 4,
+			"cholineMg": 1.1
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 243
+		}, {
+			"l": "1 large",
+			"g": 33
+		}]
+	},
+	{
+		"id": "usda-330137",
+		"n": "Yogurt, Greek, plain, nonfat",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"magnesiumMg": 10.7,
+			"cholineMg": 15.1,
+			"vitaminB12Mcg": .7,
+			"vitaminB1Mg": .02,
+			"vitaminB2Mg": .28,
+			"ironMg": .07,
+			"proteinG": 10.3,
+			"cholesterolMg": 5,
+			"transFatG": .01,
+			"saturatedFatG": .11,
+			"phosphorusMg": 136,
+			"sodiumMg": 36,
+			"copperMg": .02,
+			"manganeseMg": .01,
+			"vitaminAMcg": 1,
+			"monounsaturatedFatG": .04,
+			"polyunsaturatedFatG": .01,
+			"fatG": .37,
+			"carbsG": 3.64,
+			"calories": 61,
+			"waterG": 85,
+			"calciumMg": 111,
+			"potassiumMg": 141,
+			"zincMg": .53,
+			"seleniumMcg": 9.9,
+			"vitaminEMg": .01,
+			"vitaminB3Mg": .21,
+			"vitaminB5Mg": .33,
+			"vitaminB6Mg": .06,
+			"sugarG": 3.27
+		},
+		"p": [{
+			"l": "1 container",
+			"g": 156
+		}]
+	},
+	{
+		"id": "usda-2259794",
+		"n": "Yogurt, Greek, plain, whole milk",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"magnesiumMg": 10.7,
+			"phosphorusMg": 126,
+			"potassiumMg": 147,
+			"sodiumMg": 33.8,
+			"zincMg": .47,
+			"copperMg": .01,
+			"monounsaturatedFatG": .96,
+			"manganeseMg": .01,
+			"vitaminB1Mg": .06,
+			"vitaminB2Mg": .24,
+			"vitaminB3Mg": .23,
+			"vitaminB6Mg": .04,
+			"waterG": 81.3,
+			"cholesterolMg": 16.8,
+			"saturatedFatG": 2.39,
+			"fatG": 4.39,
+			"calciumMg": 111,
+			"carbsG": 4.75,
+			"proteinG": 8.78,
+			"vitaminKMcg": .2,
+			"calories": 93.7,
+			"sugarG": 3.25
+		}
+	},
+	{
+		"id": "usda-746782",
+		"n": "Milk, whole, 3.25% milkfat, with added vitamin D",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"vitaminAMcg": 32,
+			"cholesterolMg": 12,
+			"seleniumMcg": 1.9,
+			"fatG": 3.2,
+			"cholineMg": 17.8,
+			"monounsaturatedFatG": .69,
+			"polyunsaturatedFatG": .11,
+			"carbsG": 4.63,
+			"calories": 60,
+			"saturatedFatG": 1.86,
+			"vitaminDMcg": .96,
+			"magnesiumMg": 11.9,
+			"phosphorusMg": 101,
+			"sodiumMg": 38,
+			"copperMg": 0,
+			"proteinG": 3.27,
+			"vitaminB1Mg": .06,
+			"vitaminB2Mg": .14,
+			"vitaminB12Mcg": .54,
+			"vitaminB3Mg": .11,
+			"vitaminB5Mg": .36,
+			"vitaminB6Mg": .06,
+			"calciumMg": 123,
+			"potassiumMg": 150,
+			"zincMg": .42,
+			"vitaminEMg": .05,
+			"waterG": 88.1,
+			"transFatG": .11,
+			"sugarG": 4.81
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 249
+		}]
+	},
+	{
+		"id": "usda-746778",
+		"n": "Milk, reduced fat, fluid, 2% milkfat, with added vitamin A and vitamin D",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"seleniumMcg": 1.8,
+			"vitaminB3Mg": .11,
+			"vitaminB6Mg": .06,
+			"proteinG": 3.36,
+			"vitaminB2Mg": .14,
+			"vitaminAMcg": 83,
+			"vitaminDMcg": 1.13,
+			"transFatG": .07,
+			"saturatedFatG": 1.11,
+			"carbsG": 4.9,
+			"calories": 50,
+			"monounsaturatedFatG": .4,
+			"polyunsaturatedFatG": .06,
+			"vitaminB5Mg": .39,
+			"vitaminEMg": .03,
+			"cholesterolMg": 8,
+			"vitaminB1Mg": .06,
+			"cholineMg": 18.2,
+			"calciumMg": 126,
+			"potassiumMg": 159,
+			"zincMg": .43,
+			"waterG": 89.1,
+			"fatG": 1.9,
+			"magnesiumMg": 12,
+			"phosphorusMg": 103,
+			"sodiumMg": 39,
+			"copperMg": 0,
+			"manganeseMg": 0,
+			"vitaminB12Mcg": .55,
+			"sugarG": 4.89,
+			"vitaminB9Mcg": 2
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 245
+		}]
+	},
+	{
+		"id": "usda-173432",
+		"n": "Milk, nonfat, fluid, without added vitamin A and vitamin D (fat free or skim)",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"vitaminAMcg": 2,
+			"vitaminB9Mcg": 5,
+			"monounsaturatedFatG": .05,
+			"polyunsaturatedFatG": .01,
+			"fatG": .18,
+			"carbsG": 4.86,
+			"calories": 35,
+			"saturatedFatG": .12,
+			"cholesterolMg": 2,
+			"vitaminB1Mg": .05,
+			"vitaminB2Mg": .18,
+			"vitaminB12Mcg": .5,
+			"ironMg": .03,
+			"magnesiumMg": 11,
+			"phosphorusMg": 101,
+			"sodiumMg": 42,
+			"copperMg": .01,
+			"manganeseMg": 0,
+			"proteinG": 3.37,
+			"waterG": 90.8,
+			"sugarG": 5.09,
+			"calciumMg": 122,
+			"vitaminB3Mg": .09,
+			"vitaminB5Mg": .36,
+			"vitaminB6Mg": .04,
+			"cholineMg": 15.6,
+			"potassiumMg": 156,
+			"zincMg": .42,
+			"seleniumMcg": 3.1,
+			"vitaminEMg": .01
+		},
+		"p": [{
+			"l": "1 quart",
+			"g": 980
+		}, {
+			"l": "1 cup",
+			"g": 245
+		}]
+	},
+	{
+		"id": "usda-328637",
+		"n": "Cheese, cheddar",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"polyunsaturatedFatG": 1.18,
+			"waterG": 36.6,
+			"calciumMg": 707,
+			"potassiumMg": 77,
+			"zincMg": 3.67,
+			"carbsG": 2.44,
+			"calories": 408,
+			"proteinG": 23.3,
+			"phosphorusMg": 458,
+			"copperMg": .03,
+			"vitaminAMcg": 316,
+			"vitaminB3Mg": .05,
+			"vitaminB5Mg": .41,
+			"vitaminB6Mg": .07,
+			"fatG": 34,
+			"seleniumMcg": 28.3,
+			"vitaminEMg": .75,
+			"cholesterolMg": 100,
+			"saturatedFatG": 19.2,
+			"vitaminB1Mg": .03,
+			"vitaminB2Mg": .44,
+			"vitaminB12Mcg": 1.06,
+			"vitaminKMcg": 2.4,
+			"manganeseMg": .03,
+			"sodiumMg": 654,
+			"ironMg": .16,
+			"magnesiumMg": 26.8,
+			"monounsaturatedFatG": 7.44,
+			"transFatG": 1.14,
+			"sugarG": .33,
+			"vitaminB9Mcg": 21
+		},
+		"p": [{
+			"l": "1 slice",
+			"g": 17
+		}, {
+			"l": "1 cup",
+			"g": 105
+		}]
+	},
+	{
+		"id": "usda-329370",
+		"n": "Cheese, mozzarella, low moisture, part-skim",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"vitaminKMcg": 1.3,
+			"vitaminAMcg": 203,
+			"cholineMg": 13.5,
+			"magnesiumMg": 27.2,
+			"vitaminB12Mcg": 1.65,
+			"vitaminB1Mg": .02,
+			"vitaminB2Mg": .36,
+			"phosphorusMg": 533,
+			"sodiumMg": 699,
+			"copperMg": .04,
+			"manganeseMg": .04,
+			"ironMg": .2,
+			"proteinG": 23.7,
+			"saturatedFatG": 11.7,
+			"cholesterolMg": 65,
+			"waterG": 47.7,
+			"fatG": 20.4,
+			"carbsG": 4.44,
+			"calories": 298,
+			"calciumMg": 693,
+			"potassiumMg": 116,
+			"zincMg": 3.62,
+			"seleniumMcg": 26.7,
+			"vitaminEMg": .51,
+			"vitaminB3Mg": .1,
+			"vitaminB5Mg": .42,
+			"vitaminB6Mg": .09,
+			"monounsaturatedFatG": 4.65,
+			"polyunsaturatedFatG": .74,
+			"transFatG": .71,
+			"sugarG": 1.81,
+			"vitaminB9Mcg": 26
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 86.2
+		}]
+	},
+	{
+		"id": "usda-325036",
+		"n": "Cheese, parmesan, grated",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"fatG": 28,
+			"carbsG": 12.4,
+			"calories": 421,
+			"waterG": 22.8,
+			"calciumMg": 884,
+			"potassiumMg": 184,
+			"zincMg": 4.33,
+			"seleniumMcg": 35,
+			"vitaminEMg": .51,
+			"vitaminB3Mg": .08,
+			"vitaminB5Mg": .46,
+			"vitaminB6Mg": .08,
+			"cholineMg": 14.1,
+			"monounsaturatedFatG": 6.4,
+			"polyunsaturatedFatG": 1.2,
+			"proteinG": 29.6,
+			"ironMg": .45,
+			"magnesiumMg": 34.9,
+			"phosphorusMg": 634,
+			"sodiumMg": 1750,
+			"copperMg": .04,
+			"manganeseMg": .07,
+			"vitaminAMcg": 228,
+			"cholesterolMg": 87,
+			"transFatG": .9,
+			"saturatedFatG": 15.5,
+			"vitaminKMcg": 1.7,
+			"vitaminB1Mg": .03,
+			"vitaminB2Mg": .35,
+			"vitaminB12Mcg": 1.35,
+			"sugarG": .07,
+			"vitaminB9Mcg": 6
+		},
+		"p": [{
+			"l": "1 tbsp",
+			"g": 7.6
+		}]
+	},
+	{
+		"id": "usda-173417",
+		"n": "Cheese, cottage, lowfat, 1% milkfat",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"sugarG": 2.72,
+			"vitaminEMg": .01,
+			"vitaminKMcg": .1,
+			"calories": 72,
+			"vitaminAMcg": 11,
+			"proteinG": 12.4,
+			"ironMg": .14,
+			"magnesiumMg": 5,
+			"phosphorusMg": 134,
+			"sodiumMg": 406,
+			"copperMg": .03,
+			"manganeseMg": 0,
+			"cholesterolMg": 4,
+			"saturatedFatG": .65,
+			"vitaminB1Mg": .02,
+			"vitaminB2Mg": .17,
+			"vitaminB12Mcg": .63,
+			"waterG": 82.5,
+			"fatG": 1.02,
+			"carbsG": 2.72,
+			"monounsaturatedFatG": .29,
+			"polyunsaturatedFatG": .03,
+			"vitaminB3Mg": .13,
+			"vitaminB5Mg": .22,
+			"vitaminB6Mg": .07,
+			"calciumMg": 61,
+			"potassiumMg": 86,
+			"zincMg": .38,
+			"seleniumMcg": 9,
+			"cholineMg": 17.5,
+			"vitaminB9Mcg": 12
+		},
+		"p": [{
+			"l": "4 oz",
+			"g": 113
+		}, {
+			"l": "1 cup (not packed)",
+			"g": 226
+		}]
+	},
+	{
+		"id": "usda-173410",
+		"n": "Butter, salted",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"ironMg": .02,
+			"magnesiumMg": 2,
+			"phosphorusMg": 24,
+			"cholesterolMg": 215,
+			"vitaminB12Mcg": .17,
+			"potassiumMg": 24,
+			"zincMg": .09,
+			"sodiumMg": 643,
+			"calories": 717,
+			"vitaminB9Mcg": 3,
+			"vitaminEMg": 2.32,
+			"monounsaturatedFatG": 21,
+			"polyunsaturatedFatG": 3.04,
+			"transFatG": 3.28,
+			"saturatedFatG": 51.4,
+			"vitaminKMcg": 7,
+			"vitaminAMcg": 684,
+			"vitaminB3Mg": .04,
+			"vitaminB5Mg": .11,
+			"vitaminB6Mg": 0,
+			"fatG": 81.1,
+			"carbsG": .06,
+			"vitaminB1Mg": .01,
+			"vitaminB2Mg": .03,
+			"proteinG": .85,
+			"sugarG": .06,
+			"calciumMg": 24,
+			"waterG": 16.2,
+			"seleniumMcg": 1,
+			"cholineMg": 18.8
+		},
+		"p": [
+			{
+				"l": "1 pat (1\" sq, 1/3\" high)",
+				"g": 5
+			},
+			{
+				"l": "1 stick",
+				"g": 113
+			},
+			{
+				"l": "1 cup",
+				"g": 227
+			},
+			{
+				"l": "1 tbsp",
+				"g": 14.2
+			}
+		]
+	},
+	{
+		"id": "usda-171413",
+		"n": "Oil, olive, salad or cooking",
+		"c": "Fats and Oils",
+		"nut": {
+			"vitaminEMg": 14.4,
+			"fatG": 100,
+			"calories": 884,
+			"calciumMg": 1,
+			"potassiumMg": 1,
+			"monounsaturatedFatG": 73,
+			"polyunsaturatedFatG": 10.5,
+			"ironMg": .56,
+			"sodiumMg": 2,
+			"saturatedFatG": 13.8,
+			"cholineMg": .3,
+			"vitaminKMcg": 60.2
+		},
+		"p": [
+			{
+				"l": "1 tablespoon",
+				"g": 13.5
+			},
+			{
+				"l": "1 tsp",
+				"g": 4.5
+			},
+			{
+				"l": "1 cup",
+				"g": 216
+			}
+		]
+	},
+	{
+		"id": "usda-173573",
+		"n": "Oil, avocado",
+		"c": "Fats and Oils",
+		"nut": {
+			"saturatedFatG": 11.6,
+			"fatG": 100,
+			"calories": 884,
+			"monounsaturatedFatG": 70.6,
+			"polyunsaturatedFatG": 13.5
+		},
+		"p": [
+			{
+				"l": "1 tsp",
+				"g": 4.5
+			},
+			{
+				"l": "1 tbsp",
+				"g": 14
+			},
+			{
+				"l": "1 cup",
+				"g": 218
+			}
+		]
+	},
+	{
+		"id": "usda-330458",
+		"n": "Oil, coconut",
+		"c": "Fats and Oils",
+		"nut": {
+			"vitaminKMcg": .6,
+			"transFatG": .03,
+			"saturatedFatG": 82.5,
+			"ironMg": .05,
+			"fatG": 99.1,
+			"vitaminEMg": .11,
+			"calories": 833,
+			"waterG": .03,
+			"calciumMg": 1,
+			"zincMg": .02,
+			"monounsaturatedFatG": 6.31,
+			"polyunsaturatedFatG": 1.7,
+			"carbsG": .84
+		},
+		"p": [{
+			"l": "1 tbsp liquid oil",
+			"g": 11.6
+		}]
+	},
+	{
+		"id": "usda-169704",
+		"n": "Rice, brown, long-grain, cooked (Includes foods for USDA's Food Distribution Program)",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"cholineMg": 9.2,
+			"saturatedFatG": .26,
+			"fiberG": 1.6,
+			"ironMg": .56,
+			"magnesiumMg": 39,
+			"phosphorusMg": 103,
+			"sodiumMg": 4,
+			"copperMg": .11,
+			"manganeseMg": .97,
+			"vitaminB1Mg": .18,
+			"vitaminB2Mg": .07,
+			"vitaminKMcg": .2,
+			"proteinG": 2.74,
+			"monounsaturatedFatG": .37,
+			"polyunsaturatedFatG": .37,
+			"waterG": 70.3,
+			"vitaminB3Mg": 2.56,
+			"vitaminB5Mg": .38,
+			"vitaminB6Mg": .12,
+			"vitaminB9Mcg": 9,
+			"fatG": .97,
+			"carbsG": 25.6,
+			"calories": 123,
+			"sugarG": .24,
+			"calciumMg": 3,
+			"potassiumMg": 86,
+			"zincMg": .71,
+			"seleniumMcg": 5.8,
+			"vitaminEMg": .17
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 202
+		}]
+	},
+	{
+		"id": "usda-168917",
+		"n": "Quinoa, cooked",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"proteinG": 4.4,
+			"vitaminB1Mg": .11,
+			"vitaminB2Mg": .11,
+			"fiberG": 2.8,
+			"ironMg": 1.49,
+			"magnesiumMg": 64,
+			"phosphorusMg": 152,
+			"sodiumMg": 7,
+			"copperMg": .19,
+			"manganeseMg": .63,
+			"vitaminB3Mg": .41,
+			"vitaminB6Mg": .12,
+			"fatG": 1.92,
+			"waterG": 71.6,
+			"calciumMg": 17,
+			"potassiumMg": 172,
+			"zincMg": 1.09,
+			"seleniumMcg": 2.8,
+			"vitaminEMg": .63,
+			"vitaminB9Mcg": 42,
+			"carbsG": 21.3,
+			"calories": 120,
+			"saturatedFatG": .23,
+			"sugarG": .87,
+			"cholineMg": 23,
+			"monounsaturatedFatG": .53,
+			"polyunsaturatedFatG": 1.08
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 185
+		}]
+	},
+	{
+		"id": "usda-335240",
+		"n": "Bread, whole-wheat, commercially prepared",
+		"c": "Baked Products",
+		"nut": {
+			"fatG": 3.55,
+			"carbsG": 43.1,
+			"calories": 254,
+			"waterG": 38.7,
+			"calciumMg": 163,
+			"potassiumMg": 250,
+			"zincMg": 1.76,
+			"seleniumMcg": 25.8,
+			"vitaminEMg": 2.82,
+			"vitaminB3Mg": 4.43,
+			"vitaminB5Mg": .65,
+			"vitaminB6Mg": .22,
+			"monounsaturatedFatG": .62,
+			"polyunsaturatedFatG": 1.61,
+			"proteinG": 12.3,
+			"fiberG": 6,
+			"ironMg": 2.56,
+			"magnesiumMg": 76.6,
+			"phosphorusMg": 212,
+			"sodiumMg": 450,
+			"copperMg": .23,
+			"manganeseMg": 2.18,
+			"transFatG": .02,
+			"saturatedFatG": .73,
+			"vitaminB1Mg": .39,
+			"vitaminB2Mg": .17,
+			"cholineMg": 27.2,
+			"sugarG": 4.41,
+			"vitaminB9Mcg": 42
+		},
+		"p": [{
+			"l": "1 slice",
+			"g": 32.1
+		}]
+	},
+	{
+		"id": "usda-325871",
+		"n": "Bread, white, commercially prepared",
+		"c": "Baked Products",
+		"nut": {
+			"seleniumMcg": 23.2,
+			"vitaminB3Mg": 4.76,
+			"vitaminB5Mg": .55,
+			"vitaminB6Mg": .09,
+			"monounsaturatedFatG": .72,
+			"polyunsaturatedFatG": 1.87,
+			"vitaminB2Mg": .24,
+			"transFatG": .04,
+			"saturatedFatG": .82,
+			"vitaminB1Mg": .51,
+			"fiberG": 2.3,
+			"fatG": 3.59,
+			"carbsG": 49.2,
+			"calories": 270,
+			"waterG": 35.7,
+			"calciumMg": 211,
+			"potassiumMg": 117,
+			"zincMg": .88,
+			"proteinG": 9.43,
+			"ironMg": 3.36,
+			"magnesiumMg": 26.9,
+			"phosphorusMg": 113,
+			"sodiumMg": 477,
+			"copperMg": .12,
+			"manganeseMg": .63,
+			"sugarG": 5.34
+		},
+		"p": [{
+			"l": "1 slice",
+			"g": 27.3
+		}]
+	},
+	{
+		"id": "usda-174899",
+		"n": "Bagels, plain, enriched, with calcium propionate (includes onion, poppy, sesame)",
+		"c": "Baked Products",
+		"nut": {
+			"vitaminKMcg": .2,
+			"transFatG": .02,
+			"saturatedFatG": .36,
+			"vitaminB1Mg": .57,
+			"vitaminB2Mg": .34,
+			"proteinG": 10.6,
+			"fiberG": 1.6,
+			"ironMg": 3.57,
+			"magnesiumMg": 29,
+			"phosphorusMg": 99,
+			"sodiumMg": 422,
+			"copperMg": .13,
+			"manganeseMg": .54,
+			"polyunsaturatedFatG": .53,
+			"vitaminB9Mcg": 163,
+			"waterG": 33.8,
+			"sugarG": 8.43,
+			"calciumMg": 219,
+			"potassiumMg": 107,
+			"zincMg": .83,
+			"seleniumMcg": 21.5,
+			"vitaminEMg": 7.46,
+			"vitaminB3Mg": 4.52,
+			"vitaminB5Mg": .41,
+			"vitaminB6Mg": .07,
+			"fatG": 1.32,
+			"carbsG": 52.4,
+			"calories": 264,
+			"monounsaturatedFatG": .39,
+			"cholineMg": 14.6
+		},
+		"p": [
+			{
+				"l": "1 medium bagel (3-1/2\" to 4\" dia)",
+				"g": 105
+			},
+			{
+				"l": "1 oz",
+				"g": 28.4
+			},
+			{
+				"l": "1 large bagel (4-1/2\")",
+				"g": 131
+			},
+			{
+				"l": "1 mini bagel (2-1/2\" dia)",
+				"g": 26
+			},
+			{
+				"l": "1 small bagel (3\" dia)",
+				"g": 69
+			},
+			{
+				"l": "1 bagel",
+				"g": 99
+			}
+		]
+	},
+	{
+		"id": "usda-167535",
+		"n": "Tortillas, ready-to-bake or -fry, flour, shelf stable",
+		"c": "Baked Products",
+		"nut": {
+			"fatG": 7.58,
+			"carbsG": 49.3,
+			"calories": 297,
+			"waterG": 32.4,
+			"sugarG": 2.66,
+			"calciumMg": 163,
+			"potassiumMg": 133,
+			"zincMg": .57,
+			"seleniumMcg": 21.9,
+			"vitaminEMg": .86,
+			"vitaminB3Mg": 4.19,
+			"vitaminB5Mg": .28,
+			"vitaminB6Mg": .03,
+			"cholineMg": 6.8,
+			"vitaminB9Mcg": 188,
+			"monounsaturatedFatG": 3.8,
+			"polyunsaturatedFatG": 2.15,
+			"proteinG": 8.01,
+			"fiberG": 2.4,
+			"ironMg": 3.32,
+			"magnesiumMg": 21,
+			"phosphorusMg": 213,
+			"sodiumMg": 742,
+			"copperMg": .12,
+			"manganeseMg": .52,
+			"vitaminB1Mg": .49,
+			"vitaminB2Mg": .12,
+			"vitaminKMcg": 4.2,
+			"transFatG": .01,
+			"saturatedFatG": 1.22
+		},
+		"p": [{
+			"l": "1 tortilla",
+			"g": 49
+		}, {
+			"l": "1 package",
+			"g": 484
+		}]
+	},
+	{
+		"id": "usda-173241",
+		"n": "Tortillas, ready-to-bake or -fry, corn, without added salt",
+		"c": "Baked Products",
+		"nut": {
+			"vitaminB9Mcg": 183,
+			"proteinG": 5.7,
+			"vitaminB1Mg": .11,
+			"vitaminB2Mg": .07,
+			"fiberG": 5.2,
+			"ironMg": 1.4,
+			"magnesiumMg": 65,
+			"phosphorusMg": 314,
+			"sodiumMg": 11,
+			"copperMg": .15,
+			"manganeseMg": .4,
+			"saturatedFatG": .33,
+			"fatG": 2.5,
+			"carbsG": 46.6,
+			"calories": 222,
+			"waterG": 44.1,
+			"calciumMg": 175,
+			"potassiumMg": 154,
+			"zincMg": .94,
+			"vitaminB3Mg": 1.5,
+			"vitaminB5Mg": .19,
+			"vitaminB6Mg": .22,
+			"monounsaturatedFatG": .65,
+			"polyunsaturatedFatG": 1.12
+		},
+		"p": [{
+			"l": "1 tortilla, medium (approx 6\" dia)",
+			"g": 26
+		}, {
+			"l": "1 oz",
+			"g": 28.4
+		}]
+	},
+	{
+		"id": "usda-173944",
+		"n": "Bananas, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"saturatedFatG": .11,
+			"vitaminAMcg": 3,
+			"cholineMg": 9.8,
+			"monounsaturatedFatG": .03,
+			"polyunsaturatedFatG": .07,
+			"carbsG": 22.8,
+			"calories": 89,
+			"vitaminB9Mcg": 20,
+			"vitaminKMcg": .5,
+			"vitaminCMg": 8.7,
+			"vitaminB1Mg": .03,
+			"vitaminB2Mg": .07,
+			"fiberG": 2.6,
+			"ironMg": .26,
+			"magnesiumMg": 27,
+			"phosphorusMg": 22,
+			"sodiumMg": 1,
+			"copperMg": .08,
+			"manganeseMg": .27,
+			"proteinG": 1.09,
+			"sugarG": 12.2,
+			"calciumMg": 5,
+			"potassiumMg": 358,
+			"zincMg": .15,
+			"waterG": 74.9,
+			"fatG": .33,
+			"vitaminB3Mg": .67,
+			"vitaminB5Mg": .33,
+			"vitaminB6Mg": .37,
+			"seleniumMcg": 1,
+			"vitaminEMg": .1
+		},
+		"p": [
+			{
+				"l": "1 NLEA serving",
+				"g": 126
+			},
+			{
+				"l": "1 extra large (9\" or longer)",
+				"g": 152
+			},
+			{
+				"l": "1 large (8\" to 8-7/8\" long)",
+				"g": 136
+			},
+			{
+				"l": "1 cup, sliced",
+				"g": 150
+			},
+			{
+				"l": "1 small (6\" to 6-7/8\" long)",
+				"g": 101
+			},
+			{
+				"l": "1 extra small (less than 6\" long)",
+				"g": 81
+			}
+		]
+	},
+	{
+		"id": "usda-2346411",
+		"n": "Blueberries, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"ironMg": .34,
+			"magnesiumMg": 6.18,
+			"phosphorusMg": 13,
+			"potassiumMg": 85.6,
+			"zincMg": .09,
+			"copperMg": .05,
+			"vitaminCMg": 8.06,
+			"fatG": .31,
+			"manganeseMg": .42,
+			"waterG": 84.2,
+			"calciumMg": 11.7,
+			"proteinG": .7,
+			"carbsG": 14.6,
+			"calories": 63.9,
+			"sugarG": 9.36
+		}
+	},
+	{
+		"id": "usda-2346409",
+		"n": "Strawberries, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"ironMg": .26,
+			"magnesiumMg": 12.5,
+			"phosphorusMg": 23,
+			"potassiumMg": 161,
+			"zincMg": .11,
+			"copperMg": .04,
+			"vitaminCMg": 59.6,
+			"manganeseMg": .37,
+			"waterG": 90.8,
+			"fatG": .22,
+			"calciumMg": 16.9,
+			"carbsG": 7.96,
+			"proteinG": .64,
+			"calories": 36.4,
+			"sugarG": 4.86
+		}
+	},
+	{
+		"id": "usda-2346410",
+		"n": "Raspberries, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"ironMg": .45,
+			"magnesiumMg": 19.2,
+			"phosphorusMg": 27.5,
+			"potassiumMg": 156,
+			"zincMg": .22,
+			"copperMg": .05,
+			"vitaminCMg": 23,
+			"manganeseMg": .49,
+			"waterG": 85.6,
+			"fatG": .19,
+			"calciumMg": 16.4,
+			"carbsG": 12.9,
+			"proteinG": 1.01,
+			"calories": 57.3,
+			"sugarG": 2.68
+		}
+	},
+	{
+		"id": "usda-169097",
+		"n": "Oranges, raw, all commercial varieties",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"sugarG": 9.35,
+			"vitaminEMg": .18,
+			"vitaminAMcg": 11,
+			"vitaminB6Mg": .06,
+			"monounsaturatedFatG": .02,
+			"polyunsaturatedFatG": .03,
+			"vitaminB3Mg": .28,
+			"vitaminB5Mg": .25,
+			"calciumMg": 40,
+			"potassiumMg": 181,
+			"zincMg": .07,
+			"fatG": .12,
+			"carbsG": 11.8,
+			"calories": 47,
+			"waterG": 86.8,
+			"saturatedFatG": .02,
+			"vitaminCMg": 53.2,
+			"vitaminB1Mg": .09,
+			"vitaminB2Mg": .04,
+			"fiberG": 2.4,
+			"ironMg": .1,
+			"magnesiumMg": 10,
+			"phosphorusMg": 14,
+			"copperMg": .05,
+			"manganeseMg": .03,
+			"proteinG": .94,
+			"seleniumMcg": .5,
+			"cholineMg": 8.4,
+			"vitaminB9Mcg": 30
+		},
+		"p": [
+			{
+				"l": "1 small (2-3/8\" dia)",
+				"g": 96
+			},
+			{
+				"l": "1 large (3-1/16\" dia)",
+				"g": 184
+			},
+			{
+				"l": "1 cup, sections",
+				"g": 180
+			},
+			{
+				"l": "1 fruit (2-5/8\" dia)",
+				"g": 131
+			}
+		]
+	},
+	{
+		"id": "usda-171705",
+		"n": "Avocados, raw, all commercial varieties",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"vitaminCMg": 10,
+			"vitaminB1Mg": .07,
+			"vitaminAMcg": 7,
+			"proteinG": 2,
+			"fiberG": 6.7,
+			"ironMg": .55,
+			"magnesiumMg": 29,
+			"phosphorusMg": 52,
+			"sodiumMg": 7,
+			"copperMg": .19,
+			"manganeseMg": .14,
+			"vitaminB2Mg": .13,
+			"vitaminKMcg": 21,
+			"fatG": 14.7,
+			"vitaminB3Mg": 1.74,
+			"vitaminB5Mg": 1.39,
+			"vitaminB6Mg": .26,
+			"seleniumMcg": .4,
+			"vitaminEMg": 2.07,
+			"waterG": 73.2,
+			"sugarG": .66,
+			"calciumMg": 12,
+			"potassiumMg": 485,
+			"zincMg": .64,
+			"saturatedFatG": 2.13,
+			"carbsG": 8.53,
+			"calories": 160,
+			"vitaminB9Mcg": 81,
+			"monounsaturatedFatG": 9.8,
+			"polyunsaturatedFatG": 1.82,
+			"cholineMg": 14.2
+		},
+		"p": [
+			{
+				"l": "1 cup, pureed",
+				"g": 230
+			},
+			{
+				"l": "1 cup, cubes",
+				"g": 150
+			},
+			{
+				"l": "1 cup, sliced",
+				"g": 146
+			},
+			{
+				"l": "1 NLEA Serving",
+				"g": 50
+			},
+			{
+				"l": "1 avocado, NS as to Florida or California",
+				"g": 201
+			}
+		]
+	},
+	{
+		"id": "usda-174683",
+		"n": "Grapes, red or green (European type, such as Thompson seedless), raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"waterG": 80.5,
+			"sugarG": 15.5,
+			"calciumMg": 10,
+			"potassiumMg": 191,
+			"seleniumMcg": .1,
+			"vitaminEMg": .19,
+			"vitaminB3Mg": .19,
+			"vitaminB5Mg": .05,
+			"vitaminB6Mg": .09,
+			"fatG": .16,
+			"proteinG": .72,
+			"vitaminB1Mg": .07,
+			"vitaminB2Mg": .07,
+			"vitaminKMcg": 14.6,
+			"manganeseMg": .07,
+			"vitaminAMcg": 3,
+			"fiberG": .9,
+			"ironMg": .36,
+			"magnesiumMg": 7,
+			"phosphorusMg": 20,
+			"copperMg": .13,
+			"sodiumMg": 2,
+			"zincMg": .07,
+			"monounsaturatedFatG": .01,
+			"polyunsaturatedFatG": .05,
+			"cholineMg": 5.6,
+			"vitaminB9Mcg": 2,
+			"carbsG": 18.1,
+			"calories": 69,
+			"saturatedFatG": .05,
+			"vitaminCMg": 3.2
+		},
+		"p": [
+			{
+				"l": "1 cup",
+				"g": 151
+			},
+			{
+				"l": "10 grapes",
+				"g": 49
+			},
+			{
+				"l": "1 NLEA serving",
+				"g": 126
+			}
+		]
+	},
+	{
+		"id": "usda-167765",
+		"n": "Watermelon, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"proteinG": .61,
+			"fiberG": .4,
+			"ironMg": .24,
+			"magnesiumMg": 10,
+			"phosphorusMg": 11,
+			"copperMg": .04,
+			"manganeseMg": .04,
+			"vitaminAMcg": 28,
+			"vitaminCMg": 8.1,
+			"vitaminB1Mg": .03,
+			"vitaminB2Mg": .02,
+			"vitaminKMcg": .1,
+			"vitaminB3Mg": .18,
+			"vitaminB5Mg": .22,
+			"vitaminB6Mg": .05,
+			"sugarG": 6.2,
+			"calciumMg": 7,
+			"zincMg": .1,
+			"seleniumMcg": .4,
+			"vitaminEMg": .05,
+			"waterG": 91.4,
+			"fatG": .15,
+			"carbsG": 7.55,
+			"calories": 30,
+			"cholineMg": 4.1,
+			"vitaminB9Mcg": 3,
+			"monounsaturatedFatG": .04,
+			"polyunsaturatedFatG": .05,
+			"saturatedFatG": .02,
+			"potassiumMg": 112,
+			"sodiumMg": 1
+		},
+		"p": [
+			{
+				"l": "1 NLEA serving",
+				"g": 280
+			},
+			{
+				"l": "1 cup, diced",
+				"g": 152
+			},
+			{
+				"l": "10 watermelon balls",
+				"g": 122
+			},
+			{
+				"l": "1 cup, balls",
+				"g": 154
+			},
+			{
+				"l": "1 wedge (approx 1/16 of melon)",
+				"g": 286
+			},
+			{
+				"l": "1 melon (15\" long x 7-1/2\" dia)",
+				"g": 4518
+			}
+		]
+	},
+	{
+		"id": "usda-169910",
+		"n": "Mangos, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"vitaminKMcg": 4.2,
+			"cholineMg": 7.6,
+			"fatG": .38,
+			"vitaminEMg": .9,
+			"vitaminB3Mg": .67,
+			"vitaminB5Mg": .2,
+			"vitaminB6Mg": .12,
+			"calciumMg": 11,
+			"potassiumMg": 168,
+			"zincMg": .09,
+			"vitaminAMcg": 54,
+			"proteinG": .82,
+			"vitaminCMg": 36.4,
+			"vitaminB1Mg": .03,
+			"fiberG": 1.6,
+			"ironMg": .16,
+			"magnesiumMg": 10,
+			"phosphorusMg": 14,
+			"sodiumMg": 1,
+			"copperMg": .11,
+			"manganeseMg": .06,
+			"vitaminB2Mg": .04,
+			"vitaminB9Mcg": 43,
+			"monounsaturatedFatG": .14,
+			"polyunsaturatedFatG": .07,
+			"waterG": 83.5,
+			"carbsG": 15,
+			"calories": 60,
+			"sugarG": 13.7,
+			"saturatedFatG": .09,
+			"seleniumMcg": .6
+		},
+		"p": [{
+			"l": "1 fruit without refuse",
+			"g": 336
+		}, {
+			"l": "1 cup pieces",
+			"g": 165
+		}]
+	},
+	{
+		"id": "usda-169124",
+		"n": "Pineapple, raw, all varieties",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"vitaminEMg": .02,
+			"vitaminKMcg": .7,
+			"vitaminCMg": 47.8,
+			"vitaminB1Mg": .08,
+			"vitaminB2Mg": .03,
+			"vitaminAMcg": 3,
+			"proteinG": .54,
+			"ironMg": .29,
+			"magnesiumMg": 12,
+			"phosphorusMg": 8,
+			"sodiumMg": 1,
+			"copperMg": .11,
+			"manganeseMg": .93,
+			"sugarG": 9.85,
+			"calciumMg": 13,
+			"potassiumMg": 109,
+			"zincMg": .12,
+			"waterG": 86,
+			"fatG": .12,
+			"vitaminB3Mg": .5,
+			"vitaminB5Mg": .21,
+			"vitaminB6Mg": .11,
+			"cholineMg": 5.5,
+			"fiberG": 1.4,
+			"saturatedFatG": .01,
+			"carbsG": 13.1,
+			"calories": 50,
+			"seleniumMcg": .1,
+			"vitaminB9Mcg": 18,
+			"monounsaturatedFatG": .01,
+			"polyunsaturatedFatG": .04
+		},
+		"p": [
+			{
+				"l": "1 slice, thin (3-1/2\" dia x 1/2\" thick)",
+				"g": 56
+			},
+			{
+				"l": "1 slice (4-2/3\" dia x 3/4\" thick)",
+				"g": 166
+			},
+			{
+				"l": "1 fruit",
+				"g": 905
+			},
+			{
+				"l": "1 cup, chunks",
+				"g": 165
+			},
+			{
+				"l": "1 slice (3-1/2\" dia x 3/4\" thick)",
+				"g": 84
+			}
+		]
+	},
+	{
+		"id": "usda-327046",
+		"n": "Kiwifruit, green, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"fatG": .44,
+			"waterG": 83.9,
+			"calciumMg": 35,
+			"copperMg": .13,
+			"ironMg": .24,
+			"magnesiumMg": 15.7,
+			"manganeseMg": .06,
+			"phosphorusMg": 34,
+			"potassiumMg": 198,
+			"sodiumMg": 5,
+			"zincMg": .14,
+			"vitaminCMg": 74.7,
+			"vitaminKMcg": 40.3,
+			"fiberG": 3,
+			"vitaminB1Mg": .03,
+			"vitaminB2Mg": .03,
+			"vitaminB3Mg": .37,
+			"vitaminB5Mg": .21,
+			"vitaminB6Mg": .06,
+			"vitaminEMg": 1.3,
+			"seleniumMcg": .2,
+			"proteinG": 1.06,
+			"carbsG": 14,
+			"vitaminAMcg": 4,
+			"calories": 58,
+			"sugarG": 8.99,
+			"vitaminB9Mcg": 26
+		}
+	},
+	{
+		"id": "usda-167746",
+		"n": "Lemons, raw, without peel",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"vitaminEMg": .15,
+			"sugarG": 2.5,
+			"vitaminAMcg": 1,
+			"vitaminB9Mcg": 11,
+			"cholineMg": 5.1,
+			"proteinG": 1.1,
+			"vitaminCMg": 53,
+			"vitaminB1Mg": .04,
+			"vitaminB2Mg": .02,
+			"fiberG": 2.8,
+			"ironMg": .6,
+			"magnesiumMg": 8,
+			"phosphorusMg": 16,
+			"sodiumMg": 2,
+			"copperMg": .04,
+			"manganeseMg": .03,
+			"saturatedFatG": .04,
+			"fatG": .3,
+			"carbsG": 9.32,
+			"calories": 29,
+			"waterG": 89,
+			"calciumMg": 26,
+			"potassiumMg": 138,
+			"zincMg": .06,
+			"vitaminB3Mg": .1,
+			"vitaminB5Mg": .19,
+			"vitaminB6Mg": .08,
+			"monounsaturatedFatG": .01,
+			"polyunsaturatedFatG": .09,
+			"seleniumMcg": .4
+		},
+		"p": [
+			{
+				"l": "1 cup, sections",
+				"g": 212
+			},
+			{
+				"l": "1 fruit (2-3/8\" dia)",
+				"g": 84
+			},
+			{
+				"l": "1 fruit (2-1/8\" dia)",
+				"g": 58
+			},
+			{
+				"l": "1 NLEA serving",
+				"g": 58
+			},
+			{
+				"l": "1 wedge or slice (1/8 of one 2-1/8\" dia lemon)",
+				"g": 7
+			}
+		]
+	},
+	{
+		"id": "usda-747447",
+		"n": "Broccoli, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"monounsaturatedFatG": .01,
+			"polyunsaturatedFatG": .02,
+			"saturatedFatG": .04,
+			"carbsG": 6.27,
+			"calories": 31,
+			"fatG": .34,
+			"waterG": 90,
+			"calciumMg": 46,
+			"potassiumMg": 303,
+			"zincMg": .42,
+			"seleniumMcg": 1.6,
+			"vitaminEMg": .15,
+			"vitaminB3Mg": .64,
+			"vitaminB5Mg": .61,
+			"vitaminB6Mg": .19,
+			"proteinG": 2.57,
+			"fiberG": 2.4,
+			"ironMg": .69,
+			"magnesiumMg": 21,
+			"phosphorusMg": 67,
+			"sodiumMg": 36,
+			"copperMg": .06,
+			"manganeseMg": .2,
+			"vitaminCMg": 91.3,
+			"vitaminB1Mg": .08,
+			"vitaminB2Mg": .11,
+			"vitaminKMcg": 102,
+			"vitaminAMcg": 8,
+			"sugarG": 1.4,
+			"vitaminB9Mcg": 65
+		},
+		"p": [{
+			"l": "1 cup chopped",
+			"g": 76
+		}]
+	},
+	{
+		"id": "usda-169967",
+		"n": "Broccoli, cooked, boiled, drained, without salt",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"vitaminCMg": 64.9,
+			"fatG": .41,
+			"seleniumMcg": 1.6,
+			"vitaminEMg": 1.45,
+			"vitaminB3Mg": .55,
+			"waterG": 89.2,
+			"sugarG": 1.39,
+			"calciumMg": 40,
+			"potassiumMg": 293,
+			"zincMg": .45,
+			"vitaminB5Mg": .62,
+			"vitaminB6Mg": .2,
+			"vitaminKMcg": 141,
+			"vitaminB1Mg": .06,
+			"vitaminB2Mg": .12,
+			"fiberG": 3.3,
+			"ironMg": .67,
+			"magnesiumMg": 21,
+			"phosphorusMg": 67,
+			"sodiumMg": 41,
+			"copperMg": .06,
+			"manganeseMg": .19,
+			"proteinG": 2.38,
+			"monounsaturatedFatG": .04,
+			"polyunsaturatedFatG": .17,
+			"cholineMg": 40.1,
+			"vitaminB9Mcg": 108,
+			"carbsG": 7.18,
+			"calories": 35,
+			"saturatedFatG": .08,
+			"vitaminAMcg": 77
+		},
+		"p": [
+			{
+				"l": "1 stalk, large (11\"-12\" long)",
+				"g": 280
+			},
+			{
+				"l": "1 spear (about 5\" long)",
+				"g": 37
+			},
+			{
+				"l": "1/2 cup, chopped",
+				"g": 78
+			},
+			{
+				"l": "1 stalk, medium (7-1/2\" - 8\" long)",
+				"g": 180
+			},
+			{
+				"l": "1 stalk, small (5\" long)",
+				"g": 140
+			}
+		]
+	},
+	{
+		"id": "usda-168462",
+		"n": "Spinach, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"calciumMg": 99,
+			"potassiumMg": 558,
+			"zincMg": .53,
+			"vitaminB3Mg": .72,
+			"vitaminB5Mg": .07,
+			"vitaminB6Mg": .2,
+			"proteinG": 2.86,
+			"ironMg": 2.71,
+			"magnesiumMg": 79,
+			"phosphorusMg": 49,
+			"sodiumMg": 79,
+			"copperMg": .13,
+			"manganeseMg": .9,
+			"vitaminCMg": 28.1,
+			"vitaminB1Mg": .08,
+			"vitaminB2Mg": .19,
+			"fiberG": 2.2,
+			"waterG": 91.4,
+			"vitaminEMg": 2.03,
+			"cholineMg": 19.3,
+			"vitaminB9Mcg": 194,
+			"monounsaturatedFatG": .01,
+			"polyunsaturatedFatG": .17,
+			"sugarG": .42,
+			"fatG": .39,
+			"carbsG": 3.63,
+			"calories": 23,
+			"vitaminKMcg": 483,
+			"vitaminAMcg": 469,
+			"saturatedFatG": .06,
+			"seleniumMcg": 1
+		},
+		"p": [
+			{
+				"l": "1 bunch",
+				"g": 340
+			},
+			{
+				"l": "1 leaf",
+				"g": 10
+			},
+			{
+				"l": "1 cup",
+				"g": 30
+			},
+			{
+				"l": "1 package (10 oz)",
+				"g": 284
+			}
+		]
+	},
+	{
+		"id": "usda-323505",
+		"n": "Kale, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"vitaminAMcg": 241,
+			"vitaminKMcg": 390,
+			"proteinG": 2.92,
+			"vitaminCMg": 93.4,
+			"vitaminB1Mg": .11,
+			"vitaminB2Mg": .35,
+			"fiberG": 4.1,
+			"ironMg": 1.6,
+			"magnesiumMg": 32.7,
+			"phosphorusMg": 55,
+			"sodiumMg": 53,
+			"copperMg": .05,
+			"manganeseMg": .92,
+			"fatG": 1.49,
+			"carbsG": 4.42,
+			"calories": 35,
+			"waterG": 89.6,
+			"vitaminEMg": .66,
+			"calciumMg": 254,
+			"potassiumMg": 348,
+			"zincMg": .39,
+			"vitaminB3Mg": 1.18,
+			"vitaminB5Mg": .37,
+			"vitaminB6Mg": .15,
+			"sugarG": .8,
+			"vitaminB9Mcg": 62
+		},
+		"p": [{
+			"l": "1 cup pieces of ~1\"",
+			"g": 20.6
+		}]
+	},
+	{
+		"id": "usda-168483",
+		"n": "Sweet potato, cooked, baked in skin, flesh, without salt",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"cholineMg": 13.1,
+			"vitaminB9Mcg": 6,
+			"carbsG": 20.7,
+			"calories": 90,
+			"vitaminAMcg": 961,
+			"manganeseMg": .5,
+			"ironMg": .69,
+			"magnesiumMg": 27,
+			"phosphorusMg": 54,
+			"sodiumMg": 36,
+			"vitaminKMcg": 2.3,
+			"waterG": 75.8,
+			"calciumMg": 38,
+			"potassiumMg": 475,
+			"zincMg": .32,
+			"seleniumMcg": .2,
+			"vitaminEMg": .71,
+			"fatG": .15,
+			"copperMg": .16,
+			"monounsaturatedFatG": 0,
+			"polyunsaturatedFatG": .09,
+			"sugarG": 6.48,
+			"saturatedFatG": .05,
+			"vitaminB2Mg": .11,
+			"vitaminCMg": 19.6,
+			"fiberG": 3.3,
+			"proteinG": 2.01,
+			"vitaminB3Mg": 1.49,
+			"vitaminB5Mg": .88,
+			"vitaminB6Mg": .29,
+			"vitaminB1Mg": .11
+		},
+		"p": [
+			{
+				"l": "1 large",
+				"g": 180
+			},
+			{
+				"l": "1 small",
+				"g": 60
+			},
+			{
+				"l": "1 cup",
+				"g": 200
+			},
+			{
+				"l": "1 medium (2\" dia, 5\" long, raw)",
+				"g": 114
+			}
+		]
+	},
+	{
+		"id": "usda-170030",
+		"n": "Potatoes, Russet, flesh and skin, baked",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"calories": 95,
+			"sodiumMg": 14,
+			"seleniumMcg": .5,
+			"vitaminB3Mg": 1.35,
+			"vitaminB5Mg": .38,
+			"vitaminB6Mg": .35,
+			"fatG": .13,
+			"calciumMg": 18,
+			"potassiumMg": 550,
+			"zincMg": .35,
+			"waterG": 74.4,
+			"proteinG": 2.63,
+			"vitaminB1Mg": .07,
+			"vitaminB2Mg": .05,
+			"copperMg": .11,
+			"manganeseMg": .23,
+			"fiberG": 2.3,
+			"ironMg": 1.07,
+			"magnesiumMg": 30,
+			"phosphorusMg": 71,
+			"vitaminKMcg": 2,
+			"sugarG": 1.08,
+			"carbsG": 21.4,
+			"vitaminB9Mcg": 26,
+			"vitaminEMg": .07,
+			"cholineMg": 15,
+			"monounsaturatedFatG": 0,
+			"vitaminAMcg": 1,
+			"vitaminCMg": 8.3,
+			"saturatedFatG": .03,
+			"polyunsaturatedFatG": .05
+		},
+		"p": [
+			{
+				"l": "1 potato medium (2-1/4\" to 3-1/4\" dia.)",
+				"g": 173
+			},
+			{
+				"l": "1 potato large (3\" to 4-1/4\" dia.",
+				"g": 299
+			},
+			{
+				"l": "1 potato small (1-3/4\" to 2-1/2\" dia.)",
+				"g": 138
+			}
+		]
+	},
+	{
+		"id": "usda-170457",
+		"n": "Tomatoes, red, ripe, raw, year round average",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"cholineMg": 6.7,
+			"vitaminCMg": 13.7,
+			"waterG": 94.5,
+			"monounsaturatedFatG": .03,
+			"polyunsaturatedFatG": .08,
+			"vitaminB9Mcg": 15,
+			"sugarG": 2.63,
+			"carbsG": 3.89,
+			"calories": 18,
+			"vitaminAMcg": 42,
+			"saturatedFatG": .03,
+			"calciumMg": 10,
+			"potassiumMg": 237,
+			"zincMg": .17,
+			"vitaminEMg": .54,
+			"vitaminB3Mg": .59,
+			"vitaminB5Mg": .09,
+			"vitaminB6Mg": .08,
+			"fatG": .2,
+			"vitaminKMcg": 7.9,
+			"fiberG": 1.2,
+			"ironMg": .27,
+			"magnesiumMg": 11,
+			"phosphorusMg": 24,
+			"sodiumMg": 5,
+			"copperMg": .06,
+			"manganeseMg": .11,
+			"proteinG": .88,
+			"vitaminB1Mg": .04,
+			"vitaminB2Mg": .02
+		},
+		"p": [
+			{
+				"l": "1 medium whole (2-3/5\" dia)",
+				"g": 123
+			},
+			{
+				"l": "1 slice, medium (1/4\" thick)",
+				"g": 20
+			},
+			{
+				"l": "1 large whole (3\" dia)",
+				"g": 182
+			},
+			{
+				"l": "1 cherry",
+				"g": 17
+			},
+			{
+				"l": "1 Italian tomato",
+				"g": 62
+			},
+			{
+				"l": "1 slice, thin/small",
+				"g": 15
+			}
+		]
+	},
+	{
+		"id": "usda-170393",
+		"n": "Carrots, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"saturatedFatG": .03,
+			"polyunsaturatedFatG": .1,
+			"monounsaturatedFatG": .01,
+			"vitaminKMcg": 13.2,
+			"ironMg": .3,
+			"magnesiumMg": 12,
+			"phosphorusMg": 35,
+			"sodiumMg": 69,
+			"copperMg": .05,
+			"manganeseMg": .14,
+			"vitaminCMg": 5.9,
+			"vitaminB1Mg": .07,
+			"vitaminB2Mg": .06,
+			"proteinG": .93,
+			"seleniumMcg": .1,
+			"vitaminEMg": .66,
+			"fatG": .24,
+			"waterG": 88.3,
+			"calciumMg": 33,
+			"potassiumMg": 320,
+			"zincMg": .24,
+			"vitaminB3Mg": .98,
+			"vitaminB5Mg": .27,
+			"vitaminB6Mg": .14,
+			"cholineMg": 8.8,
+			"sugarG": 4.74,
+			"carbsG": 9.58,
+			"calories": 41,
+			"vitaminB9Mcg": 19,
+			"vitaminAMcg": 835,
+			"fiberG": 2.8
+		},
+		"p": [
+			{
+				"l": "1 cup grated",
+				"g": 110
+			},
+			{
+				"l": "1 slice",
+				"g": 3
+			},
+			{
+				"l": "1 strip large (3\" long)",
+				"g": 7
+			},
+			{
+				"l": "1 small (5-1/2\" long)",
+				"g": 50
+			},
+			{
+				"l": "1 medium",
+				"g": 61
+			},
+			{
+				"l": "1 large (7-1/4\" to 8-/1/2\" long)",
+				"g": 72
+			}
+		]
+	},
+	{
+		"id": "usda-170000",
+		"n": "Onions, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"monounsaturatedFatG": .01,
+			"polyunsaturatedFatG": .02,
+			"vitaminB3Mg": .12,
+			"vitaminB5Mg": .12,
+			"vitaminB6Mg": .12,
+			"cholineMg": 6.1,
+			"sugarG": 4.24,
+			"calciumMg": 23,
+			"potassiumMg": 146,
+			"zincMg": .17,
+			"seleniumMcg": .5,
+			"vitaminEMg": .02,
+			"fatG": .1,
+			"carbsG": 9.34,
+			"calories": 40,
+			"waterG": 89.1,
+			"vitaminCMg": 7.4,
+			"vitaminB1Mg": .05,
+			"vitaminB2Mg": .03,
+			"vitaminKMcg": .4,
+			"saturatedFatG": .04,
+			"proteinG": 1.1,
+			"fiberG": 1.7,
+			"ironMg": .21,
+			"magnesiumMg": 10,
+			"phosphorusMg": 29,
+			"sodiumMg": 4,
+			"copperMg": .04,
+			"manganeseMg": .13,
+			"vitaminB9Mcg": 19
+		},
+		"p": [
+			{
+				"l": "1 cup, chopped",
+				"g": 160
+			},
+			{
+				"l": "1 slice, medium (1/8\" thick)",
+				"g": 14
+			},
+			{
+				"l": "1 medium (2-1/2\" dia)",
+				"g": 110
+			},
+			{
+				"l": "1 large",
+				"g": 150
+			},
+			{
+				"l": "10 rings",
+				"g": 60
+			},
+			{
+				"l": "1 tbsp chopped",
+				"g": 10
+			}
+		]
+	},
+	{
+		"id": "usda-1104647",
+		"n": "Garlic, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"fiberG": 2.7,
+			"waterG": 63.1,
+			"seleniumMcg": 9.8,
+			"fatG": .38,
+			"vitaminCMg": 10,
+			"proteinG": 6.62,
+			"carbsG": 28.2,
+			"calories": 143
+		}
+	},
+	{
+		"id": "usda-2346406",
+		"n": "Cucumber, with peel, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"magnesiumMg": 10.1,
+			"phosphorusMg": 23.2,
+			"potassiumMg": 170,
+			"sodiumMg": 1.52,
+			"zincMg": .2,
+			"copperMg": .06,
+			"fatG": .18,
+			"manganeseMg": .09,
+			"waterG": 95.9,
+			"calciumMg": 16.3,
+			"proteinG": .63,
+			"carbsG": 2.95,
+			"vitaminKMcg": 24,
+			"calories": 15.9
+		}
+	},
+	{
+		"id": "usda-170108",
+		"n": "Peppers, sweet, red, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"fiberG": 2.1,
+			"monounsaturatedFatG": .01,
+			"polyunsaturatedFatG": .16,
+			"calories": 26,
+			"saturatedFatG": .06,
+			"vitaminCMg": 128,
+			"cholineMg": 5.6,
+			"sodiumMg": 4,
+			"vitaminAMcg": 157,
+			"vitaminB9Mcg": 46,
+			"sugarG": 4.2,
+			"carbsG": 6.03,
+			"vitaminKMcg": 4.9,
+			"manganeseMg": .11,
+			"vitaminEMg": 1.58,
+			"vitaminB5Mg": .32,
+			"copperMg": .02,
+			"ironMg": .43,
+			"magnesiumMg": 12,
+			"phosphorusMg": 26,
+			"proteinG": .99,
+			"vitaminB1Mg": .05,
+			"vitaminB2Mg": .09,
+			"waterG": 92.2,
+			"calciumMg": 7,
+			"potassiumMg": 211,
+			"zincMg": .25,
+			"seleniumMcg": .1,
+			"vitaminB3Mg": .98,
+			"vitaminB6Mg": .29,
+			"fatG": .3
+		},
+		"p": [
+			{
+				"l": "1 large (2-1/4 per pound, approx 3-3/4\" long, 3\" dia.)",
+				"g": 164
+			},
+			{
+				"l": "1 tablespoon",
+				"g": 9.3
+			},
+			{
+				"l": "1 cup, sliced",
+				"g": 92
+			},
+			{
+				"l": "1 cup, chopped",
+				"g": 149
+			},
+			{
+				"l": "1 ring (3\" dia., 1/4\" thick)",
+				"g": 10
+			},
+			{
+				"l": "1 medium (approx 2-3/4\" long, 2-1/2 dia.)",
+				"g": 119
+			}
+		]
+	},
+	{
+		"id": "usda-746769",
+		"n": "Lettuce, cos or romaine, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"vitaminAMcg": 436,
+			"carbsG": 3.24,
+			"calories": 17,
+			"vitaminCMg": 4.6,
+			"fatG": .26,
+			"vitaminB3Mg": .32,
+			"vitaminB5Mg": .14,
+			"vitaminB6Mg": .08,
+			"waterG": 94.7,
+			"calciumMg": 35,
+			"potassiumMg": 253,
+			"zincMg": .25,
+			"seleniumMcg": .4,
+			"vitaminEMg": .14,
+			"copperMg": .05,
+			"manganeseMg": .13,
+			"vitaminKMcg": 102,
+			"vitaminB1Mg": .08,
+			"vitaminB2Mg": .07,
+			"fiberG": 1.8,
+			"ironMg": .95,
+			"magnesiumMg": 13.7,
+			"phosphorusMg": 30,
+			"proteinG": 1.24,
+			"sugarG": 1.19,
+			"vitaminB9Mcg": 50
+		},
+		"p": [{
+			"l": "1 bunch",
+			"g": 581
+		}]
+	},
+	{
+		"id": "usda-169251",
+		"n": "Mushrooms, white, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"sugarG": 1.98,
+			"polyunsaturatedFatG": .16,
+			"saturatedFatG": .05,
+			"vitaminB12Mcg": .04,
+			"fiberG": 1,
+			"fatG": .34,
+			"calciumMg": 3,
+			"potassiumMg": 318,
+			"zincMg": .52,
+			"seleniumMcg": 9.3,
+			"vitaminEMg": .01,
+			"vitaminB3Mg": 3.61,
+			"vitaminB5Mg": 1.5,
+			"vitaminB6Mg": .1,
+			"vitaminCMg": 2.1,
+			"vitaminB1Mg": .08,
+			"vitaminB2Mg": .4,
+			"ironMg": .5,
+			"magnesiumMg": 9,
+			"phosphorusMg": 86,
+			"sodiumMg": 5,
+			"copperMg": .32,
+			"manganeseMg": .05,
+			"proteinG": 3.09,
+			"vitaminDMcg": .2,
+			"carbsG": 3.26,
+			"calories": 22,
+			"vitaminB9Mcg": 17,
+			"cholineMg": 17.3,
+			"waterG": 92.4
+		},
+		"p": [
+			{
+				"l": "1 small",
+				"g": 10
+			},
+			{
+				"l": "1 cup, pieces or slices",
+				"g": 70
+			},
+			{
+				"l": "1 slice",
+				"g": 6
+			},
+			{
+				"l": "1 cup, whole",
+				"g": 96
+			},
+			{
+				"l": "1 medium",
+				"g": 18
+			},
+			{
+				"l": "1 large",
+				"g": 23
+			}
+		]
+	},
+	{
+		"id": "usda-168390",
+		"n": "Asparagus, cooked, boiled, drained",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"sugarG": 1.3,
+			"vitaminB9Mcg": 149,
+			"polyunsaturatedFatG": .11,
+			"carbsG": 4.11,
+			"calories": 22,
+			"cholineMg": 26.1,
+			"vitaminEMg": 1.5,
+			"saturatedFatG": .05,
+			"vitaminAMcg": 50,
+			"fatG": .22,
+			"waterG": 92.6,
+			"seleniumMcg": 6.1,
+			"calciumMg": 23,
+			"potassiumMg": 224,
+			"zincMg": .6,
+			"vitaminB3Mg": 1.08,
+			"vitaminB5Mg": .23,
+			"vitaminB6Mg": .08,
+			"vitaminKMcg": 50.6,
+			"vitaminCMg": 7.7,
+			"vitaminB1Mg": .16,
+			"vitaminB2Mg": .14,
+			"fiberG": 2,
+			"ironMg": .91,
+			"magnesiumMg": 14,
+			"phosphorusMg": 54,
+			"sodiumMg": 14,
+			"copperMg": .17,
+			"manganeseMg": .15,
+			"proteinG": 2.4
+		},
+		"p": [{
+			"l": "4 spears (1/2\" base)",
+			"g": 60
+		}, {
+			"l": "1/2 cup",
+			"g": 90
+		}]
+	},
+	{
+		"id": "usda-2685573",
+		"n": "Cauliflower, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .33,
+			"magnesiumMg": 14.2,
+			"phosphorusMg": 39.7,
+			"potassiumMg": 274,
+			"sodiumMg": 20,
+			"zincMg": .23,
+			"copperMg": .02,
+			"fatG": .24,
+			"manganeseMg": .14,
+			"fiberG": 1.95,
+			"waterG": 92.7,
+			"calciumMg": 20.4,
+			"proteinG": 1.64,
+			"carbsG": 4.72,
+			"calories": 27.6
+		}
+	},
+	{
+		"id": "usda-169291",
+		"n": "Squash, summer, zucchini, includes skin, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"cholineMg": 9.5,
+			"vitaminB9Mcg": 24,
+			"sugarG": 2.5,
+			"calciumMg": 16,
+			"potassiumMg": 261,
+			"zincMg": .32,
+			"seleniumMcg": .2,
+			"fatG": .32,
+			"carbsG": 3.11,
+			"calories": 17,
+			"waterG": 94.8,
+			"vitaminB3Mg": .45,
+			"vitaminB5Mg": .2,
+			"vitaminB6Mg": .16,
+			"monounsaturatedFatG": .01,
+			"polyunsaturatedFatG": .09,
+			"fiberG": 1,
+			"ironMg": .37,
+			"magnesiumMg": 18,
+			"phosphorusMg": 38,
+			"sodiumMg": 8,
+			"copperMg": .05,
+			"manganeseMg": .18,
+			"proteinG": 1.21,
+			"vitaminCMg": 17.9,
+			"vitaminB1Mg": .05,
+			"vitaminB2Mg": .09,
+			"vitaminAMcg": 10,
+			"saturatedFatG": .08,
+			"vitaminEMg": .12,
+			"vitaminKMcg": 4.3
+		},
+		"p": [
+			{
+				"l": "1 large",
+				"g": 323
+			},
+			{
+				"l": "1 medium",
+				"g": 196
+			},
+			{
+				"l": "1 slice",
+				"g": 9.9
+			},
+			{
+				"l": "1 small",
+				"g": 118
+			},
+			{
+				"l": "1 cup, chopped",
+				"g": 124
+			},
+			{
+				"l": "1 cup, sliced",
+				"g": 113
+			}
+		]
+	},
+	{
+		"id": "usda-173735",
+		"n": "Beans, black, mature seeds, cooked, boiled, without salt",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"vitaminB9Mcg": 149,
+			"sugarG": .32,
+			"vitaminEMg": .87,
+			"cholineMg": 32.6,
+			"vitaminKMcg": 3.3,
+			"monounsaturatedFatG": .05,
+			"polyunsaturatedFatG": .23,
+			"vitaminB3Mg": .51,
+			"vitaminB5Mg": .24,
+			"vitaminB6Mg": .07,
+			"calciumMg": 27,
+			"potassiumMg": 355,
+			"zincMg": 1.12,
+			"fatG": .54,
+			"carbsG": 23.7,
+			"calories": 132,
+			"waterG": 65.7,
+			"proteinG": 8.86,
+			"fiberG": 8.7,
+			"ironMg": 2.1,
+			"magnesiumMg": 70,
+			"phosphorusMg": 140,
+			"sodiumMg": 1,
+			"copperMg": .21,
+			"manganeseMg": .44,
+			"saturatedFatG": .14,
+			"vitaminB1Mg": .24,
+			"vitaminB2Mg": .06,
+			"seleniumMcg": 1.2
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 172
+		}]
+	},
+	{
+		"id": "usda-175194",
+		"n": "Beans, kidney, red, mature seeds, cooked, boiled, without salt",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"sugarG": .32,
+			"vitaminKMcg": 8.4,
+			"carbsG": 22.8,
+			"calories": 127,
+			"vitaminEMg": .03,
+			"cholineMg": 30.5,
+			"vitaminB9Mcg": 130,
+			"fatG": .5,
+			"waterG": 66.9,
+			"calciumMg": 28,
+			"potassiumMg": 403,
+			"zincMg": 1.07,
+			"vitaminB3Mg": .58,
+			"vitaminB5Mg": .22,
+			"vitaminB6Mg": .12,
+			"monounsaturatedFatG": .04,
+			"polyunsaturatedFatG": .28,
+			"proteinG": 8.67,
+			"fiberG": 7.4,
+			"ironMg": 2.94,
+			"magnesiumMg": 45,
+			"phosphorusMg": 142,
+			"sodiumMg": 2,
+			"copperMg": .24,
+			"manganeseMg": .48,
+			"saturatedFatG": .07,
+			"vitaminCMg": 1.2,
+			"vitaminB1Mg": .16,
+			"vitaminB2Mg": .06,
+			"seleniumMcg": 1.2
+		},
+		"p": [{
+			"l": "1 tbsp",
+			"g": 11
+		}, {
+			"l": "1 cup",
+			"g": 177
+		}]
+	},
+	{
+		"id": "usda-172421",
+		"n": "Lentils, mature seeds, cooked, boiled, without salt",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"vitaminEMg": .11,
+			"sugarG": 1.8,
+			"cholineMg": 32.7,
+			"vitaminB9Mcg": 181,
+			"carbsG": 20.1,
+			"calories": 116,
+			"vitaminKMcg": 1.7,
+			"proteinG": 9.02,
+			"fiberG": 7.9,
+			"ironMg": 3.33,
+			"magnesiumMg": 36,
+			"phosphorusMg": 180,
+			"sodiumMg": 2,
+			"copperMg": .25,
+			"manganeseMg": .49,
+			"vitaminCMg": 1.5,
+			"vitaminB1Mg": .17,
+			"vitaminB2Mg": .07,
+			"saturatedFatG": .05,
+			"fatG": .38,
+			"waterG": 69.6,
+			"calciumMg": 19,
+			"potassiumMg": 369,
+			"zincMg": 1.27,
+			"vitaminB3Mg": 1.06,
+			"vitaminB5Mg": .64,
+			"vitaminB6Mg": .18,
+			"monounsaturatedFatG": .06,
+			"polyunsaturatedFatG": .18,
+			"seleniumMcg": 2.8
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 198
+		}, {
+			"l": "1 tbsp",
+			"g": 12.3
+		}]
+	},
+	{
+		"id": "usda-173757",
+		"n": "Chickpeas (garbanzo beans, bengal gram), mature seeds, cooked, boiled, without salt",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"fiberG": 7.6,
+			"sugarG": 4.8,
+			"vitaminEMg": .35,
+			"vitaminKMcg": 4,
+			"vitaminAMcg": 1,
+			"cholineMg": 42.8,
+			"vitaminB9Mcg": 172,
+			"carbsG": 27.4,
+			"calories": 164,
+			"monounsaturatedFatG": .58,
+			"polyunsaturatedFatG": 1.16,
+			"fatG": 2.59,
+			"calciumMg": 49,
+			"potassiumMg": 291,
+			"zincMg": 1.53,
+			"waterG": 60.2,
+			"vitaminB3Mg": .53,
+			"vitaminB5Mg": .29,
+			"vitaminB6Mg": .14,
+			"ironMg": 2.89,
+			"magnesiumMg": 48,
+			"phosphorusMg": 168,
+			"sodiumMg": 7,
+			"copperMg": .35,
+			"manganeseMg": 1.03,
+			"proteinG": 8.86,
+			"vitaminCMg": 1.3,
+			"vitaminB1Mg": .12,
+			"vitaminB2Mg": .06,
+			"saturatedFatG": .27,
+			"seleniumMcg": 3.7
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 164
+		}]
+	},
+	{
+		"id": "usda-168411",
+		"n": "Edamame, frozen, prepared",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"vitaminEMg": .68,
+			"vitaminB3Mg": .92,
+			"vitaminB5Mg": .4,
+			"vitaminB6Mg": .1,
+			"fatG": 5.2,
+			"waterG": 72.8,
+			"fiberG": 5.2,
+			"vitaminCMg": 6.1,
+			"vitaminB1Mg": .2,
+			"vitaminB2Mg": .16,
+			"vitaminKMcg": 26.7,
+			"saturatedFatG": .62,
+			"monounsaturatedFatG": 1.28,
+			"polyunsaturatedFatG": 2.16,
+			"vitaminB9Mcg": 311,
+			"ironMg": 2.27,
+			"magnesiumMg": 64,
+			"phosphorusMg": 169,
+			"sodiumMg": 6,
+			"copperMg": .35,
+			"manganeseMg": 1.02,
+			"calciumMg": 63,
+			"potassiumMg": 436,
+			"zincMg": 1.37,
+			"carbsG": 8.91,
+			"calories": 121,
+			"transFatG": .01,
+			"proteinG": 11.9,
+			"sugarG": 2.18,
+			"cholineMg": 56.3,
+			"seleniumMcg": .8,
+			"vitaminAMcg": 15
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 155
+		}]
+	},
+	{
+		"id": "usda-170567",
+		"n": "Nuts, almonds",
+		"c": "Nut and Seed Products",
+		"nut": {
+			"cholineMg": 52.1,
+			"proteinG": 21.2,
+			"fiberG": 12.5,
+			"ironMg": 3.71,
+			"magnesiumMg": 270,
+			"phosphorusMg": 481,
+			"copperMg": 1.03,
+			"manganeseMg": 2.18,
+			"transFatG": .02,
+			"saturatedFatG": 3.8,
+			"vitaminB1Mg": .21,
+			"vitaminB2Mg": 1.14,
+			"monounsaturatedFatG": 31.6,
+			"polyunsaturatedFatG": 12.3,
+			"waterG": 4.41,
+			"vitaminB3Mg": 3.62,
+			"vitaminB5Mg": .47,
+			"vitaminB6Mg": .14,
+			"fatG": 49.9,
+			"carbsG": 21.6,
+			"calories": 579,
+			"calciumMg": 269,
+			"potassiumMg": 733,
+			"zincMg": 3.12,
+			"seleniumMcg": 4.1,
+			"vitaminEMg": 25.6,
+			"vitaminB9Mcg": 44,
+			"sodiumMg": 1,
+			"sugarG": 4.35
+		},
+		"p": [
+			{
+				"l": "1 oz (23 whole kernels)",
+				"g": 28.4
+			},
+			{
+				"l": "1 almond",
+				"g": 1.2
+			},
+			{
+				"l": "1 cup, whole",
+				"g": 143
+			},
+			{
+				"l": "1 cup, slivered",
+				"g": 108
+			},
+			{
+				"l": "1 cup, ground",
+				"g": 95
+			},
+			{
+				"l": "1 cup, sliced",
+				"g": 92
+			}
+		]
+	},
+	{
+		"id": "usda-170187",
+		"n": "Nuts, walnuts, english",
+		"c": "Nut and Seed Products",
+		"nut": {
+			"calciumMg": 98,
+			"vitaminEMg": .7,
+			"monounsaturatedFatG": 8.93,
+			"polyunsaturatedFatG": 47.2,
+			"cholineMg": 39.2,
+			"vitaminB9Mcg": 98,
+			"carbsG": 13.7,
+			"calories": 654,
+			"saturatedFatG": 6.13,
+			"sugarG": 2.61,
+			"seleniumMcg": 4.9,
+			"vitaminB3Mg": 1.12,
+			"vitaminKMcg": 2.7,
+			"vitaminAMcg": 1,
+			"proteinG": 15.2,
+			"fiberG": 6.7,
+			"ironMg": 2.91,
+			"magnesiumMg": 158,
+			"phosphorusMg": 346,
+			"sodiumMg": 2,
+			"copperMg": 1.59,
+			"manganeseMg": 3.41,
+			"vitaminCMg": 1.3,
+			"vitaminB1Mg": .34,
+			"vitaminB2Mg": .15,
+			"vitaminB5Mg": .57,
+			"vitaminB6Mg": .54,
+			"potassiumMg": 441,
+			"zincMg": 3.09,
+			"waterG": 4.07,
+			"fatG": 65.2
+		},
+		"p": [
+			{
+				"l": "1 cup, ground",
+				"g": 80
+			},
+			{
+				"l": "1 cup, chopped",
+				"g": 117
+			},
+			{
+				"l": "1 cup, in shell, edible yield (7 nuts)",
+				"g": 28
+			},
+			{
+				"l": "1 cup pieces or chips",
+				"g": 120
+			},
+			{
+				"l": "1 cup shelled (50 halves)",
+				"g": 100
+			},
+			{
+				"l": "1 oz (14 halves)",
+				"g": 28.4
+			}
+		]
+	},
+	{
+		"id": "usda-170571",
+		"n": "Nuts, cashew nuts, dry roasted, without salt added",
+		"c": "Nut and Seed Products",
+		"nut": {
+			"vitaminB3Mg": 1.4,
+			"vitaminB5Mg": 1.22,
+			"vitaminB6Mg": .26,
+			"fatG": 46.4,
+			"carbsG": 32.7,
+			"calories": 574,
+			"waterG": 1.7,
+			"calciumMg": 45,
+			"potassiumMg": 565,
+			"zincMg": 5.6,
+			"monounsaturatedFatG": 27.3,
+			"polyunsaturatedFatG": 7.84,
+			"proteinG": 15.3,
+			"fiberG": 3,
+			"ironMg": 6,
+			"magnesiumMg": 260,
+			"phosphorusMg": 490,
+			"sodiumMg": 16,
+			"copperMg": 2.22,
+			"manganeseMg": .83,
+			"vitaminB1Mg": .2,
+			"vitaminB2Mg": .2,
+			"saturatedFatG": 9.16,
+			"sugarG": 5.01,
+			"vitaminEMg": .92,
+			"vitaminKMcg": 34.7,
+			"vitaminB9Mcg": 69,
+			"cholineMg": 61,
+			"seleniumMcg": 11.7
+		},
+		"p": [
+			{
+				"l": "1 oz",
+				"g": 28.4
+			},
+			{
+				"l": "1 cup, halves and whole",
+				"g": 137
+			},
+			{
+				"l": "1 tbsp",
+				"g": 8.6
+			}
+		]
+	},
+	{
+		"id": "usda-170554",
+		"n": "Seeds, chia seeds, dried",
+		"c": "Nut and Seed Products",
+		"nut": {
+			"proteinG": 16.5,
+			"fiberG": 34.4,
+			"ironMg": 7.72,
+			"magnesiumMg": 335,
+			"phosphorusMg": 860,
+			"sodiumMg": 16,
+			"copperMg": .92,
+			"manganeseMg": 2.72,
+			"vitaminCMg": 1.6,
+			"vitaminB1Mg": .62,
+			"vitaminB2Mg": .17,
+			"transFatG": .14,
+			"saturatedFatG": 3.33,
+			"fatG": 30.7,
+			"carbsG": 42.1,
+			"calories": 486,
+			"waterG": 5.8,
+			"monounsaturatedFatG": 2.31,
+			"polyunsaturatedFatG": 23.7,
+			"potassiumMg": 407,
+			"zincMg": 4.58,
+			"seleniumMcg": 55.2,
+			"vitaminEMg": .5,
+			"vitaminB3Mg": 8.83,
+			"calciumMg": 631,
+			"vitaminB9Mcg": 49
+		},
+		"p": [{
+			"l": "1 oz",
+			"g": 28.4
+		}]
+	},
+	{
+		"id": "usda-169414",
+		"n": "Seeds, flaxseed",
+		"c": "Nut and Seed Products",
+		"nut": {
+			"vitaminB3Mg": 3.08,
+			"vitaminB5Mg": .99,
+			"vitaminB6Mg": .47,
+			"waterG": 6.96,
+			"calciumMg": 255,
+			"potassiumMg": 813,
+			"zincMg": 4.34,
+			"seleniumMcg": 25.4,
+			"vitaminEMg": .31,
+			"fatG": 42.2,
+			"fiberG": 27.3,
+			"ironMg": 5.73,
+			"magnesiumMg": 392,
+			"phosphorusMg": 642,
+			"sodiumMg": 30,
+			"copperMg": 1.22,
+			"manganeseMg": 2.48,
+			"vitaminCMg": .6,
+			"vitaminB1Mg": 1.64,
+			"vitaminB2Mg": .16,
+			"vitaminKMcg": 4.3,
+			"proteinG": 18.3,
+			"monounsaturatedFatG": 7.53,
+			"polyunsaturatedFatG": 28.7,
+			"sugarG": 1.55,
+			"vitaminB9Mcg": 87,
+			"carbsG": 28.9,
+			"calories": 534,
+			"cholineMg": 78.7,
+			"saturatedFatG": 3.66
+		},
+		"p": [
+			{
+				"l": "1 tsp, ground",
+				"g": 2.5
+			},
+			{
+				"l": "1 tbsp, ground",
+				"g": 7
+			},
+			{
+				"l": "1 cup, whole",
+				"g": 168
+			},
+			{
+				"l": "1 tbsp, whole",
+				"g": 10.3
+			},
+			{
+				"l": "1 tsp, whole",
+				"g": 3.4
+			}
+		]
+	},
+	{
+		"id": "usda-321358",
+		"n": "Hummus, commercial",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"vitaminB1Mg": .15,
+			"vitaminB2Mg": .12,
+			"vitaminKMcg": 17.2,
+			"transFatG": .02,
+			"saturatedFatG": 2.22,
+			"proteinG": 7.35,
+			"fiberG": 5.4,
+			"ironMg": 2.41,
+			"magnesiumMg": 71.1,
+			"phosphorusMg": 166,
+			"sodiumMg": 438,
+			"copperMg": .35,
+			"manganeseMg": 1.06,
+			"vitaminAMcg": 1,
+			"monounsaturatedFatG": 6.37,
+			"polyunsaturatedFatG": 7.48,
+			"vitaminB3Mg": .95,
+			"vitaminB5Mg": .32,
+			"vitaminB6Mg": .14,
+			"fatG": 17.1,
+			"carbsG": 14.9,
+			"calories": 229,
+			"waterG": 58.7,
+			"calciumMg": 41,
+			"potassiumMg": 289,
+			"zincMg": 1.38,
+			"seleniumMcg": 16.2,
+			"vitaminEMg": 1.74,
+			"cholineMg": 46.6,
+			"sugarG": .34,
+			"vitaminB9Mcg": 36
+		},
+		"p": [{
+			"l": "2 tbsp",
+			"g": 33.9
+		}]
+	},
+	{
+		"id": "usda-171890",
+		"n": "Beverages, coffee, brewed, prepared with tap water",
+		"c": "Beverages",
+		"nut": {
+			"vitaminKMcg": .1,
+			"calories": 1,
+			"monounsaturatedFatG": .02,
+			"polyunsaturatedFatG": 0,
+			"vitaminB9Mcg": 2,
+			"cholineMg": 2.6,
+			"proteinG": .12,
+			"saturatedFatG": 0,
+			"vitaminEMg": .01,
+			"fatG": .02,
+			"waterG": 99.4,
+			"caffeineMg": 40,
+			"calciumMg": 2,
+			"potassiumMg": 49,
+			"zincMg": .02,
+			"vitaminB3Mg": .19,
+			"vitaminB5Mg": .25,
+			"vitaminB6Mg": 0,
+			"ironMg": .01,
+			"magnesiumMg": 3,
+			"phosphorusMg": 3,
+			"sodiumMg": 2,
+			"copperMg": 0,
+			"manganeseMg": .02,
+			"vitaminB1Mg": .01,
+			"vitaminB2Mg": .08
+		},
+		"p": [
+			{
+				"l": "1 cup (8 fl oz)",
+				"g": 237
+			},
+			{
+				"l": "1 fl oz",
+				"g": 29.6
+			},
+			{
+				"l": "6 fl oz",
+				"g": 178
+			}
+		]
+	},
+	{
+		"id": "usda-171917",
+		"n": "Beverages, tea, green, brewed, regular",
+		"c": "Beverages",
+		"nut": {
+			"calories": 1,
+			"waterG": 99.9,
+			"caffeineMg": 12,
+			"potassiumMg": 8,
+			"zincMg": .01,
+			"vitaminB3Mg": .03,
+			"vitaminB6Mg": .01,
+			"proteinG": .22,
+			"ironMg": .02,
+			"magnesiumMg": 1,
+			"sodiumMg": 1,
+			"copperMg": 0,
+			"manganeseMg": .18,
+			"vitaminB1Mg": .01,
+			"vitaminB2Mg": .06
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 245
+		}, {
+			"l": "1 fl oz",
+			"g": 29.6
+		}]
+	},
+	{
+		"id": "usda-174832",
+		"n": "Beverages, almond milk, unsweetened, shelf stable",
+		"c": "Beverages",
+		"nut": {
+			"cholineMg": 3.1,
+			"waterG": 96.5,
+			"sugarG": .81,
+			"vitaminB9Mcg": 1,
+			"fiberG": .2,
+			"ironMg": .28,
+			"magnesiumMg": 6,
+			"phosphorusMg": 9,
+			"sodiumMg": 72,
+			"copperMg": .02,
+			"manganeseMg": .04,
+			"saturatedFatG": .08,
+			"vitaminDMcg": 1,
+			"proteinG": .4,
+			"vitaminB2Mg": .01,
+			"monounsaturatedFatG": .59,
+			"polyunsaturatedFatG": .24,
+			"zincMg": .06,
+			"seleniumMcg": .1,
+			"vitaminB3Mg": .07,
+			"vitaminB5Mg": .01,
+			"fatG": .96,
+			"carbsG": 1.31,
+			"calciumMg": 184,
+			"potassiumMg": 67,
+			"calories": 15,
+			"vitaminEMg": 6.33
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 262
+		}]
+	},
+	{
+		"id": "usda-172446",
+		"n": "Soymilk, original and vanilla, unfortified",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"vitaminKMcg": 3,
+			"fatG": 1.75,
+			"carbsG": 6.28,
+			"calories": 54,
+			"waterG": 88,
+			"vitaminB9Mcg": 18,
+			"sugarG": 3.99,
+			"calciumMg": 25,
+			"potassiumMg": 118,
+			"zincMg": .12,
+			"seleniumMcg": 4.8,
+			"vitaminEMg": .11,
+			"vitaminB3Mg": .51,
+			"vitaminB5Mg": .37,
+			"vitaminB6Mg": .08,
+			"cholineMg": 23.6,
+			"monounsaturatedFatG": .4,
+			"polyunsaturatedFatG": .96,
+			"saturatedFatG": .21,
+			"vitaminB1Mg": .06,
+			"vitaminB2Mg": .07,
+			"fiberG": .6,
+			"ironMg": .64,
+			"magnesiumMg": 25,
+			"phosphorusMg": 52,
+			"sodiumMg": 51,
+			"copperMg": .13,
+			"manganeseMg": .22,
+			"proteinG": 3.27
+		},
+		"p": [{
+			"l": "1 fl oz",
+			"g": 30.6
+		}, {
+			"l": "1 cup",
+			"g": 243
+		}]
+	},
+	{
+		"id": "usda-169640",
+		"n": "Honey",
+		"c": "Sweets",
+		"nut": {
+			"proteinG": .3,
+			"fiberG": .2,
+			"ironMg": .42,
+			"magnesiumMg": 2,
+			"phosphorusMg": 4,
+			"sodiumMg": 4,
+			"copperMg": .04,
+			"manganeseMg": .08,
+			"vitaminCMg": .5,
+			"vitaminB2Mg": .04,
+			"carbsG": 82.4,
+			"calories": 304,
+			"waterG": 17.1,
+			"calciumMg": 6,
+			"potassiumMg": 52,
+			"zincMg": .22,
+			"vitaminB3Mg": .12,
+			"vitaminB5Mg": .07,
+			"vitaminB6Mg": .02,
+			"sugarG": 82.1,
+			"seleniumMcg": .8,
+			"vitaminB9Mcg": 2,
+			"cholineMg": 2.2
+		},
+		"p": [
+			{
+				"l": "1 cup",
+				"g": 339
+			},
+			{
+				"l": "1 tbsp",
+				"g": 21
+			},
+			{
+				"l": "1 packet (0.5 oz)",
+				"g": 14
+			}
+		]
+	},
+	{
+		"id": "usda-174277",
+		"n": "Soy sauce made from soy and wheat (shoyu)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"fatG": .57,
+			"carbsG": 4.93,
+			"sugarG": .4,
+			"calciumMg": 33,
+			"potassiumMg": 435,
+			"zincMg": .87,
+			"waterG": 71.2,
+			"monounsaturatedFatG": .09,
+			"polyunsaturatedFatG": .26,
+			"proteinG": 8.14,
+			"ironMg": 1.45,
+			"magnesiumMg": 74,
+			"phosphorusMg": 166,
+			"sodiumMg": 5490,
+			"copperMg": .04,
+			"manganeseMg": 1.02,
+			"saturatedFatG": .07,
+			"cholineMg": 18.3,
+			"vitaminB9Mcg": 14,
+			"calories": 53,
+			"vitaminB1Mg": .03,
+			"vitaminB2Mg": .17,
+			"fiberG": .8,
+			"vitaminB3Mg": 2.2,
+			"vitaminB5Mg": .3,
+			"vitaminB6Mg": .15,
+			"seleniumMcg": .5
+		},
+		"p": [
+			{
+				"l": "1 individual packet",
+				"g": 8.9
+			},
+			{
+				"l": "1 tbsp",
+				"g": 16
+			},
+			{
+				"l": "1 tsp",
+				"g": 5.3
+			},
+			{
+				"l": "1 cup",
+				"g": 255
+			}
+		]
+	},
+	{
+		"id": "usda-746784",
+		"n": "Sugars, granulated",
+		"c": "Sweets",
+		"nut": {
+			"ironMg": .05,
+			"magnesiumMg": .3,
+			"sodiumMg": 1,
+			"copperMg": .01,
+			"manganeseMg": 0,
+			"fatG": .32,
+			"calories": 385,
+			"waterG": .02,
+			"calciumMg": 1,
+			"potassiumMg": 2,
+			"zincMg": .01,
+			"carbsG": 99.6,
+			"sugarG": 99.8
+		},
+		"p": [{
+			"l": "1 tsp",
+			"g": 4
+		}, {
+			"l": "1 cup",
+			"g": 188
+		}]
+	},
+	{
+		"id": "usda-167558",
+		"n": "Snacks, tortilla chips, plain, white corn, salted",
+		"c": "Snacks",
+		"nut": {
+			"vitaminKMcg": 20.9,
+			"cholineMg": 19.4,
+			"saturatedFatG": 2.81,
+			"polyunsaturatedFatG": 10.8,
+			"seleniumMcg": 4.4,
+			"monounsaturatedFatG": 5.66,
+			"vitaminEMg": 3.53,
+			"vitaminB9Mcg": 12,
+			"vitaminB3Mg": .84,
+			"vitaminB5Mg": .3,
+			"vitaminB6Mg": .18,
+			"fatG": 20.7,
+			"carbsG": 67.8,
+			"calories": 472,
+			"waterG": 2.64,
+			"sugarG": .78,
+			"calciumMg": 106,
+			"potassiumMg": 182,
+			"zincMg": 1.38,
+			"proteinG": 7.1,
+			"fiberG": 5.4,
+			"ironMg": 1.52,
+			"magnesiumMg": 84,
+			"phosphorusMg": 225,
+			"sodiumMg": 328,
+			"copperMg": .1,
+			"manganeseMg": .39,
+			"transFatG": .81,
+			"vitaminB1Mg": .14,
+			"vitaminB2Mg": .07,
+			"vitaminB12Mcg": .36
+		},
+		"p": [{
+			"l": "1 bag",
+			"g": 213
+		}, {
+			"l": "1 oz",
+			"g": 28.4
+		}]
+	},
+	{
+		"id": "usda-173177",
+		"n": "Beverages, Whey protein powder isolate",
+		"c": "Beverages",
+		"nut": {
+			"fatG": 1.16,
+			"carbsG": 29.1,
+			"calories": 359,
+			"waterG": .86,
+			"sugarG": 1.16,
+			"calciumMg": 698,
+			"potassiumMg": 872,
+			"zincMg": 8.72,
+			"seleniumMcg": 40.7,
+			"vitaminEMg": 7.85,
+			"vitaminB3Mg": 11.6,
+			"vitaminB5Mg": 5.81,
+			"vitaminB6Mg": 1.16,
+			"cholineMg": 225,
+			"vitaminB9Mcg": 395,
+			"monounsaturatedFatG": .15,
+			"polyunsaturatedFatG": .02,
+			"vitaminCMg": 34.9,
+			"vitaminB1Mg": .87,
+			"vitaminB2Mg": .99,
+			"vitaminB12Mcg": 3.49,
+			"vitaminKMcg": 46.5,
+			"cholesterolMg": 12,
+			"saturatedFatG": .58,
+			"proteinG": 58.1,
+			"ironMg": 1.26,
+			"magnesiumMg": 233,
+			"phosphorusMg": 581,
+			"sodiumMg": 372,
+			"copperMg": 1.16,
+			"vitaminAMcg": 872,
+			"manganeseMg": 1.16
+		},
+		"p": [{
+			"l": "3 scoop",
+			"g": 86
+		}]
+	},
+	{
+		"id": "usda-321360",
+		"n": "Tomatoes, grape, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"waterG": 92.5,
+			"vitaminCMg": 27.2,
+			"fatG": .63,
+			"cholineMg": 9.8,
+			"calciumMg": 11,
+			"copperMg": .06,
+			"ironMg": .33,
+			"magnesiumMg": 11.9,
+			"manganeseMg": .12,
+			"phosphorusMg": 28,
+			"potassiumMg": 260,
+			"sodiumMg": 6,
+			"zincMg": .2,
+			"fiberG": 2.1,
+			"vitaminEMg": .98,
+			"vitaminKMcg": 4.2,
+			"vitaminB2Mg": .07,
+			"vitaminB1Mg": .08,
+			"vitaminB6Mg": .06,
+			"vitaminB3Mg": .81,
+			"proteinG": .83,
+			"carbsG": 5.51,
+			"calories": 27,
+			"vitaminB9Mcg": 10
+		},
+		"p": [{
+			"l": "5 tomatoes",
+			"g": 49.7
+		}, {
+			"l": "1 cup",
+			"g": 152
+		}]
+	},
+	{
+		"id": "usda-323121",
+		"n": "Frankfurter, beef, unheated",
+		"c": "Sausages and Luncheon Meats",
+		"nut": {
+			"fatG": 28,
+			"carbsG": 2.89,
+			"calories": 314,
+			"calciumMg": 15,
+			"potassiumMg": 343,
+			"zincMg": 2.06,
+			"waterG": 54.6,
+			"vitaminEMg": .51,
+			"vitaminB3Mg": 2.25,
+			"vitaminB5Mg": .26,
+			"vitaminB6Mg": .13,
+			"monounsaturatedFatG": 12.1,
+			"polyunsaturatedFatG": .95,
+			"vitaminB1Mg": .03,
+			"vitaminB2Mg": .15,
+			"vitaminB12Mcg": .97,
+			"transFatG": 1.59,
+			"saturatedFatG": 11.4,
+			"proteinG": 11.7,
+			"ironMg": 1.14,
+			"magnesiumMg": 11.5,
+			"phosphorusMg": 128,
+			"sodiumMg": 872,
+			"copperMg": .05,
+			"manganeseMg": .03,
+			"vitaminAMcg": 3,
+			"sugarG": 1.26
+		},
+		"p": [{
+			"l": "1 piece",
+			"g": 48.6
+		}]
+	},
+	{
+		"id": "usda-323604",
+		"n": "Egg, whole, raw, frozen, pasteurized",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"magnesiumMg": 11.2,
+			"phosphorusMg": 189,
+			"potassiumMg": 117,
+			"zincMg": 1.2,
+			"sodiumMg": 121,
+			"ironMg": 1.77,
+			"proteinG": 12.3,
+			"waterG": 75.4,
+			"calciumMg": 55,
+			"fatG": 10.3,
+			"carbsG": .91,
+			"calories": 150,
+			"vitaminDMcg": 2.3,
+			"cholesterolMg": 420
+		},
+		"p": [{
+			"l": "1 oz",
+			"g": 28.4
+		}]
+	},
+	{
+		"id": "usda-323697",
+		"n": "Egg, white, raw, frozen, pasteurized",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"potassiumMg": 130,
+			"zincMg": .02,
+			"sodiumMg": 144,
+			"magnesiumMg": 10.6,
+			"waterG": 88.3,
+			"calciumMg": 9,
+			"fatG": .16,
+			"carbsG": .74,
+			"calories": 48,
+			"proteinG": 10.1,
+			"ironMg": .18,
+			"cholesterolMg": 3
+		},
+		"p": [{
+			"l": "1 oz",
+			"g": 28.4
+		}]
+	},
+	{
+		"id": "usda-323793",
+		"n": "Egg, white, dried",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"proteinG": 79.9,
+			"magnesiumMg": 87.6,
+			"phosphorusMg": 107,
+			"sodiumMg": 1250,
+			"cholesterolMg": 17,
+			"calciumMg": 104,
+			"potassiumMg": 959,
+			"zincMg": .43,
+			"fatG": .65,
+			"carbsG": 6.02,
+			"calories": 376,
+			"waterG": 7.98
+		},
+		"p": [{
+			"l": "1 tbsp",
+			"g": 7
+		}, {
+			"l": "1 cup sifted",
+			"g": 107
+		}]
+	},
+	{
+		"id": "usda-324653",
+		"n": "Pickles, cucumber, dill or kosher dill",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"vitaminEMg": .12,
+			"sodiumMg": 808,
+			"vitaminAMcg": 4,
+			"waterG": 94.7,
+			"calciumMg": 54,
+			"potassiumMg": 112,
+			"zincMg": .11,
+			"vitaminB3Mg": .11,
+			"vitaminB5Mg": .2,
+			"vitaminB6Mg": .03,
+			"fatG": .43,
+			"carbsG": 1.99,
+			"proteinG": .48,
+			"fiberG": 1,
+			"ironMg": .23,
+			"magnesiumMg": 7.1,
+			"phosphorusMg": 16,
+			"vitaminCMg": 2.1,
+			"copperMg": .03,
+			"manganeseMg": .06,
+			"vitaminKMcg": 16.8,
+			"vitaminB1Mg": .05,
+			"vitaminB2Mg": .06,
+			"calories": 12,
+			"sugarG": 1.28,
+			"vitaminB9Mcg": 8
+		},
+		"p": [{
+			"l": "1 spear",
+			"g": 40.4
+		}]
+	},
+	{
+		"id": "usda-325430",
+		"n": "Peaches, yellow, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"carbsG": 10.1,
+			"calories": 42,
+			"potassiumMg": 122,
+			"sodiumMg": 13,
+			"vitaminCMg": 4.1,
+			"vitaminB1Mg": .02,
+			"vitaminB2Mg": .03,
+			"vitaminKMcg": 3,
+			"copperMg": .08,
+			"manganeseMg": .03,
+			"fiberG": 1.5,
+			"ironMg": .34,
+			"magnesiumMg": 8,
+			"phosphorusMg": 22,
+			"vitaminAMcg": 24,
+			"proteinG": .91,
+			"fatG": .27,
+			"waterG": 88.3,
+			"calciumMg": 4,
+			"vitaminB3Mg": .81,
+			"vitaminB5Mg": .15,
+			"vitaminB6Mg": .03,
+			"zincMg": .23,
+			"seleniumMcg": 2.1,
+			"sugarG": 8.39,
+			"vitaminB9Mcg": 6
+		},
+		"p": [
+			{
+				"l": "1 fruit small (2-1/2\" dia)",
+				"g": 147
+			},
+			{
+				"l": "1 cup slices with skin",
+				"g": 154
+			},
+			{
+				"l": "1 fruit large (2-3/4\" dia)",
+				"g": 173
+			},
+			{
+				"l": "1 fruit extra large (3\" dia)",
+				"g": 225
+			},
+			{
+				"l": "1 fruit medium (2-2/3\" dia)",
+				"g": 161
+			},
+			{
+				"l": "1 serving NLEA",
+				"g": 147
+			}
+		]
+	},
+	{
+		"id": "usda-326698",
+		"n": "Mustard, prepared, yellow",
+		"c": "Spices and Herbs",
+		"nut": {
+			"zincMg": .64,
+			"vitaminEMg": .35,
+			"proteinG": 4.25,
+			"vitaminCMg": .4,
+			"vitaminB1Mg": .19,
+			"vitaminB2Mg": .07,
+			"vitaminAMcg": 4,
+			"fiberG": 4.3,
+			"ironMg": 1.59,
+			"magnesiumMg": 47.7,
+			"phosphorusMg": 108,
+			"sodiumMg": 1100,
+			"copperMg": .07,
+			"manganeseMg": .42,
+			"vitaminKMcg": 1.5,
+			"transFatG": .01,
+			"saturatedFatG": .25,
+			"fatG": 3.38,
+			"carbsG": 5.3,
+			"calories": 61,
+			"seleniumMcg": 34,
+			"calciumMg": 63,
+			"potassiumMg": 150,
+			"waterG": 83.7,
+			"vitaminB3Mg": .56,
+			"vitaminB5Mg": .26,
+			"vitaminB6Mg": .07,
+			"monounsaturatedFatG": 2.59,
+			"polyunsaturatedFatG": .9,
+			"sugarG": 1.42,
+			"vitaminB9Mcg": 7
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 249
+		}, {
+			"l": "1 tsp",
+			"g": 6
+		}]
+	},
+	{
+		"id": "usda-327357",
+		"n": "Nectarines, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"potassiumMg": 131,
+			"sodiumMg": 13,
+			"vitaminCMg": 2.9,
+			"carbsG": 9.18,
+			"calories": 39,
+			"fatG": .28,
+			"waterG": 89,
+			"calciumMg": 2,
+			"vitaminB3Mg": 1.12,
+			"vitaminB5Mg": .19,
+			"vitaminB6Mg": .03,
+			"zincMg": .21,
+			"vitaminEMg": .61,
+			"vitaminAMcg": 21,
+			"fiberG": 1.5,
+			"ironMg": .3,
+			"magnesiumMg": 8.8,
+			"phosphorusMg": 26,
+			"copperMg": .08,
+			"manganeseMg": .05,
+			"proteinG": 1.06,
+			"vitaminKMcg": 2,
+			"vitaminB1Mg": .03,
+			"vitaminB2Mg": .03,
+			"sugarG": 7.89,
+			"vitaminB9Mcg": 6
+		},
+		"p": [
+			{
+				"l": "1 each 2-1/3\" dia",
+				"g": 129
+			},
+			{
+				"l": "1 each 2-3/4\" dia",
+				"g": 156
+			},
+			{
+				"l": "1 each 2-1/2\" dia",
+				"g": 142
+			},
+			{
+				"l": "1 serving NLEA",
+				"g": 140
+			},
+			{
+				"l": "1 cup slices",
+				"g": 143
+			}
+		]
+	},
+	{
+		"id": "usda-328841",
+		"n": "Cheese, cottage, lowfat, 2% milkfat",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"vitaminAMcg": 69,
+			"waterG": 81.1,
+			"fatG": 2.3,
+			"carbsG": 4.31,
+			"calories": 84,
+			"vitaminB3Mg": .09,
+			"vitaminB5Mg": .51,
+			"vitaminB6Mg": .06,
+			"calciumMg": 103,
+			"potassiumMg": 120,
+			"zincMg": .61,
+			"seleniumMcg": 14.6,
+			"vitaminEMg": .08,
+			"monounsaturatedFatG": .47,
+			"polyunsaturatedFatG": .07,
+			"proteinG": 11,
+			"cholesterolMg": 12,
+			"transFatG": .07,
+			"saturatedFatG": 1.26,
+			"vitaminB1Mg": .02,
+			"vitaminB2Mg": .23,
+			"vitaminB12Mcg": .42,
+			"ironMg": .13,
+			"magnesiumMg": 8.9,
+			"phosphorusMg": 148,
+			"sodiumMg": 321,
+			"copperMg": .03,
+			"manganeseMg": .02,
+			"sugarG": 4.1,
+			"vitaminB9Mcg": 10
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 220
+		}]
+	},
+	{
+		"id": "usda-329490",
+		"n": "Egg, whole, dried",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"potassiumMg": 468,
+			"zincMg": 5.02,
+			"phosphorusMg": 770,
+			"ironMg": 6.97,
+			"proteinG": 48.1,
+			"sodiumMg": 485,
+			"fatG": 39.8,
+			"carbsG": 1.87,
+			"waterG": 4.07,
+			"calciumMg": 220,
+			"vitaminDMcg": 9.7,
+			"calories": 575,
+			"cholesterolMg": 1700,
+			"magnesiumMg": 44.6
+		},
+		"p": [
+			{
+				"l": "1 cup sifted",
+				"g": 85
+			},
+			{
+				"l": "1 tbsp",
+				"g": 5
+			},
+			{
+				"l": "1 oz",
+				"g": 28.4
+			}
+		]
+	},
+	{
+		"id": "usda-329596",
+		"n": "Egg, yolk, raw, frozen, pasteurized",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"potassiumMg": 102,
+			"zincMg": 2.93,
+			"manganeseMg": .07,
+			"magnesiumMg": 11.2,
+			"phosphorusMg": 443,
+			"waterG": 56.1,
+			"fatG": 25.1,
+			"carbsG": .59,
+			"calciumMg": 119,
+			"proteinG": 15.6,
+			"sodiumMg": 66,
+			"ironMg": 4.13,
+			"calories": 296,
+			"vitaminDMcg": 5.8,
+			"cholesterolMg": 1e3
+		},
+		"p": [{
+			"l": "1 oz",
+			"g": 28.4
+		}]
+	},
+	{
+		"id": "usda-329716",
+		"n": "Egg, yolk, dried",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"magnesiumMg": 26,
+			"phosphorusMg": 982,
+			"potassiumMg": 231,
+			"zincMg": 7.11,
+			"calciumMg": 270,
+			"waterG": 3.64,
+			"fatG": 55.5,
+			"carbsG": 1.07,
+			"proteinG": 34.2,
+			"sodiumMg": 149,
+			"ironMg": 9.28,
+			"calories": 654,
+			"vitaminDMcg": 15.7,
+			"cholesterolMg": 2340
+		},
+		"p": [
+			{
+				"l": "1 tbsp",
+				"g": 4
+			},
+			{
+				"l": "1 cup sifted",
+				"g": 67
+			},
+			{
+				"l": "1 oz",
+				"g": 28.4
+			}
+		]
+	},
+	{
+		"id": "usda-330415",
+		"n": "Yogurt, Greek, strawberry, nonfat",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"fatG": .15,
+			"carbsG": 12.2,
+			"calories": 83,
+			"waterG": 79,
+			"calciumMg": 97,
+			"potassiumMg": 133,
+			"zincMg": .46,
+			"seleniumMcg": 9.8,
+			"vitaminB3Mg": .21,
+			"vitaminB5Mg": .36,
+			"vitaminB6Mg": .05,
+			"monounsaturatedFatG": .03,
+			"polyunsaturatedFatG": .02,
+			"proteinG": 8.06,
+			"fiberG": .6,
+			"ironMg": .09,
+			"magnesiumMg": 10.4,
+			"phosphorusMg": 113,
+			"sodiumMg": 32,
+			"copperMg": .02,
+			"manganeseMg": .03,
+			"vitaminDMcg": 1,
+			"vitaminCMg": .2,
+			"vitaminB2Mg": .25,
+			"vitaminB12Mcg": .45,
+			"cholesterolMg": 4,
+			"transFatG": 0,
+			"saturatedFatG": .1,
+			"sugarG": 11.5,
+			"vitaminB9Mcg": 20
+		},
+		"p": [{
+			"l": "1 container 5.3 oz",
+			"g": 150
+		}]
+	},
+	{
+		"id": "usda-333008",
+		"n": "Cookies, oatmeal, soft, with raisins",
+		"c": "Baked Products",
+		"nut": {
+			"fatG": 14.3,
+			"waterG": 8.85,
+			"calciumMg": 29,
+			"copperMg": .14,
+			"ironMg": 2.28,
+			"magnesiumMg": 32.4,
+			"manganeseMg": .76,
+			"phosphorusMg": 111,
+			"potassiumMg": 245,
+			"sodiumMg": 314,
+			"zincMg": .62,
+			"vitaminB5Mg": .4,
+			"vitaminB1Mg": .3,
+			"fiberG": 3.3,
+			"vitaminB2Mg": .22,
+			"vitaminEMg": 2.69,
+			"seleniumMcg": 6,
+			"vitaminB3Mg": 2.11,
+			"vitaminKMcg": 17.1,
+			"vitaminB6Mg": .07,
+			"proteinG": 5.79,
+			"transFatG": .04,
+			"saturatedFatG": 4.78,
+			"monounsaturatedFatG": 4,
+			"polyunsaturatedFatG": 4.89,
+			"carbsG": 69.6,
+			"calories": 430,
+			"sugarG": 34.8,
+			"vitaminB9Mcg": 34
+		},
+		"p": [{
+			"l": "1 cookie",
+			"g": 27
+		}]
+	},
+	{
+		"id": "usda-333281",
+		"n": "Tomatoes, canned, red, ripe, diced",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"calciumMg": 30,
+			"copperMg": .05,
+			"ironMg": .57,
+			"magnesiumMg": 9.8,
+			"manganeseMg": .07,
+			"phosphorusMg": 18,
+			"potassiumMg": 198,
+			"sodiumMg": 125,
+			"zincMg": .12,
+			"waterG": 94.6,
+			"fatG": .5,
+			"proteinG": .84,
+			"carbsG": 3.32,
+			"calories": 18,
+			"sugarG": 2.99
+		},
+		"p": [{
+			"l": "1 cup",
+			"g": 245
+		}]
+	},
+	{
+		"id": "usda-333374",
+		"n": "Fish, haddock, raw",
+		"c": "Finfish and Shellfish Products",
+		"nut": {
+			"monounsaturatedFatG": .06,
+			"polyunsaturatedFatG": .16,
+			"vitaminB3Mg": 3.36,
+			"vitaminB5Mg": .4,
+			"vitaminB6Mg": .28,
+			"calciumMg": 11,
+			"potassiumMg": 286,
+			"zincMg": .32,
+			"seleniumMcg": 25.9,
+			"vitaminEMg": .45,
+			"fatG": .45,
+			"calories": 74,
+			"waterG": 83.4,
+			"vitaminDMcg": .5,
+			"vitaminB12Mcg": 1.83,
+			"vitaminB1Mg": .02,
+			"vitaminB2Mg": .06,
+			"proteinG": 16.3,
+			"ironMg": .17,
+			"magnesiumMg": 21.1,
+			"phosphorusMg": 227,
+			"sodiumMg": 213,
+			"copperMg": .02,
+			"manganeseMg": .01,
+			"cholesterolMg": 54,
+			"transFatG": 0,
+			"saturatedFatG": .09
+		},
+		"p": [{
+			"l": "1 fillet",
+			"g": 176
+		}]
+	},
+	{
+		"id": "usda-333476",
+		"n": "Fish, pollock, raw",
+		"c": "Finfish and Shellfish Products",
+		"nut": {
+			"calories": 56,
+			"waterG": 86.7,
+			"fatG": .41,
+			"monounsaturatedFatG": .07,
+			"polyunsaturatedFatG": .18,
+			"vitaminB3Mg": .65,
+			"vitaminB5Mg": .24,
+			"vitaminB6Mg": .07,
+			"calciumMg": 15,
+			"potassiumMg": 160,
+			"zincMg": .31,
+			"seleniumMcg": 15.9,
+			"vitaminEMg": .49,
+			"vitaminB12Mcg": 1.63,
+			"vitaminB1Mg": .03,
+			"vitaminB2Mg": .08,
+			"vitaminDMcg": .2,
+			"proteinG": 12.3,
+			"ironMg": .22,
+			"magnesiumMg": 16.1,
+			"phosphorusMg": 284,
+			"sodiumMg": 333,
+			"copperMg": .03,
+			"manganeseMg": .01,
+			"cholesterolMg": 46,
+			"transFatG": .02,
+			"saturatedFatG": .13,
+			"vitaminAMcg": 3
+		},
+		"p": [{
+			"l": "1 fillet",
+			"g": 177
+		}]
+	},
+	{
+		"id": "usda-746764",
+		"n": "Carrots, frozen, unprepared",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"vitaminB3Mg": .47,
+			"vitaminB5Mg": .2,
+			"vitaminB6Mg": .09,
+			"calciumMg": 33,
+			"potassiumMg": 210,
+			"zincMg": .28,
+			"fatG": .47,
+			"waterG": 90.1,
+			"fiberG": 3.2,
+			"ironMg": .43,
+			"magnesiumMg": 10.8,
+			"phosphorusMg": 31,
+			"sodiumMg": 66,
+			"copperMg": .08,
+			"manganeseMg": .14,
+			"proteinG": .81,
+			"vitaminCMg": 2.2,
+			"vitaminB1Mg": .04,
+			"vitaminB2Mg": .05,
+			"vitaminKMcg": 15,
+			"vitaminEMg": .69,
+			"carbsG": 7.92,
+			"calories": 37,
+			"polyunsaturatedFatG": .16,
+			"sugarG": 4.2,
+			"vitaminB9Mcg": 7
+		}
+	},
+	{
+		"id": "usda-746765",
+		"n": "Cheese, dry white, queso seco",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"proteinG": 24.5,
+			"ironMg": .18,
+			"magnesiumMg": 26.7,
+			"phosphorusMg": 475,
+			"sodiumMg": 1810,
+			"copperMg": .03,
+			"manganeseMg": .02,
+			"vitaminAMcg": 226,
+			"vitaminDMcg": 1.83,
+			"vitaminB1Mg": .04,
+			"vitaminB2Mg": .23,
+			"vitaminB12Mcg": 1.7,
+			"vitaminKMcg": 1.6,
+			"cholesterolMg": 78,
+			"transFatG": .88,
+			"saturatedFatG": 13.7,
+			"fatG": 24.3,
+			"carbsG": 2.07,
+			"calories": 326,
+			"waterG": 42.2,
+			"calciumMg": 661,
+			"potassiumMg": 116,
+			"zincMg": 3.28,
+			"seleniumMcg": 22.4,
+			"vitaminEMg": .49,
+			"vitaminB3Mg": .08,
+			"vitaminB5Mg": .4,
+			"vitaminB6Mg": .09,
+			"cholineMg": 18.4,
+			"monounsaturatedFatG": 5.7,
+			"polyunsaturatedFatG": 1.06,
+			"sugarG": .43
+		},
+		"p": [{
+			"l": "1 cup grated",
+			"g": 97.3
+		}]
+	},
+	{
+		"id": "usda-746766",
+		"n": "Cheese, ricotta, whole milk",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"cholesterolMg": 48,
+			"transFatG": .35,
+			"saturatedFatG": 6.97,
+			"vitaminB2Mg": .33,
+			"vitaminB12Mcg": .78,
+			"proteinG": 7.81,
+			"ironMg": .1,
+			"magnesiumMg": 19.7,
+			"phosphorusMg": 162,
+			"sodiumMg": 105,
+			"monounsaturatedFatG": 2.56,
+			"polyunsaturatedFatG": .39,
+			"calciumMg": 224,
+			"potassiumMg": 230,
+			"zincMg": .56,
+			"seleniumMcg": 5.5,
+			"vitaminB3Mg": .17,
+			"vitaminB5Mg": .67,
+			"vitaminB6Mg": .1,
+			"fatG": 11,
+			"carbsG": 6.86,
+			"calories": 157,
+			"waterG": 72.9,
+			"vitaminB1Mg": .04,
+			"vitaminEMg": .27,
+			"vitaminKMcg": .6,
+			"vitaminAMcg": 127,
+			"vitaminB9Mcg": 4
+		},
+		"p": [
+			{
+				"l": "0.2 cup",
+				"g": 64.6
+			},
+			{
+				"l": "1 cup",
+				"g": 258
+			},
+			{
+				"l": "1/2 cup",
+				"g": 129
+			}
+		]
+	},
+	{
+		"id": "usda-746767",
+		"n": "Cheese, swiss",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"cholineMg": 13.8,
+			"monounsaturatedFatG": 7.26,
+			"polyunsaturatedFatG": 1.14,
+			"fatG": 31,
+			"carbsG": 1.44,
+			"calories": 393,
+			"waterG": 37.6,
+			"calciumMg": 890,
+			"potassiumMg": 71,
+			"zincMg": 4.37,
+			"seleniumMcg": 30.1,
+			"vitaminEMg": .6,
+			"vitaminB3Mg": .06,
+			"vitaminB5Mg": .35,
+			"vitaminB6Mg": .07,
+			"ironMg": .13,
+			"magnesiumMg": 33.4,
+			"phosphorusMg": 574,
+			"sodiumMg": 185,
+			"copperMg": .05,
+			"manganeseMg": .03,
+			"vitaminAMcg": 292,
+			"vitaminB1Mg": .01,
+			"vitaminB2Mg": .3,
+			"vitaminB12Mcg": 3.02,
+			"vitaminKMcg": 1.4,
+			"proteinG": 27,
+			"cholesterolMg": 93,
+			"transFatG": .99,
+			"saturatedFatG": 18.2,
+			"vitaminB9Mcg": 9
+		},
+		"p": [{
+			"l": "1 slice regular",
+			"g": 21.9
+		}, {
+			"l": "1 slice thin",
+			"g": 10.9
+		}]
+	},
+	{
+		"id": "usda-746768",
+		"n": "Figs, dried, uncooked",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"carbsG": 63.9,
+			"calories": 249,
+			"proteinG": 3.3,
+			"vitaminCMg": 1.2,
+			"vitaminB1Mg": .09,
+			"vitaminB2Mg": .08,
+			"fiberG": 9.8,
+			"ironMg": 2.03,
+			"magnesiumMg": 67.6,
+			"phosphorusMg": 67,
+			"sodiumMg": 10,
+			"copperMg": .29,
+			"manganeseMg": .51,
+			"vitaminKMcg": 15.6,
+			"fatG": .92,
+			"waterG": 30,
+			"calciumMg": 162,
+			"potassiumMg": 680,
+			"zincMg": .66,
+			"seleniumMcg": .6,
+			"vitaminEMg": .36,
+			"vitaminB3Mg": .62,
+			"vitaminB5Mg": .43,
+			"vitaminB6Mg": .11,
+			"sugarG": 47.9,
+			"vitaminB9Mcg": 9
+		},
+		"p": [{
+			"l": "1 each",
+			"g": 8.4
+		}, {
+			"l": "1 cup",
+			"g": 149
+		}]
+	},
+	{
+		"id": "usda-746770",
+		"n": "Melons, cantaloupe, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"sodiumMg": 30,
+			"potassiumMg": 157,
+			"carbsG": 8.16,
+			"calories": 34,
+			"vitaminCMg": 10.9,
+			"vitaminB1Mg": .05,
+			"vitaminB2Mg": .03,
+			"fiberG": .8,
+			"ironMg": .38,
+			"magnesiumMg": 13,
+			"phosphorusMg": 17,
+			"copperMg": .09,
+			"manganeseMg": .05,
+			"vitaminKMcg": 2.7,
+			"vitaminAMcg": 232,
+			"proteinG": .82,
+			"waterG": 90.2,
+			"calciumMg": 9,
+			"seleniumMcg": 1.7,
+			"zincMg": .44,
+			"vitaminB3Mg": .69,
+			"vitaminB5Mg": .09,
+			"vitaminB6Mg": .04,
+			"fatG": .18,
+			"sugarG": 7.88,
+			"vitaminB9Mcg": 14
+		},
+		"p": [
+			{
+				"l": "1 wedge medium (1/8 of medium melon)",
+				"g": 69
+			},
+			{
+				"l": "1 wedge large (1/8 of large melon)",
+				"g": 102
+			},
+			{
+				"l": "1 each small (about 4-1/4\" dia)",
+				"g": 441
+			},
+			{
+				"l": "1 each large (about 6-1/2\" dia)",
+				"g": 814
+			},
+			{
+				"l": "1 cup cubes",
+				"g": 160
+			},
+			{
+				"l": "10 pieces balls",
+				"g": 138
+			}
+		]
+	},
+	{
+		"id": "usda-746771",
+		"n": "Oranges, raw, navels",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"fiberG": 2,
+			"ironMg": .33,
+			"magnesiumMg": 10.7,
+			"phosphorusMg": 23,
+			"sodiumMg": 9,
+			"copperMg": .06,
+			"manganeseMg": .03,
+			"proteinG": .91,
+			"vitaminCMg": 59.1,
+			"vitaminB1Mg": .07,
+			"vitaminB2Mg": .05,
+			"fatG": .15,
+			"waterG": 86.7,
+			"calciumMg": 43,
+			"potassiumMg": 166,
+			"zincMg": .11,
+			"vitaminB3Mg": .43,
+			"vitaminB5Mg": .26,
+			"vitaminB6Mg": .08,
+			"carbsG": 11.8,
+			"calories": 47,
+			"sugarG": 8.57,
+			"vitaminB9Mcg": 25
+		},
+		"p": [{
+			"l": "1 cup sections no membranes",
+			"g": 165
+		}, {
+			"l": "1 each 2-7/8\" dia",
+			"g": 140
+		}]
+	},
+	{
+		"id": "usda-746773",
+		"n": "Pears, raw, bartlett",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"proteinG": .38,
+			"fiberG": 3.1,
+			"ironMg": .17,
+			"magnesiumMg": 5.7,
+			"phosphorusMg": 10,
+			"sodiumMg": 7,
+			"copperMg": .07,
+			"manganeseMg": .03,
+			"vitaminAMcg": 1,
+			"vitaminCMg": 4.4,
+			"vitaminB1Mg": .01,
+			"vitaminB2Mg": .03,
+			"vitaminKMcg": 3.8,
+			"fatG": .16,
+			"carbsG": 15.1,
+			"calories": 57,
+			"waterG": 84.1,
+			"calciumMg": 8,
+			"potassiumMg": 87,
+			"zincMg": .07,
+			"seleniumMcg": .2,
+			"vitaminB3Mg": .16,
+			"vitaminB5Mg": .04,
+			"vitaminB6Mg": .03,
+			"sugarG": 9.69,
+			"vitaminB9Mcg": 6
+		},
+		"p": [
+			{
+				"l": "1 cup slices",
+				"g": 140
+			},
+			{
+				"l": "1 each medium",
+				"g": 178
+			},
+			{
+				"l": "1 each large",
+				"g": 230
+			},
+			{
+				"l": "1 each small",
+				"g": 148
+			}
+		]
+	},
+	{
+		"id": "usda-746777",
+		"n": "Sauce, salsa, ready-to-serve",
+		"c": "Soups, Sauces, and Gravies",
+		"nut": {
+			"magnesiumMg": 15.2,
+			"phosphorusMg": 32,
+			"sodiumMg": 656,
+			"copperMg": .07,
+			"manganeseMg": .11,
+			"ironMg": .42,
+			"proteinG": 1.44,
+			"carbsG": 6.74,
+			"waterG": 89.3,
+			"potassiumMg": 258,
+			"zincMg": .2,
+			"calciumMg": 28,
+			"calories": 29,
+			"fatG": .19,
+			"fiberG": 1.8,
+			"vitaminKMcg": 4.2,
+			"vitaminB3Mg": 1.12,
+			"vitaminB5Mg": .2,
+			"vitaminB1Mg": .04,
+			"vitaminB6Mg": .18,
+			"vitaminEMg": 1.22,
+			"vitaminAMcg": 24,
+			"sugarG": 3.81
+		},
+		"p": [{
+			"l": "2 tbsp",
+			"g": 35.7
+		}]
+	},
+	{
+		"id": "usda-747430",
+		"n": "Beans, Dry, Medium Red (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 25.5,
+			"fatG": 1.04,
+			"fiberG": 4.3,
+			"calciumMg": 193,
+			"copperMg": 1.04,
+			"ironMg": 6.27,
+			"potassiumMg": 1490,
+			"magnesiumMg": 178,
+			"manganeseMg": 2.05,
+			"phosphorusMg": 548,
+			"zincMg": 3.82,
+			"calories": 111.4
+		}
+	},
+	{
+		"id": "usda-747431",
+		"n": "Beans, Dry, Red (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 21.3,
+			"fatG": 1.16,
+			"fiberG": 4,
+			"calciumMg": 148,
+			"copperMg": .96,
+			"ironMg": 5.05,
+			"potassiumMg": 1540,
+			"magnesiumMg": 152,
+			"manganeseMg": 1.93,
+			"phosphorusMg": 380,
+			"zincMg": 2.84,
+			"calories": 95.6
+		}
+	},
+	{
+		"id": "usda-747432",
+		"n": "Beans, Dry, Flor de Mayo (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 23.3,
+			"fatG": .86,
+			"fiberG": 4,
+			"calciumMg": 180,
+			"copperMg": .86,
+			"ironMg": 4.47,
+			"potassiumMg": 1490,
+			"magnesiumMg": 182,
+			"manganeseMg": 1.7,
+			"phosphorusMg": 439,
+			"zincMg": 3.42,
+			"calories": 100.9
+		}
+	},
+	{
+		"id": "usda-747433",
+		"n": "Beans, Dry, Brown (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 25.6,
+			"fatG": 1.12,
+			"fiberG": 4.1,
+			"calciumMg": 158,
+			"copperMg": 1.03,
+			"ironMg": 4.7,
+			"potassiumMg": 1580,
+			"magnesiumMg": 158,
+			"manganeseMg": 1.87,
+			"phosphorusMg": 543,
+			"zincMg": 3.71,
+			"calories": 112.5
+		}
+	},
+	{
+		"id": "usda-747434",
+		"n": "Beans, Dry, Tan (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 26.8,
+			"fatG": 1.14,
+			"fiberG": 4.4,
+			"calciumMg": 178,
+			"copperMg": 1.1,
+			"ironMg": 5.85,
+			"potassiumMg": 1620,
+			"magnesiumMg": 198,
+			"manganeseMg": 2.16,
+			"phosphorusMg": 555,
+			"zincMg": 3.5,
+			"calories": 117.5
+		}
+	},
+	{
+		"id": "usda-747435",
+		"n": "Beans, Dry, Light Tan (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 24.6,
+			"fatG": 1.28,
+			"fiberG": 4.3,
+			"calciumMg": 98,
+			"copperMg": .93,
+			"ironMg": 7.29,
+			"potassiumMg": 1230,
+			"magnesiumMg": 178,
+			"manganeseMg": 1.69,
+			"phosphorusMg": 571,
+			"zincMg": 3.23,
+			"calories": 109.9
+		}
+	},
+	{
+		"id": "usda-747436",
+		"n": "Beans, Dry, Carioca (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 25.2,
+			"fatG": 1.44,
+			"fiberG": 4.5,
+			"calciumMg": 194,
+			"copperMg": 1.04,
+			"potassiumMg": 1390,
+			"magnesiumMg": 179,
+			"manganeseMg": 1.93,
+			"phosphorusMg": 535,
+			"zincMg": 3.36,
+			"ironMg": 5.87,
+			"calories": 113.8
+		}
+	},
+	{
+		"id": "usda-747437",
+		"n": "Beans, Dry, Cranberry (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 24.4,
+			"fatG": 1.23,
+			"fiberG": 4.3,
+			"calciumMg": 152,
+			"copperMg": .76,
+			"ironMg": 5.26,
+			"potassiumMg": 1340,
+			"magnesiumMg": 166,
+			"manganeseMg": 1.78,
+			"phosphorusMg": 487,
+			"zincMg": 3.03,
+			"calories": 108.7
+		}
+	},
+	{
+		"id": "usda-747438",
+		"n": "Beans, Dry, Light Red Kidney (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 25,
+			"fatG": 1.03,
+			"fiberG": 4.5,
+			"calciumMg": 103,
+			"copperMg": .79,
+			"ironMg": 6.95,
+			"potassiumMg": 1540,
+			"magnesiumMg": 158,
+			"manganeseMg": 1.52,
+			"phosphorusMg": 549,
+			"zincMg": 3.5,
+			"calories": 109.3
+		}
+	},
+	{
+		"id": "usda-747439",
+		"n": "Beans, Dry, Pink (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 23.4,
+			"fatG": 1.2,
+			"fiberG": 4.1,
+			"calciumMg": 137,
+			"copperMg": .95,
+			"ironMg": 5.46,
+			"potassiumMg": 1490,
+			"magnesiumMg": 164,
+			"manganeseMg": 1.7,
+			"phosphorusMg": 491,
+			"zincMg": 3.26,
+			"calories": 104.4
+		}
+	},
+	{
+		"id": "usda-747440",
+		"n": "Beans, Dry, Dark Red Kidney (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 25.9,
+			"fatG": 1.31,
+			"fiberG": 4.3,
+			"calciumMg": 98,
+			"copperMg": .87,
+			"ironMg": 6.58,
+			"potassiumMg": 1490,
+			"magnesiumMg": 164,
+			"manganeseMg": 1.67,
+			"phosphorusMg": 612,
+			"zincMg": 3.29,
+			"calories": 115.4
+		}
+	},
+	{
+		"id": "usda-747441",
+		"n": "Beans, Dry, Navy (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 24.1,
+			"fatG": 1.51,
+			"fiberG": 4.3,
+			"calciumMg": 229,
+			"copperMg": 1.14,
+			"ironMg": 5.29,
+			"potassiumMg": 1470,
+			"magnesiumMg": 180,
+			"manganeseMg": 2.22,
+			"phosphorusMg": 523,
+			"zincMg": 3.31,
+			"calories": 110
+		}
+	},
+	{
+		"id": "usda-747442",
+		"n": "Beans, Dry, Small White (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 24.5,
+			"fatG": 1.32,
+			"fiberG": 4.3,
+			"calciumMg": 236,
+			"copperMg": 1.05,
+			"ironMg": 4.93,
+			"potassiumMg": 1540,
+			"magnesiumMg": 182,
+			"manganeseMg": 2.07,
+			"phosphorusMg": 533,
+			"zincMg": 3.54,
+			"calories": 109.9
+		}
+	},
+	{
+		"id": "usda-747443",
+		"n": "Beans, Dry, Small Red (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 23.5,
+			"fatG": 1.28,
+			"fiberG": 4.1,
+			"calciumMg": 149,
+			"copperMg": .97,
+			"ironMg": 4.95,
+			"potassiumMg": 1520,
+			"magnesiumMg": 167,
+			"manganeseMg": 1.76,
+			"phosphorusMg": 493,
+			"zincMg": 3.23,
+			"calories": 105.5
+		}
+	},
+	{
+		"id": "usda-747444",
+		"n": "Beans, Dry, Black (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 24.4,
+			"fatG": 1.45,
+			"fiberG": 4.2,
+			"calciumMg": 191,
+			"copperMg": 1.12,
+			"ironMg": 5.34,
+			"potassiumMg": 1540,
+			"magnesiumMg": 180,
+			"manganeseMg": 2.08,
+			"phosphorusMg": 522,
+			"zincMg": 3.37,
+			"calories": 110.7
+		}
+	},
+	{
+		"id": "usda-747445",
+		"n": "Beans, Dry, Pinto (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 23.7,
+			"fatG": 1.24,
+			"fiberG": 4.1,
+			"calciumMg": 161,
+			"copperMg": .98,
+			"ironMg": 5.4,
+			"potassiumMg": 1510,
+			"magnesiumMg": 170,
+			"manganeseMg": 1.78,
+			"phosphorusMg": 507,
+			"zincMg": 3.43,
+			"calories": 106
+		}
+	},
+	{
+		"id": "usda-747446",
+		"n": "Beans, Dry, Great Northern (0% moisture)",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"proteinG": 24.7,
+			"fatG": 1.24,
+			"fiberG": 4.3,
+			"calciumMg": 192,
+			"copperMg": 1.08,
+			"ironMg": 5.48,
+			"potassiumMg": 1520,
+			"magnesiumMg": 176,
+			"manganeseMg": 1.9,
+			"phosphorusMg": 519,
+			"zincMg": 3.45,
+			"calories": 110
+		}
+	},
+	{
+		"id": "usda-747997",
+		"n": "Eggs, Grade A, Large, egg white",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"vitaminB2Mg": .39,
+			"proteinG": 10.7,
+			"seleniumMcg": 17.9,
+			"waterG": 86.3,
+			"calories": 55,
+			"carbsG": 2.36
+		},
+		"p": [{
+			"l": "1 egg white",
+			"g": 34
+		}]
+	},
+	{
+		"id": "usda-748236",
+		"n": "Eggs, Grade A, Large, egg yolk",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"seleniumMcg": 55.8,
+			"fatG": 28.8,
+			"waterG": 52.1,
+			"proteinG": 16.2,
+			"vitaminB2Mg": .47,
+			"carbsG": 1.02,
+			"calories": 334,
+			"vitaminEMg": 5.64
+		},
+		"p": [{
+			"l": "1 egg yolk",
+			"g": 17
+		}]
+	},
+	{
+		"id": "usda-748967",
+		"n": "Eggs, Grade A, Large, egg whole",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"calories": 148,
+			"vitaminB1Mg": .08,
+			"vitaminB2Mg": .42,
+			"vitaminB12Mcg": 1.02,
+			"cholesterolMg": 411,
+			"saturatedFatG": 3.2,
+			"proteinG": 12.4,
+			"ironMg": 1.67,
+			"magnesiumMg": 11.4,
+			"phosphorusMg": 184,
+			"sodiumMg": 129,
+			"vitaminAMcg": 180,
+			"seleniumMcg": 31.1,
+			"waterG": 75.8,
+			"calciumMg": 48,
+			"potassiumMg": 132,
+			"zincMg": 1.24,
+			"fatG": 9.96,
+			"monounsaturatedFatG": 3.63,
+			"polyunsaturatedFatG": 1.82,
+			"vitaminB6Mg": .06,
+			"carbsG": .96,
+			"vitaminDMcg": 2.46,
+			"cholineMg": 335,
+			"sugarG": .2,
+			"vitaminB9Mcg": 71
+		},
+		"p": [{
+			"l": "1 egg whole without shell",
+			"g": 50.3
+		}]
+	},
+	{
+		"id": "usda-789828",
+		"n": "Butter, stick, unsalted",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"calciumMg": 14,
+			"magnesiumMg": 1.6,
+			"ironMg": .03,
+			"phosphorusMg": 19,
+			"cholesterolMg": 234,
+			"potassiumMg": 19,
+			"zincMg": .07,
+			"fatG": 81.5,
+			"sodiumMg": 10,
+			"copperMg": 0,
+			"waterG": 17.4,
+			"calories": 733.5
+		}
+	},
+	{
+		"id": "usda-790085",
+		"n": "Flour, whole wheat, unenriched",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"fatG": 2.73,
+			"carbsG": 71.2,
+			"calories": 370,
+			"waterG": 9.44,
+			"calciumMg": 38,
+			"potassiumMg": 376,
+			"zincMg": 3.24,
+			"seleniumMcg": 23.6,
+			"vitaminB3Mg": 5.55,
+			"vitaminB6Mg": .27,
+			"proteinG": 15.1,
+			"fiberG": 10.6,
+			"ironMg": 3.86,
+			"magnesiumMg": 136,
+			"phosphorusMg": 352,
+			"sodiumMg": 3,
+			"copperMg": .45,
+			"manganeseMg": 3.56,
+			"vitaminB1Mg": .5,
+			"vitaminB2Mg": .13,
+			"vitaminB9Mcg": 39
+		}
+	},
+	{
+		"id": "usda-790146",
+		"n": "Flour, bread, white, enriched, unbleached",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"proteinG": 14.3,
+			"ironMg": 5.55,
+			"magnesiumMg": 35.9,
+			"phosphorusMg": 124,
+			"sodiumMg": 3,
+			"copperMg": .19,
+			"manganeseMg": .75,
+			"vitaminB1Mg": .95,
+			"vitaminB2Mg": .44,
+			"waterG": 10.7,
+			"calciumMg": 19,
+			"potassiumMg": 127,
+			"zincMg": 1.06,
+			"vitaminB3Mg": 6.56,
+			"vitaminB6Mg": .08,
+			"fatG": 1.65,
+			"carbsG": 72.8,
+			"calories": 363,
+			"seleniumMcg": 33.3,
+			"vitaminB9Mcg": 145
+		}
+	},
+	{
+		"id": "usda-790214",
+		"n": "Flour, rice, white, unenriched",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"vitaminB3Mg": 1.25,
+			"vitaminB6Mg": .05,
+			"calciumMg": 6,
+			"potassiumMg": 75,
+			"zincMg": 1.19,
+			"fatG": 1.3,
+			"carbsG": 79.8,
+			"calories": 359,
+			"waterG": 11.6,
+			"proteinG": 6.94,
+			"vitaminB1Mg": .09,
+			"fiberG": .5,
+			"ironMg": .22,
+			"magnesiumMg": 22.9,
+			"phosphorusMg": 94,
+			"sodiumMg": 5,
+			"copperMg": .21,
+			"manganeseMg": .89,
+			"seleniumMcg": 5.3,
+			"vitaminB9Mcg": 16
+		}
+	},
+	{
+		"id": "usda-790276",
+		"n": "Flour, corn, yellow, fine meal, enriched",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"fatG": 1.74,
+			"waterG": 10.8,
+			"copperMg": .08,
+			"ironMg": 4.44,
+			"magnesiumMg": 30.1,
+			"manganeseMg": .17,
+			"phosphorusMg": 92,
+			"potassiumMg": 144,
+			"zincMg": .62,
+			"vitaminB3Mg": 5.75,
+			"seleniumMcg": 8.3,
+			"vitaminB1Mg": .66,
+			"vitaminB6Mg": .13,
+			"vitaminB2Mg": .35,
+			"fiberG": 4.3,
+			"proteinG": 6.2,
+			"carbsG": 80.8,
+			"calories": 364,
+			"sugarG": 1.04,
+			"vitaminB9Mcg": 155
+		}
+	},
+	{
+		"id": "usda-790508",
+		"n": "Butter, stick, salted",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"ironMg": .06,
+			"magnesiumMg": 1.6,
+			"phosphorusMg": 22,
+			"cholesterolMg": 235,
+			"copperMg": .01,
+			"potassiumMg": 23,
+			"zincMg": .07,
+			"sodiumMg": 524,
+			"monounsaturatedFatG": 16.9,
+			"polyunsaturatedFatG": 2.52,
+			"saturatedFatG": 45.6,
+			"vitaminAMcg": 758,
+			"vitaminDMcg": .4,
+			"fatG": 82.2,
+			"manganeseMg": .01,
+			"calciumMg": 21,
+			"waterG": 15.8,
+			"calories": 739.8,
+			"sugarG": .58,
+			"vitaminB9Mcg": 5
+		}
+	},
+	{
+		"id": "usda-790577",
+		"n": "Onions, red, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"fiberG": 2.2,
+			"phosphorusMg": 41,
+			"potassiumMg": 197,
+			"zincMg": .17,
+			"calciumMg": 17,
+			"copperMg": .06,
+			"ironMg": .24,
+			"magnesiumMg": 11.4,
+			"manganeseMg": .12,
+			"sodiumMg": 1,
+			"seleniumMcg": .5,
+			"waterG": 88.6,
+			"proteinG": .94,
+			"fatG": .1,
+			"vitaminCMg": 8.1,
+			"carbsG": 9.93,
+			"calories": 44,
+			"sugarG": 5.76
+		},
+		"p": [{
+			"l": "1 Onion Edible",
+			"g": 197
+		}]
+	},
+	{
+		"id": "usda-790646",
+		"n": "Onions, yellow, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"fiberG": 1.9,
+			"manganeseMg": .14,
+			"phosphorusMg": 34,
+			"potassiumMg": 182,
+			"zincMg": .2,
+			"calciumMg": 15,
+			"copperMg": .04,
+			"ironMg": .28,
+			"magnesiumMg": 9,
+			"sodiumMg": 1,
+			"waterG": 90.1,
+			"proteinG": .83,
+			"fatG": .05,
+			"vitaminCMg": 8.2,
+			"carbsG": 8.61,
+			"calories": 38,
+			"sugarG": 5.82
+		},
+		"p": [{
+			"l": "1 Onion Edible",
+			"g": 143
+		}]
+	},
+	{
+		"id": "usda-1104705",
+		"n": "Flour, soy, defatted",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"vitaminB2Mg": .3,
+			"vitaminB6Mg": .62,
+			"fatG": 3.33,
+			"waterG": 6.24,
+			"carbsG": 32.9,
+			"calories": 366,
+			"proteinG": 51.1,
+			"calciumMg": 338,
+			"copperMg": 1.51,
+			"ironMg": 7.34,
+			"magnesiumMg": 313,
+			"manganeseMg": 3.81,
+			"phosphorusMg": 726,
+			"potassiumMg": 2480,
+			"sodiumMg": 2,
+			"zincMg": 4.44,
+			"vitaminB3Mg": 3.43,
+			"seleniumMcg": 45.8,
+			"vitaminB1Mg": .54
+		}
+	},
+	{
+		"id": "usda-1104766",
+		"n": "Flour, soy, full-fat",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"carbsG": 27.9,
+			"calories": 452,
+			"proteinG": 38.6,
+			"fatG": 20.7,
+			"waterG": 7.85,
+			"vitaminB3Mg": 2.74,
+			"vitaminB6Mg": .34,
+			"calciumMg": 258,
+			"potassiumMg": 1860,
+			"zincMg": 3.75,
+			"vitaminB1Mg": .36,
+			"vitaminB2Mg": .36,
+			"ironMg": 9.51,
+			"magnesiumMg": 254,
+			"phosphorusMg": 607,
+			"sodiumMg": 2,
+			"copperMg": 1.09,
+			"manganeseMg": 3.16,
+			"seleniumMcg": 14.3
+		}
+	},
+	{
+		"id": "usda-1104812",
+		"n": "Flour, rice, brown",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"ironMg": 1.5,
+			"magnesiumMg": 124,
+			"phosphorusMg": 319,
+			"sodiumMg": 1,
+			"copperMg": .29,
+			"manganeseMg": 2.84,
+			"proteinG": 7.19,
+			"vitaminB1Mg": .32,
+			"vitaminB2Mg": .01,
+			"fatG": 3.85,
+			"carbsG": 75.5,
+			"calories": 365,
+			"waterG": 12.1,
+			"calciumMg": 10,
+			"potassiumMg": 265,
+			"zincMg": 1.91,
+			"vitaminB3Mg": 5.99,
+			"vitaminB6Mg": .13,
+			"seleniumMcg": 9.68
+		}
+	},
+	{
+		"id": "usda-1104867",
+		"n": "Flour, rice, glutinous",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"waterG": 11.8,
+			"fatG": 1.16,
+			"vitaminB6Mg": .04,
+			"calciumMg": 10,
+			"copperMg": .17,
+			"ironMg": .34,
+			"magnesiumMg": 21.2,
+			"manganeseMg": 1,
+			"phosphorusMg": 63,
+			"potassiumMg": 80,
+			"sodiumMg": 6,
+			"zincMg": 1.34,
+			"vitaminB3Mg": 1.12,
+			"seleniumMcg": 2,
+			"vitaminB1Mg": .05,
+			"proteinG": 6.69,
+			"carbsG": 80.1,
+			"calories": 358
+		}
+	},
+	{
+		"id": "usda-1104913",
+		"n": "Flour, pastry, unenriched, unbleached",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"waterG": 11.9,
+			"fatG": 1.64,
+			"vitaminB6Mg": .07,
+			"calciumMg": 17,
+			"copperMg": .16,
+			"ironMg": .87,
+			"magnesiumMg": 22.4,
+			"manganeseMg": .64,
+			"phosphorusMg": 102,
+			"potassiumMg": 142,
+			"sodiumMg": 1,
+			"zincMg": .74,
+			"vitaminB3Mg": .99,
+			"seleniumMcg": 5,
+			"vitaminB1Mg": .15,
+			"proteinG": 8.75,
+			"carbsG": 77.2,
+			"calories": 358
+		}
+	},
+	{
+		"id": "usda-1104962",
+		"n": "Onions, white, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"fiberG": 1.2,
+			"fatG": .13,
+			"waterG": 91.3,
+			"calciumMg": 21,
+			"copperMg": .05,
+			"ironMg": .15,
+			"magnesiumMg": 9.3,
+			"manganeseMg": .1,
+			"phosphorusMg": 29,
+			"potassiumMg": 141,
+			"sodiumMg": 2,
+			"zincMg": .12,
+			"proteinG": .89,
+			"carbsG": 7.68,
+			"calories": 35,
+			"sugarG": 5.76
+		}
+	},
+	{
+		"id": "usda-1105073",
+		"n": "Bananas, overripe, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"fatG": .22,
+			"vitaminB3Mg": .57,
+			"vitaminB1Mg": .04,
+			"vitaminB6Mg": .23,
+			"waterG": 78.3,
+			"vitaminCMg": 9.7,
+			"vitaminKMcg": .2,
+			"fiberG": 1.7,
+			"proteinG": .73,
+			"carbsG": 20.1,
+			"vitaminAMcg": 1,
+			"calories": 85,
+			"sugarG": 15.8,
+			"vitaminB9Mcg": 25
+		},
+		"p": [{
+			"l": "1 Banana Peeled",
+			"g": 110
+		}]
+	},
+	{
+		"id": "usda-1105314",
+		"n": "Bananas, ripe and slightly ripe, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"vitaminAMcg": 1,
+			"carbsG": 23,
+			"calories": 97,
+			"vitaminCMg": 12.3,
+			"vitaminB1Mg": .06,
+			"fiberG": 1.7,
+			"magnesiumMg": 28,
+			"phosphorusMg": 22,
+			"copperMg": .1,
+			"manganeseMg": .26,
+			"proteinG": .74,
+			"calciumMg": 5,
+			"potassiumMg": 326,
+			"zincMg": .16,
+			"waterG": 75.3,
+			"fatG": .29,
+			"vitaminB3Mg": .66,
+			"vitaminB6Mg": .21,
+			"vitaminKMcg": .1,
+			"sugarG": 15.8,
+			"vitaminB9Mcg": 14
+		},
+		"p": [{
+			"l": "1 Banana Peeled",
+			"g": 115
+		}]
+	},
+	{
+		"id": "usda-1750339",
+		"n": "Apples, red delicious, with skin, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"magnesiumMg": 4.7,
+			"phosphorusMg": 9.18,
+			"potassiumMg": 95.3,
+			"zincMg": .02,
+			"copperMg": .02,
+			"vitaminB1Mg": .01,
+			"manganeseMg": .03,
+			"vitaminB2Mg": .07,
+			"vitaminB3Mg": .09,
+			"sugarG": 12.2,
+			"vitaminB6Mg": .02,
+			"waterG": 84.7,
+			"fatG": .21,
+			"fiberG": 2.04,
+			"calciumMg": 4.66,
+			"proteinG": .19,
+			"carbsG": 14.8,
+			"calories": 61.8
+		}
+	},
+	{
+		"id": "usda-1750340",
+		"n": "Apples, fuji, with skin, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"ironMg": .02,
+			"magnesiumMg": 4.67,
+			"phosphorusMg": 9.78,
+			"potassiumMg": 104,
+			"sodiumMg": 1.01,
+			"zincMg": .02,
+			"copperMg": .03,
+			"manganeseMg": .03,
+			"vitaminB1Mg": .01,
+			"vitaminB2Mg": .07,
+			"vitaminB3Mg": .09,
+			"sugarG": 13.3,
+			"vitaminB6Mg": .04,
+			"waterG": 83.6,
+			"fatG": .16,
+			"fiberG": 2.08,
+			"calciumMg": 5.98,
+			"proteinG": .15,
+			"carbsG": 15.7,
+			"calories": 64.7
+		}
+	},
+	{
+		"id": "usda-1750341",
+		"n": "Apples, gala, with skin, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"ironMg": .06,
+			"magnesiumMg": 4.95,
+			"phosphorusMg": 8.44,
+			"potassiumMg": 106,
+			"sodiumMg": .28,
+			"zincMg": .02,
+			"copperMg": .03,
+			"vitaminB1Mg": .01,
+			"manganeseMg": .04,
+			"vitaminB2Mg": .07,
+			"vitaminB3Mg": .09,
+			"sugarG": 11.8,
+			"vitaminB6Mg": .03,
+			"waterG": 84.6,
+			"fatG": .15,
+			"fiberG": 2.11,
+			"calciumMg": 6.64,
+			"proteinG": .13,
+			"carbsG": 14.8,
+			"calories": 61,
+			"vitaminB9Mcg": .81
+		}
+	},
+	{
+		"id": "usda-1750342",
+		"n": "Apples, granny smith, with skin, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"ironMg": .07,
+			"magnesiumMg": 5.06,
+			"phosphorusMg": 9.86,
+			"potassiumMg": 116,
+			"zincMg": .02,
+			"copperMg": .04,
+			"manganeseMg": .04,
+			"vitaminB1Mg": .02,
+			"vitaminB2Mg": .08,
+			"vitaminB3Mg": .11,
+			"sugarG": 10.6,
+			"vitaminB6Mg": .03,
+			"waterG": 85.1,
+			"fatG": .14,
+			"fiberG": 2.51,
+			"calciumMg": 5.48,
+			"proteinG": .27,
+			"carbsG": 14.1,
+			"calories": 58.9
+		}
+	},
+	{
+		"id": "usda-1750343",
+		"n": "Apples, honeycrisp, with skin, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"magnesiumMg": 4.15,
+			"phosphorusMg": 7.85,
+			"potassiumMg": 98,
+			"sodiumMg": .14,
+			"zincMg": .02,
+			"copperMg": .02,
+			"manganeseMg": .04,
+			"vitaminB1Mg": .01,
+			"vitaminB2Mg": .07,
+			"vitaminB3Mg": .07,
+			"sugarG": 12.4,
+			"vitaminB6Mg": .03,
+			"waterG": 85,
+			"fatG": .1,
+			"fiberG": 1.72,
+			"calciumMg": 3.87,
+			"proteinG": .1,
+			"carbsG": 14.7,
+			"calories": 60
+		}
+	},
+	{
+		"id": "usda-1999626",
+		"n": "Mushroom, lion's mane",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .69,
+			"magnesiumMg": 11.7,
+			"phosphorusMg": 94,
+			"potassiumMg": 443,
+			"sodiumMg": .34,
+			"zincMg": .75,
+			"copperMg": .18,
+			"vitaminB1Mg": .15,
+			"manganeseMg": .18,
+			"vitaminB2Mg": .36,
+			"vitaminB3Mg": 1.63,
+			"seleniumMcg": 1.77,
+			"vitaminB6Mg": .07,
+			"waterG": 88.6,
+			"fatG": .26,
+			"proteinG": 2.5,
+			"carbsG": 7.59,
+			"vitaminDMcg": .02,
+			"fiberG": 4.38,
+			"calories": 42.7,
+			"vitaminB9Mcg": 29.6
+		}
+	},
+	{
+		"id": "usda-1999627",
+		"n": "Mushroom, oyster",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .7,
+			"magnesiumMg": 13.9,
+			"phosphorusMg": 86.2,
+			"potassiumMg": 282,
+			"sodiumMg": 1.13,
+			"zincMg": .68,
+			"copperMg": .11,
+			"manganeseMg": .09,
+			"vitaminB1Mg": .07,
+			"vitaminB2Mg": .24,
+			"seleniumMcg": 1.38,
+			"vitaminB3Mg": 5.75,
+			"vitaminB6Mg": .1,
+			"waterG": 89.2,
+			"fatG": .19,
+			"proteinG": 2.9,
+			"carbsG": 6.94,
+			"vitaminDMcg": .04,
+			"fiberG": 2.85,
+			"calories": 41,
+			"vitaminB9Mcg": 63.1
+		}
+	},
+	{
+		"id": "usda-1999628",
+		"n": "Mushrooms, shiitake",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .14,
+			"magnesiumMg": 14.1,
+			"phosphorusMg": 75.8,
+			"potassiumMg": 243,
+			"sodiumMg": .94,
+			"zincMg": .76,
+			"copperMg": .05,
+			"vitaminB1Mg": 0,
+			"manganeseMg": .17,
+			"vitaminB2Mg": .22,
+			"vitaminB3Mg": 2.74,
+			"seleniumMcg": 1.24,
+			"vitaminB6Mg": .16,
+			"waterG": 88.6,
+			"fatG": .2,
+			"calciumMg": .77,
+			"proteinG": 2.41,
+			"carbsG": 8.17,
+			"vitaminDMcg": .06,
+			"fiberG": 4.17,
+			"calories": 44.1,
+			"vitaminB9Mcg": 32.1
+		}
+	},
+	{
+		"id": "usda-1999629",
+		"n": "Mushrooms, white button",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .23,
+			"magnesiumMg": 10.2,
+			"phosphorusMg": 93,
+			"potassiumMg": 373,
+			"sodiumMg": 6.44,
+			"zincMg": .51,
+			"copperMg": .39,
+			"manganeseMg": .05,
+			"vitaminB1Mg": .07,
+			"vitaminB2Mg": .44,
+			"vitaminB3Mg": 3.88,
+			"seleniumMcg": 20,
+			"vitaminB6Mg": .08,
+			"waterG": 91.8,
+			"fatG": .37,
+			"calciumMg": 5.46,
+			"proteinG": 2.89,
+			"carbsG": 4.08,
+			"vitaminDMcg": .02,
+			"fiberG": 1.72,
+			"calories": 31.2,
+			"vitaminB9Mcg": 34.8
+		}
+	},
+	{
+		"id": "usda-1999630",
+		"n": "Soy milk, unsweetened, plain, shelf stable",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"monounsaturatedFatG": .42,
+			"polyunsaturatedFatG": 1.15,
+			"waterG": 92.4,
+			"calciumMg": 101,
+			"ironMg": .54,
+			"magnesiumMg": 21.5,
+			"phosphorusMg": 68.6,
+			"potassiumMg": 158,
+			"sodiumMg": 34.3,
+			"zincMg": .31,
+			"copperMg": .11,
+			"manganeseMg": .21,
+			"seleniumMcg": 1.94,
+			"vitaminEMg": .16,
+			"vitaminB1Mg": .06,
+			"vitaminB2Mg": .08,
+			"vitaminB3Mg": .24,
+			"vitaminB6Mg": .06,
+			"vitaminB12Mcg": .39,
+			"saturatedFatG": .31,
+			"fatG": 2.12,
+			"proteinG": 3.55,
+			"carbsG": 1.29,
+			"vitaminAMcg": 58.2,
+			"vitaminDMcg": .68,
+			"calories": 38.5,
+			"sugarG": .56,
+			"vitaminB9Mcg": 19.7
+		}
+	},
+	{
+		"id": "usda-1999633",
+		"n": "Spinach, mature",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": 1.05,
+			"magnesiumMg": 93,
+			"phosphorusMg": 40.6,
+			"potassiumMg": 460,
+			"sodiumMg": 107,
+			"zincMg": .42,
+			"vitaminCMg": 30.3,
+			"copperMg": .08,
+			"manganeseMg": .43,
+			"vitaminB1Mg": .08,
+			"vitaminB2Mg": .19,
+			"vitaminB3Mg": .51,
+			"vitaminB6Mg": .21,
+			"waterG": 92.4,
+			"fatG": .6,
+			"fiberG": 1.59,
+			"calciumMg": 66.6,
+			"proteinG": 2.91,
+			"carbsG": 2.64,
+			"vitaminAMcg": 306,
+			"calories": 27.6,
+			"vitaminB9Mcg": 113
+		}
+	},
+	{
+		"id": "usda-1999634",
+		"n": "Tomato, roma",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .1,
+			"magnesiumMg": 8.09,
+			"phosphorusMg": 19.1,
+			"potassiumMg": 193,
+			"zincMg": .08,
+			"copperMg": .03,
+			"vitaminCMg": 17.8,
+			"manganeseMg": .09,
+			"vitaminB1Mg": .06,
+			"vitaminB3Mg": .53,
+			"vitaminB6Mg": .08,
+			"waterG": 94.7,
+			"fatG": .43,
+			"fiberG": .97,
+			"calciumMg": 9.96,
+			"proteinG": .7,
+			"carbsG": 3.84,
+			"vitaminAMcg": 23.9,
+			"calories": 22,
+			"vitaminB9Mcg": 9.99
+		}
+	},
+	{
+		"id": "usda-2003586",
+		"n": "Flour, 00",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"ironMg": .99,
+			"magnesiumMg": 25.8,
+			"phosphorusMg": 106,
+			"potassiumMg": 136,
+			"zincMg": .79,
+			"copperMg": .17,
+			"fatG": 1.52,
+			"manganeseMg": .55,
+			"vitaminB1Mg": .13,
+			"vitaminB2Mg": .09,
+			"vitaminB3Mg": 1.36,
+			"seleniumMcg": 10.3,
+			"fiberG": 2.66,
+			"vitaminB6Mg": .06,
+			"waterG": 12.2,
+			"calciumMg": 18.7,
+			"proteinG": 11.4,
+			"carbsG": 74.4,
+			"calories": 357,
+			"vitaminB9Mcg": 13.5
+		}
+	},
+	{
+		"id": "usda-2003587",
+		"n": "Flour, spelt, whole grain",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"ironMg": 3.77,
+			"magnesiumMg": 124,
+			"phosphorusMg": 362,
+			"potassiumMg": 350,
+			"zincMg": 3.59,
+			"copperMg": .53,
+			"fatG": 2.54,
+			"manganeseMg": 2.94,
+			"vitaminB1Mg": .3,
+			"vitaminB2Mg": .14,
+			"vitaminB3Mg": 5.47,
+			"seleniumMcg": 9.48,
+			"fiberG": 9.34,
+			"vitaminB6Mg": .24,
+			"waterG": 10.7,
+			"calciumMg": 30,
+			"proteinG": 14.5,
+			"carbsG": 70.7,
+			"calories": 364,
+			"vitaminB9Mcg": 38.4
+		}
+	},
+	{
+		"id": "usda-2003588",
+		"n": "Flour, semolina, coarse and semi-coarse",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"ironMg": 1.55,
+			"magnesiumMg": 35.2,
+			"phosphorusMg": 130,
+			"potassiumMg": 174,
+			"zincMg": .95,
+			"copperMg": .23,
+			"fatG": 1.6,
+			"manganeseMg": .65,
+			"vitaminB1Mg": .41,
+			"vitaminB2Mg": .25,
+			"vitaminB3Mg": 3.63,
+			"seleniumMcg": 29.8,
+			"fiberG": 3.22,
+			"vitaminB6Mg": .08,
+			"waterG": 12.2,
+			"calciumMg": 17.2,
+			"proteinG": 11.7,
+			"carbsG": 73.8,
+			"calories": 357,
+			"vitaminB9Mcg": 168
+		}
+	},
+	{
+		"id": "usda-2003589",
+		"n": "Flour, semolina, fine",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"ironMg": 2.43,
+			"magnesiumMg": 46.3,
+			"phosphorusMg": 163,
+			"potassiumMg": 208,
+			"sodiumMg": .43,
+			"zincMg": 1.24,
+			"copperMg": .29,
+			"fatG": 1.84,
+			"manganeseMg": .84,
+			"vitaminB1Mg": .7,
+			"vitaminB2Mg": .34,
+			"vitaminB3Mg": 5.6,
+			"seleniumMcg": 44.1,
+			"fiberG": 3.68,
+			"vitaminB6Mg": .11,
+			"waterG": 12.1,
+			"calciumMg": 19.8,
+			"proteinG": 13.3,
+			"carbsG": 72,
+			"calories": 358,
+			"vitaminB9Mcg": 164
+		}
+	},
+	{
+		"id": "usda-2003598",
+		"n": "Mushroom, portabella",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .14,
+			"magnesiumMg": 9.04,
+			"phosphorusMg": 87.5,
+			"potassiumMg": 349,
+			"sodiumMg": 5.31,
+			"zincMg": .39,
+			"copperMg": .2,
+			"fatG": .31,
+			"manganeseMg": .05,
+			"vitaminB1Mg": .01,
+			"vitaminB2Mg": .47,
+			"seleniumMcg": 14.7,
+			"vitaminB3Mg": 3.9,
+			"vitaminB6Mg": .1,
+			"waterG": 91.5,
+			"calciumMg": 3.24,
+			"proteinG": 2.75,
+			"carbsG": 4.66,
+			"fiberG": 1.88,
+			"calories": 32.4
+		}
+	},
+	{
+		"id": "usda-2003599",
+		"n": "Mushroom, king oyster",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .34,
+			"magnesiumMg": 13.5,
+			"phosphorusMg": 89.9,
+			"potassiumMg": 294,
+			"sodiumMg": .77,
+			"zincMg": .63,
+			"copperMg": .05,
+			"fatG": .31,
+			"manganeseMg": .09,
+			"vitaminB1Mg": .01,
+			"vitaminB2Mg": .24,
+			"seleniumMcg": 1.2,
+			"vitaminB3Mg": 6.45,
+			"vitaminB6Mg": .12,
+			"waterG": 88.1,
+			"proteinG": 2.41,
+			"carbsG": 8.5,
+			"vitaminDMcg": .07,
+			"fiberG": 3.01,
+			"calories": 46.4
+		}
+	},
+	{
+		"id": "usda-2003600",
+		"n": "Mushroom, enoki",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": 1.28,
+			"magnesiumMg": 12.8,
+			"phosphorusMg": 84.1,
+			"potassiumMg": 402,
+			"sodiumMg": .42,
+			"zincMg": .48,
+			"copperMg": .09,
+			"fatG": .25,
+			"manganeseMg": .09,
+			"vitaminB1Mg": .01,
+			"vitaminB2Mg": .24,
+			"vitaminB3Mg": 6.99,
+			"vitaminB6Mg": .12,
+			"waterG": 88.3,
+			"calciumMg": 1.43,
+			"proteinG": 2.42,
+			"carbsG": 8.14,
+			"fiberG": 2.94,
+			"calories": 44.4
+		}
+	},
+	{
+		"id": "usda-2003601",
+		"n": "Mushroom, crimini",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .31,
+			"magnesiumMg": 10.2,
+			"phosphorusMg": 100,
+			"potassiumMg": 380,
+			"sodiumMg": 4.57,
+			"zincMg": .51,
+			"copperMg": .32,
+			"fatG": .2,
+			"manganeseMg": .06,
+			"vitaminB1Mg": 0,
+			"vitaminB2Mg": .52,
+			"seleniumMcg": 15.3,
+			"vitaminB3Mg": 4.17,
+			"vitaminB6Mg": .11,
+			"waterG": 91.8,
+			"calciumMg": 4.1,
+			"proteinG": 3.09,
+			"carbsG": 4.01,
+			"fiberG": 1.78,
+			"calories": 30.2
+		}
+	},
+	{
+		"id": "usda-2003602",
+		"n": "Mushroom, maitake",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .21,
+			"magnesiumMg": 11,
+			"phosphorusMg": 72.4,
+			"potassiumMg": 260,
+			"sodiumMg": .35,
+			"zincMg": .76,
+			"copperMg": .27,
+			"fatG": .27,
+			"manganeseMg": .06,
+			"vitaminB1Mg": .01,
+			"vitaminB2Mg": .27,
+			"seleniumMcg": 3.27,
+			"vitaminB3Mg": 6.76,
+			"vitaminB6Mg": .07,
+			"waterG": 90.4,
+			"proteinG": 2.2,
+			"carbsG": 6.6,
+			"vitaminDMcg": 1.6,
+			"fiberG": 3.07,
+			"calories": 37.6
+		}
+	},
+	{
+		"id": "usda-2003603",
+		"n": "Mushroom, beech",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .74,
+			"magnesiumMg": 10.5,
+			"phosphorusMg": 85.9,
+			"potassiumMg": 376,
+			"sodiumMg": .89,
+			"zincMg": .5,
+			"copperMg": .07,
+			"fatG": .45,
+			"manganeseMg": .16,
+			"vitaminB1Mg": .01,
+			"vitaminB2Mg": .21,
+			"seleniumMcg": .38,
+			"vitaminB3Mg": 6.4,
+			"vitaminB6Mg": .11,
+			"waterG": 89.8,
+			"calciumMg": .43,
+			"proteinG": 2.18,
+			"carbsG": 6.76,
+			"vitaminDMcg": .37,
+			"fiberG": 3.14,
+			"calories": 39.8
+		}
+	},
+	{
+		"id": "usda-2003604",
+		"n": "Mushroom, pioppini",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .49,
+			"magnesiumMg": 16,
+			"phosphorusMg": 121,
+			"potassiumMg": 392,
+			"zincMg": .86,
+			"copperMg": .28,
+			"fatG": .24,
+			"manganeseMg": .1,
+			"vitaminB1Mg": .01,
+			"vitaminB2Mg": .43,
+			"seleniumMcg": 4.12,
+			"vitaminB3Mg": 6.22,
+			"vitaminB6Mg": .1,
+			"waterG": 89.6,
+			"proteinG": 3.5,
+			"carbsG": 5.76,
+			"fiberG": 2.75,
+			"calories": 39.2
+		}
+	},
+	{
+		"id": "usda-2257044",
+		"n": "Soy milk, sweetened, plain, refrigerated",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"vitaminB1Mg": .04,
+			"vitaminB2Mg": .33,
+			"vitaminB3Mg": .13,
+			"vitaminB6Mg": .04,
+			"vitaminB12Mcg": 1.33,
+			"waterG": 91.5,
+			"calciumMg": 155,
+			"ironMg": .37,
+			"magnesiumMg": 17.5,
+			"phosphorusMg": 46,
+			"potassiumMg": 118,
+			"sodiumMg": 39.4,
+			"zincMg": .26,
+			"copperMg": .1,
+			"manganeseMg": .16,
+			"fatG": 1.96,
+			"proteinG": 2.78,
+			"carbsG": 3,
+			"vitaminDMcg": 4.63,
+			"vitaminKMcg": 2.8,
+			"calories": 40.7,
+			"vitaminB9Mcg": 15.8
+		}
+	},
+	{
+		"id": "usda-2257046",
+		"n": "Oat milk, unsweetened, plain, refrigerated",
+		"c": "Beverages",
+		"nut": {
+			"vitaminB1Mg": .04,
+			"vitaminB2Mg": .28,
+			"vitaminB3Mg": .1,
+			"vitaminB6Mg": .01,
+			"vitaminB12Mcg": .51,
+			"waterG": 90.6,
+			"calciumMg": 148,
+			"ironMg": .26,
+			"magnesiumMg": 5.91,
+			"phosphorusMg": 89.2,
+			"potassiumMg": 148,
+			"sodiumMg": 42,
+			"zincMg": .09,
+			"copperMg": .03,
+			"manganeseMg": .13,
+			"fatG": 2.75,
+			"proteinG": .8,
+			"carbsG": 5.1,
+			"vitaminDMcg": 1.7,
+			"vitaminKMcg": .4,
+			"calories": 48.3,
+			"sugarG": 2.32
+		}
+	},
+	{
+		"id": "usda-2258586",
+		"n": "Carrots, mature, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .15,
+			"magnesiumMg": 12.4,
+			"phosphorusMg": 39.8,
+			"potassiumMg": 280,
+			"sodiumMg": 86.6,
+			"zincMg": .24,
+			"copperMg": .06,
+			"fatG": .35,
+			"manganeseMg": .13,
+			"vitaminB1Mg": .07,
+			"vitaminB2Mg": .1,
+			"vitaminB3Mg": 1.41,
+			"fiberG": 3.1,
+			"vitaminB6Mg": .15,
+			"waterG": 87.7,
+			"calciumMg": 30.5,
+			"proteinG": .94,
+			"carbsG": 10.3,
+			"calories": 48,
+			"vitaminB9Mcg": 37.1
+		}
+	},
+	{
+		"id": "usda-2258588",
+		"n": "Peppers, bell, green, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .19,
+			"magnesiumMg": 9,
+			"phosphorusMg": 16.8,
+			"potassiumMg": 163,
+			"zincMg": .13,
+			"copperMg": .06,
+			"vitaminCMg": 99.5,
+			"fatG": .11,
+			"manganeseMg": .1,
+			"vitaminB1Mg": .04,
+			"vitaminB2Mg": .09,
+			"vitaminB3Mg": .64,
+			"fiberG": .94,
+			"vitaminB6Mg": .25,
+			"waterG": 94.1,
+			"calciumMg": 7.5,
+			"proteinG": .72,
+			"carbsG": 4.78,
+			"calories": 22.9,
+			"vitaminB9Mcg": 22.2
+		}
+	},
+	{
+		"id": "usda-2258589",
+		"n": "Peppers, bell, yellow, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .36,
+			"magnesiumMg": 10.3,
+			"phosphorusMg": 24.8,
+			"potassiumMg": 197,
+			"zincMg": .19,
+			"copperMg": .05,
+			"vitaminCMg": 139,
+			"fatG": .12,
+			"manganeseMg": .14,
+			"vitaminB1Mg": .05,
+			"vitaminB2Mg": .1,
+			"vitaminB3Mg": .91,
+			"fiberG": 1.07,
+			"vitaminB6Mg": .29,
+			"waterG": 92.1,
+			"calciumMg": 6.69,
+			"carbsG": 6.6,
+			"proteinG": .82,
+			"calories": 30.8,
+			"vitaminB9Mcg": 41.6
+		}
+	},
+	{
+		"id": "usda-2258590",
+		"n": "Peppers, bell, red, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .35,
+			"magnesiumMg": 11,
+			"phosphorusMg": 26.6,
+			"potassiumMg": 213,
+			"zincMg": .2,
+			"copperMg": .04,
+			"vitaminCMg": 142,
+			"fatG": .13,
+			"manganeseMg": .13,
+			"vitaminB1Mg": .06,
+			"vitaminB2Mg": .14,
+			"vitaminB3Mg": 1.02,
+			"fiberG": 1.16,
+			"vitaminB6Mg": .3,
+			"waterG": 91.9,
+			"calciumMg": 6.36,
+			"carbsG": 6.65,
+			"proteinG": .9,
+			"calories": 31.3,
+			"vitaminB9Mcg": 47.3
+		}
+	},
+	{
+		"id": "usda-2258591",
+		"n": "Peppers, bell, orange, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .37,
+			"magnesiumMg": 10.4,
+			"phosphorusMg": 26.6,
+			"potassiumMg": 201,
+			"zincMg": .24,
+			"copperMg": .04,
+			"vitaminCMg": 158,
+			"fatG": .16,
+			"manganeseMg": .15,
+			"vitaminB1Mg": .06,
+			"vitaminB2Mg": .1,
+			"vitaminB3Mg": 1.08,
+			"seleniumMcg": .3,
+			"fiberG": .97,
+			"vitaminB6Mg": .33,
+			"waterG": 91.9,
+			"calciumMg": 4.9,
+			"proteinG": .88,
+			"carbsG": 6.7,
+			"calories": 31.7
+		}
+	},
+	{
+		"id": "usda-2259792",
+		"n": "Buttermilk, low fat",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"ironMg": .01,
+			"magnesiumMg": 11,
+			"phosphorusMg": 92.2,
+			"potassiumMg": 158,
+			"sodiumMg": 92.5,
+			"zincMg": .43,
+			"copperMg": 0,
+			"monounsaturatedFatG": .2,
+			"vitaminB1Mg": .05,
+			"vitaminB2Mg": .2,
+			"vitaminB3Mg": .13,
+			"vitaminB6Mg": .04,
+			"waterG": 89.8,
+			"cholesterolMg": 4.79,
+			"saturatedFatG": .55,
+			"fatG": 1.08,
+			"calciumMg": 120,
+			"proteinG": 3.46,
+			"carbsG": 4.81,
+			"vitaminDMcg": .54,
+			"calories": 42.8
+		}
+	},
+	{
+		"id": "usda-2259793",
+		"n": "Yogurt, plain, whole milk",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"magnesiumMg": 11.4,
+			"phosphorusMg": 101,
+			"potassiumMg": 164,
+			"sodiumMg": 41.8,
+			"zincMg": .43,
+			"copperMg": 0,
+			"monounsaturatedFatG": .87,
+			"manganeseMg": 0,
+			"vitaminB1Mg": .06,
+			"vitaminB2Mg": .24,
+			"vitaminB3Mg": .14,
+			"vitaminB6Mg": .05,
+			"waterG": 85.3,
+			"cholesterolMg": 14.2,
+			"saturatedFatG": 2.32,
+			"fatG": 4.48,
+			"calciumMg": 127,
+			"carbsG": 5.57,
+			"proteinG": 3.82,
+			"vitaminDMcg": .78,
+			"vitaminKMcg": .2,
+			"calories": 78,
+			"sugarG": 4.09
+		}
+	},
+	{
+		"id": "usda-2259795",
+		"n": "Cheese, parmesan, grated, refrigerated",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"ironMg": .14,
+			"magnesiumMg": 35.4,
+			"phosphorusMg": 625,
+			"potassiumMg": 74,
+			"sodiumMg": 1050,
+			"zincMg": 4.62,
+			"copperMg": .04,
+			"monounsaturatedFatG": 6.02,
+			"manganeseMg": .04,
+			"vitaminB1Mg": .04,
+			"vitaminB2Mg": .41,
+			"vitaminB3Mg": .14,
+			"vitaminB6Mg": .02,
+			"waterG": 30.8,
+			"cholesterolMg": 86,
+			"saturatedFatG": 17.2,
+			"fatG": 29.5,
+			"calciumMg": 950,
+			"carbsG": 4.33,
+			"proteinG": 30.1,
+			"vitaminKMcg": 1.7,
+			"calories": 403,
+			"sugarG": .64
+		}
+	},
+	{
+		"id": "usda-2259796",
+		"n": "Cheese, feta, whole milk, crumbled",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"ironMg": .07,
+			"magnesiumMg": 17.7,
+			"phosphorusMg": 328,
+			"potassiumMg": 105,
+			"sodiumMg": 1030,
+			"zincMg": 2.35,
+			"copperMg": .03,
+			"monounsaturatedFatG": 4.18,
+			"manganeseMg": .02,
+			"vitaminB1Mg": .06,
+			"vitaminB2Mg": .44,
+			"vitaminB3Mg": .26,
+			"vitaminB6Mg": .04,
+			"waterG": 51.9,
+			"cholesterolMg": 57.5,
+			"saturatedFatG": 11.2,
+			"fatG": 19.1,
+			"calciumMg": 371,
+			"carbsG": 5.58,
+			"proteinG": 19.7,
+			"vitaminKMcg": 1.2,
+			"calories": 273,
+			"sugarG": 1.63
+		}
+	},
+	{
+		"id": "usda-2261420",
+		"n": "Flour, almond",
+		"c": "Nut and Seed Products",
+		"nut": {
+			"ironMg": 3.22,
+			"magnesiumMg": 251,
+			"phosphorusMg": 512,
+			"potassiumMg": 667,
+			"sodiumMg": .89,
+			"zincMg": 2.8,
+			"copperMg": .98,
+			"fatG": 50.2,
+			"manganeseMg": 1.81,
+			"vitaminB1Mg": .11,
+			"vitaminB2Mg": .75,
+			"vitaminB3Mg": 4,
+			"seleniumMcg": .74,
+			"fiberG": 9.27,
+			"vitaminB6Mg": .1,
+			"waterG": 4.32,
+			"calciumMg": 232,
+			"proteinG": 26.2,
+			"carbsG": 16.2,
+			"calories": 622,
+			"vitaminB9Mcg": 37.8
+		}
+	},
+	{
+		"id": "usda-2261421",
+		"n": "Flour, oat, whole grain",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"ironMg": 4,
+			"magnesiumMg": 125,
+			"phosphorusMg": 372,
+			"potassiumMg": 373,
+			"sodiumMg": 3.62,
+			"zincMg": 2.75,
+			"copperMg": .44,
+			"manganeseMg": 3.26,
+			"vitaminB1Mg": .39,
+			"vitaminB2Mg": .16,
+			"vitaminB3Mg": 1.94,
+			"seleniumMcg": 38.2,
+			"vitaminB6Mg": .15,
+			"waterG": 8.86,
+			"fatG": 6.31,
+			"fiberG": 10.5,
+			"calciumMg": 42.8,
+			"carbsG": 69.9,
+			"proteinG": 13.2,
+			"calories": 389,
+			"vitaminB9Mcg": 34.7
+		}
+	},
+	{
+		"id": "usda-2261422",
+		"n": "Flour, potato",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": 12,
+			"magnesiumMg": 73.6,
+			"phosphorusMg": 197,
+			"potassiumMg": 1270,
+			"sodiumMg": 47.7,
+			"zincMg": .9,
+			"copperMg": .23,
+			"manganeseMg": .68,
+			"vitaminB1Mg": .2,
+			"vitaminB2Mg": .12,
+			"vitaminB3Mg": 5.63,
+			"seleniumMcg": 1.42,
+			"vitaminB6Mg": .58,
+			"waterG": 8.28,
+			"fatG": .95,
+			"fiberG": 5.4,
+			"calciumMg": 44.1,
+			"carbsG": 79.9,
+			"proteinG": 8.11,
+			"calories": 361,
+			"vitaminB9Mcg": 41.2
+		}
+	},
+	{
+		"id": "usda-2262072",
+		"n": "Peanut butter, creamy",
+		"c": "Legumes and Legume Products",
+		"nut": {
+			"monounsaturatedFatG": 30.7,
+			"polyunsaturatedFatG": 9.78,
+			"vitaminB1Mg": .12,
+			"vitaminB3Mg": 17.2,
+			"vitaminB6Mg": .38,
+			"waterG": 1.1,
+			"fiberG": 6.32,
+			"calciumMg": 49.8,
+			"ironMg": 1.85,
+			"magnesiumMg": 193,
+			"phosphorusMg": 393,
+			"potassiumMg": 654,
+			"sodiumMg": 221,
+			"zincMg": 3.06,
+			"copperMg": .54,
+			"manganeseMg": 1.68,
+			"seleniumMcg": 20.2,
+			"vitaminEMg": 5.41,
+			"saturatedFatG": 8.42,
+			"fatG": 49.4,
+			"proteinG": 24,
+			"carbsG": 22.7,
+			"calories": 632,
+			"vitaminB9Mcg": 97.3
+		}
+	},
+	{
+		"id": "usda-2262073",
+		"n": "Sesame butter, creamy",
+		"c": "Nut and Seed Products",
+		"nut": {
+			"monounsaturatedFatG": 22.6,
+			"polyunsaturatedFatG": 26.4,
+			"vitaminB1Mg": .99,
+			"vitaminB3Mg": 5.81,
+			"vitaminB6Mg": .6,
+			"waterG": .61,
+			"fiberG": 8.37,
+			"calciumMg": 116,
+			"ironMg": 7,
+			"magnesiumMg": 357,
+			"phosphorusMg": 719,
+			"potassiumMg": 408,
+			"sodiumMg": 63.6,
+			"zincMg": 6.04,
+			"copperMg": 1.65,
+			"manganeseMg": 1.61,
+			"seleniumMcg": 46.5,
+			"saturatedFatG": 8.97,
+			"fatG": 62.4,
+			"carbsG": 14.2,
+			"proteinG": 19.7,
+			"vitaminKMcg": 1.71,
+			"calories": 697,
+			"vitaminB9Mcg": 108
+		}
+	},
+	{
+		"id": "usda-2262074",
+		"n": "Almond butter, creamy",
+		"c": "Nut and Seed Products",
+		"nut": {
+			"monounsaturatedFatG": 34.7,
+			"polyunsaturatedFatG": 12.6,
+			"vitaminB1Mg": .1,
+			"vitaminB3Mg": 3.91,
+			"vitaminB6Mg": .08,
+			"waterG": 1.75,
+			"fiberG": 9.72,
+			"calciumMg": 264,
+			"ironMg": 4.11,
+			"magnesiumMg": 268,
+			"phosphorusMg": 507,
+			"potassiumMg": 745,
+			"sodiumMg": 1,
+			"zincMg": 3.18,
+			"copperMg": .98,
+			"manganeseMg": 2.14,
+			"seleniumMcg": .79,
+			"vitaminEMg": 16.7,
+			"saturatedFatG": 4.25,
+			"fatG": 53,
+			"carbsG": 21.2,
+			"proteinG": 20.8,
+			"calories": 645,
+			"vitaminB9Mcg": 42.5
+		}
+	},
+	{
+		"id": "usda-2262075",
+		"n": "Flaxseed, ground",
+		"c": "Nut and Seed Products",
+		"nut": {
+			"monounsaturatedFatG": 5.94,
+			"polyunsaturatedFatG": 24.7,
+			"vitaminB1Mg": .54,
+			"vitaminB3Mg": 3.76,
+			"vitaminB6Mg": .39,
+			"waterG": 6.8,
+			"fiberG": 23.1,
+			"calciumMg": 230,
+			"ironMg": 5.78,
+			"magnesiumMg": 372,
+			"phosphorusMg": 556,
+			"potassiumMg": 793,
+			"sodiumMg": 36.7,
+			"zincMg": 4.74,
+			"copperMg": 1.34,
+			"manganeseMg": 2.4,
+			"seleniumMcg": 136,
+			"saturatedFatG": 3.28,
+			"fatG": 37.3,
+			"carbsG": 34.4,
+			"proteinG": 18,
+			"vitaminKMcg": 3.68,
+			"calories": 545,
+			"vitaminB9Mcg": 41.4
+		}
+	},
+	{
+		"id": "usda-2346385",
+		"n": "Cream cheese, full fat, block",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"magnesiumMg": 8.91,
+			"phosphorusMg": 108,
+			"potassiumMg": 125,
+			"sodiumMg": 368,
+			"zincMg": .59,
+			"monounsaturatedFatG": 6.92,
+			"vitaminB1Mg": .04,
+			"vitaminB3Mg": .09,
+			"vitaminB6Mg": .04,
+			"waterG": 54.7,
+			"cholesterolMg": 101,
+			"saturatedFatG": 19.7,
+			"fatG": 33.5,
+			"calciumMg": 97.1,
+			"carbsG": 4.56,
+			"proteinG": 5.79,
+			"vitaminKMcg": 2.4,
+			"calories": 343
+		}
+	},
+	{
+		"id": "usda-2346386",
+		"n": "Cream, heavy",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"magnesiumMg": 5.97,
+			"phosphorusMg": 57,
+			"potassiumMg": 96.9,
+			"sodiumMg": 20.6,
+			"zincMg": .22,
+			"monounsaturatedFatG": 7.34,
+			"vitaminB1Mg": .03,
+			"vitaminB3Mg": .06,
+			"vitaminB6Mg": .03,
+			"waterG": 58.1,
+			"cholesterolMg": 103,
+			"saturatedFatG": 20.4,
+			"fatG": 35.6,
+			"calciumMg": 61.2,
+			"proteinG": 2.02,
+			"carbsG": 3.8,
+			"vitaminKMcg": 2.4,
+			"calories": 343
+		}
+	},
+	{
+		"id": "usda-2346387",
+		"n": "Cream, sour, full fat",
+		"c": "Dairy and Egg Products",
+		"nut": {
+			"magnesiumMg": 10.1,
+			"phosphorusMg": 102,
+			"potassiumMg": 154,
+			"sodiumMg": 50,
+			"zincMg": .39,
+			"monounsaturatedFatG": 3.8,
+			"vitaminB1Mg": .04,
+			"vitaminB3Mg": .1,
+			"vitaminB6Mg": .04,
+			"vitaminB12Mcg": .06,
+			"waterG": 72.6,
+			"cholesterolMg": 52.7,
+			"saturatedFatG": 10.7,
+			"fatG": 18,
+			"calciumMg": 107,
+			"proteinG": 3.07,
+			"carbsG": 5.56,
+			"vitaminKMcg": 1.2,
+			"calories": 196
+		}
+	},
+	{
+		"id": "usda-2346388",
+		"n": "Lettuce, iceberg, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .03,
+			"magnesiumMg": 6.31,
+			"phosphorusMg": 19.2,
+			"potassiumMg": 139,
+			"sodiumMg": 16.1,
+			"zincMg": .17,
+			"copperMg": .03,
+			"fatG": .07,
+			"vitaminB1Mg": .06,
+			"manganeseMg": .08,
+			"vitaminB3Mg": .22,
+			"vitaminB6Mg": .04,
+			"waterG": 95.5,
+			"calciumMg": 14.2,
+			"proteinG": .74,
+			"carbsG": 3.37,
+			"vitaminKMcg": 20.5,
+			"calories": 17.1
+		}
+	},
+	{
+		"id": "usda-2346389",
+		"n": "Lettuce, romaine, green, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .27,
+			"magnesiumMg": 12,
+			"phosphorusMg": 23.4,
+			"potassiumMg": 260,
+			"sodiumMg": 23,
+			"zincMg": .25,
+			"copperMg": .05,
+			"fatG": .07,
+			"vitaminB1Mg": .06,
+			"manganeseMg": .23,
+			"vitaminB3Mg": .37,
+			"vitaminB6Mg": .06,
+			"waterG": 94.3,
+			"calciumMg": 27.6,
+			"proteinG": .98,
+			"carbsG": 4.06,
+			"vitaminKMcg": 83.4,
+			"calories": 20.8
+		}
+	},
+	{
+		"id": "usda-2346390",
+		"n": "Lettuce, leaf, red, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .4,
+			"magnesiumMg": 12.4,
+			"phosphorusMg": 24.4,
+			"potassiumMg": 321,
+			"sodiumMg": 24.9,
+			"zincMg": .3,
+			"copperMg": .04,
+			"vitaminCMg": 9.34,
+			"fatG": .11,
+			"vitaminB1Mg": .06,
+			"manganeseMg": .18,
+			"vitaminB3Mg": .33,
+			"vitaminB6Mg": .07,
+			"waterG": 95,
+			"calciumMg": 42.6,
+			"proteinG": .88,
+			"carbsG": 3.26,
+			"vitaminKMcg": 73.2,
+			"calories": 17.5
+		}
+	},
+	{
+		"id": "usda-2346391",
+		"n": "Lettuce, leaf, green, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .32,
+			"magnesiumMg": 12.8,
+			"phosphorusMg": 26.6,
+			"potassiumMg": 277,
+			"sodiumMg": 28.9,
+			"zincMg": .31,
+			"copperMg": .04,
+			"vitaminCMg": 15.2,
+			"fatG": .16,
+			"vitaminB1Mg": .08,
+			"manganeseMg": .16,
+			"vitaminB3Mg": .38,
+			"vitaminB6Mg": .07,
+			"waterG": 94,
+			"calciumMg": 39.8,
+			"carbsG": 4.07,
+			"proteinG": 1.09,
+			"vitaminKMcg": 118,
+			"calories": 22
+		}
+	},
+	{
+		"id": "usda-2346392",
+		"n": "Nuts, pine nuts, raw",
+		"c": "Nut and Seed Products",
+		"nut": {
+			"ironMg": 5.36,
+			"magnesiumMg": 206,
+			"phosphorusMg": 540,
+			"potassiumMg": 655,
+			"zincMg": 5.71,
+			"copperMg": 1.12,
+			"vitaminB1Mg": .63,
+			"manganeseMg": 10.2,
+			"vitaminB3Mg": 4.47,
+			"vitaminB6Mg": .26,
+			"waterG": 1.92,
+			"fatG": 61.3,
+			"fiberG": 3.94,
+			"calciumMg": 8.74,
+			"carbsG": 18.6,
+			"proteinG": 15.7,
+			"vitaminKMcg": 3.2,
+			"calories": 689
+		}
+	},
+	{
+		"id": "usda-2346393",
+		"n": "Nuts, almonds, whole, raw",
+		"c": "Nut and Seed Products",
+		"nut": {
+			"ironMg": 3.74,
+			"magnesiumMg": 258,
+			"phosphorusMg": 503,
+			"potassiumMg": 733,
+			"zincMg": 2.86,
+			"copperMg": .91,
+			"vitaminB1Mg": .16,
+			"manganeseMg": 2.15,
+			"vitaminB3Mg": 3.77,
+			"vitaminB6Mg": .1,
+			"waterG": 4.26,
+			"fatG": 51.1,
+			"fiberG": 10.8,
+			"calciumMg": 254,
+			"carbsG": 20,
+			"proteinG": 21.5,
+			"polyunsaturatedFatG": 11.2,
+			"monounsaturatedFatG": 31.3,
+			"saturatedFatG": 3.78,
+			"calories": 626
+		}
+	},
+	{
+		"id": "usda-2346394",
+		"n": "Nuts, walnuts, English, halves, raw",
+		"c": "Nut and Seed Products",
+		"nut": {
+			"ironMg": 2.24,
+			"magnesiumMg": 142,
+			"phosphorusMg": 365,
+			"potassiumMg": 424,
+			"zincMg": 2.76,
+			"copperMg": 1.21,
+			"vitaminB1Mg": .23,
+			"manganeseMg": 3,
+			"vitaminB3Mg": 1.22,
+			"vitaminB6Mg": .66,
+			"waterG": 3.14,
+			"fatG": 69.7,
+			"fiberG": 5.21,
+			"calciumMg": 88.3,
+			"carbsG": 10.9,
+			"proteinG": 14.6,
+			"polyunsaturatedFatG": 49.3,
+			"monounsaturatedFatG": 9.62,
+			"saturatedFatG": 6.05,
+			"vitaminKMcg": 1.7,
+			"calories": 730
+		}
+	},
+	{
+		"id": "usda-2346395",
+		"n": "Nuts, pecans, halves, raw",
+		"c": "Nut and Seed Products",
+		"nut": {
+			"ironMg": 2.37,
+			"magnesiumMg": 103,
+			"phosphorusMg": 253,
+			"potassiumMg": 360,
+			"zincMg": 3.93,
+			"copperMg": .91,
+			"vitaminB1Mg": .55,
+			"manganeseMg": 2.28,
+			"vitaminB3Mg": .95,
+			"vitaminB6Mg": .17,
+			"waterG": 2.62,
+			"fatG": 73.3,
+			"fiberG": 5.79,
+			"calciumMg": 54.8,
+			"carbsG": 12.7,
+			"proteinG": 9.96,
+			"polyunsaturatedFatG": 22.9,
+			"monounsaturatedFatG": 39.3,
+			"saturatedFatG": 6.46,
+			"vitaminKMcg": 4.1,
+			"calories": 750
+		}
+	},
+	{
+		"id": "usda-2346396",
+		"n": "Oats, whole grain, rolled, old fashioned",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"ironMg": 4.34,
+			"magnesiumMg": 126,
+			"phosphorusMg": 387,
+			"potassiumMg": 350,
+			"sodiumMg": .67,
+			"zincMg": 2.74,
+			"copperMg": .43,
+			"vitaminB1Mg": .41,
+			"manganeseMg": 3.23,
+			"vitaminB3Mg": .99,
+			"seleniumMcg": 25.4,
+			"vitaminB6Mg": .14,
+			"waterG": 10.2,
+			"fatG": 5.89,
+			"calciumMg": 45.5,
+			"carbsG": 68.7,
+			"proteinG": 13.5,
+			"calories": 382,
+			"vitaminB9Mcg": 32
+		}
+	},
+	{
+		"id": "usda-2346397",
+		"n": "Oats, whole grain, steel cut",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"ironMg": 3.8,
+			"magnesiumMg": 129,
+			"phosphorusMg": 417,
+			"potassiumMg": 376,
+			"sodiumMg": .31,
+			"zincMg": 2.84,
+			"copperMg": .41,
+			"vitaminB1Mg": .33,
+			"manganeseMg": 3.41,
+			"vitaminB3Mg": .93,
+			"seleniumMcg": 29,
+			"vitaminB6Mg": .12,
+			"waterG": 10.1,
+			"fatG": 5.8,
+			"calciumMg": 51.3,
+			"carbsG": 69.8,
+			"proteinG": 12.5,
+			"calories": 381,
+			"vitaminB9Mcg": 30
+		}
+	},
+	{
+		"id": "usda-2346398",
+		"n": "Pineapple, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"ironMg": .05,
+			"magnesiumMg": 13.4,
+			"phosphorusMg": 5.42,
+			"potassiumMg": 137,
+			"zincMg": .11,
+			"vitaminCMg": 58.6,
+			"copperMg": .1,
+			"vitaminB1Mg": .06,
+			"manganeseMg": .87,
+			"vitaminB3Mg": .23,
+			"vitaminB6Mg": .11,
+			"waterG": 85,
+			"fatG": .21,
+			"fiberG": .94,
+			"calciumMg": 12.5,
+			"carbsG": 14.1,
+			"proteinG": .46,
+			"calories": 60.1,
+			"sugarG": 11.4
+		}
+	},
+	{
+		"id": "usda-2346399",
+		"n": "Cherries, sweet, dark red, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"ironMg": .11,
+			"magnesiumMg": 12.1,
+			"phosphorusMg": 23.2,
+			"potassiumMg": 230,
+			"zincMg": .07,
+			"vitaminCMg": 10.4,
+			"copperMg": .07,
+			"manganeseMg": .07,
+			"vitaminB6Mg": .05,
+			"waterG": 82.2,
+			"fatG": .19,
+			"calciumMg": 12.3,
+			"proteinG": 1.04,
+			"carbsG": 16.2,
+			"calories": 70.5,
+			"sugarG": 13.9
+		}
+	},
+	{
+		"id": "usda-2346400",
+		"n": "Beans, snap, green, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .65,
+			"magnesiumMg": 28.2,
+			"phosphorusMg": 41.2,
+			"potassiumMg": 290,
+			"zincMg": .35,
+			"copperMg": .1,
+			"fatG": .28,
+			"vitaminB1Mg": .06,
+			"manganeseMg": .33,
+			"vitaminB3Mg": .73,
+			"fiberG": 3.01,
+			"vitaminB6Mg": .12,
+			"waterG": 89.7,
+			"calciumMg": 40,
+			"proteinG": 1.97,
+			"carbsG": 7.41,
+			"vitaminKMcg": 43.9,
+			"calories": 40,
+			"sugarG": 2.33
+		}
+	},
+	{
+		"id": "usda-2346401",
+		"n": "Potatoes, russet, without skin, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .38,
+			"magnesiumMg": 25.6,
+			"phosphorusMg": 55.2,
+			"potassiumMg": 450,
+			"sodiumMg": 2.74,
+			"zincMg": .38,
+			"copperMg": .09,
+			"vitaminCMg": 10.9,
+			"manganeseMg": .15,
+			"vitaminB1Mg": .07,
+			"vitaminB3Mg": 1.5,
+			"vitaminB6Mg": .16,
+			"waterG": 78.6,
+			"fatG": .36,
+			"calciumMg": 7.8,
+			"carbsG": 17.8,
+			"proteinG": 2.27,
+			"vitaminKMcg": 1.5,
+			"calories": 83.4,
+			"sugarG": .53
+		}
+	},
+	{
+		"id": "usda-2346402",
+		"n": "Potatoes, red, without skin, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .39,
+			"magnesiumMg": 23.6,
+			"phosphorusMg": 55.6,
+			"potassiumMg": 472,
+			"sodiumMg": 2.86,
+			"zincMg": .39,
+			"copperMg": .09,
+			"vitaminCMg": 21.3,
+			"manganeseMg": .17,
+			"vitaminB1Mg": .07,
+			"vitaminB3Mg": 1.48,
+			"vitaminB6Mg": .14,
+			"waterG": 80.5,
+			"fatG": .25,
+			"calciumMg": 5.13,
+			"proteinG": 2.06,
+			"carbsG": 16.3,
+			"vitaminKMcg": 1.1,
+			"calories": 75.6,
+			"sugarG": .66
+		}
+	},
+	{
+		"id": "usda-2346403",
+		"n": "Potatoes, gold, without skin, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .37,
+			"magnesiumMg": 22.3,
+			"phosphorusMg": 57,
+			"potassiumMg": 446,
+			"sodiumMg": 2.24,
+			"zincMg": .37,
+			"copperMg": .13,
+			"vitaminCMg": 23.3,
+			"manganeseMg": .16,
+			"vitaminB1Mg": .05,
+			"vitaminB3Mg": 1.58,
+			"vitaminB6Mg": .14,
+			"waterG": 81.1,
+			"fatG": .26,
+			"calciumMg": 5.94,
+			"proteinG": 1.81,
+			"carbsG": 16,
+			"vitaminKMcg": .8,
+			"calories": 73.5,
+			"sugarG": .65
+		}
+	},
+	{
+		"id": "usda-2346405",
+		"n": "Celery, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"magnesiumMg": 10.9,
+			"phosphorusMg": 21.6,
+			"potassiumMg": 265,
+			"sodiumMg": 97.2,
+			"zincMg": .09,
+			"fatG": .16,
+			"manganeseMg": .08,
+			"vitaminB6Mg": .05,
+			"waterG": 95.2,
+			"calciumMg": 46.3,
+			"proteinG": .49,
+			"carbsG": 3.32,
+			"calories": 16.7
+		}
+	},
+	{
+		"id": "usda-2346407",
+		"n": "Cabbage, green, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"ironMg": .07,
+			"magnesiumMg": 13.9,
+			"phosphorusMg": 26.9,
+			"potassiumMg": 207,
+			"sodiumMg": 16.1,
+			"zincMg": .21,
+			"vitaminCMg": 40.3,
+			"fatG": .23,
+			"manganeseMg": .25,
+			"vitaminB6Mg": .14,
+			"waterG": 91.9,
+			"calciumMg": 41.8,
+			"proteinG": .96,
+			"carbsG": 6.38,
+			"vitaminKMcg": 59.4,
+			"calories": 31.4
+		}
+	},
+	{
+		"id": "usda-2346408",
+		"n": "Cabbage, red, raw",
+		"c": "Vegetables and Vegetable Products",
+		"nut": {
+			"magnesiumMg": 13.3,
+			"phosphorusMg": 35.8,
+			"potassiumMg": 269,
+			"sodiumMg": 11.7,
+			"zincMg": .25,
+			"vitaminCMg": 53.9,
+			"copperMg": 0,
+			"fatG": .21,
+			"manganeseMg": .31,
+			"vitaminB6Mg": .18,
+			"waterG": 91.1,
+			"calciumMg": 31,
+			"proteinG": 1.24,
+			"carbsG": 6.79,
+			"vitaminKMcg": 32.3,
+			"calories": 34.1
+		}
+	},
+	{
+		"id": "usda-2346412",
+		"n": "Grapes, red, seedless, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"ironMg": .16,
+			"magnesiumMg": 8.56,
+			"phosphorusMg": 24.9,
+			"potassiumMg": 229,
+			"sodiumMg": 7,
+			"zincMg": .04,
+			"copperMg": .08,
+			"vitaminCMg": 3.31,
+			"fatG": .16,
+			"manganeseMg": .1,
+			"waterG": 78.2,
+			"calciumMg": 10.2,
+			"proteinG": .91,
+			"carbsG": 20.2,
+			"calories": 85.9,
+			"sugarG": 17.3
+		}
+	},
+	{
+		"id": "usda-2346413",
+		"n": "Grapes, green, seedless, raw",
+		"c": "Fruits and Fruit Juices",
+		"nut": {
+			"ironMg": .2,
+			"magnesiumMg": 7.12,
+			"phosphorusMg": 22,
+			"potassiumMg": 218,
+			"sodiumMg": 3.17,
+			"zincMg": .03,
+			"copperMg": .06,
+			"vitaminCMg": 3.02,
+			"fatG": .23,
+			"manganeseMg": .08,
+			"waterG": 79.9,
+			"calciumMg": 9.9,
+			"proteinG": .9,
+			"carbsG": 18.6,
+			"calories": 80.1,
+			"sugarG": 16.1
+		}
+	},
+	{
+		"id": "usda-2512371",
+		"n": "Flour, amaranth",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"ironMg": 7.56,
+			"magnesiumMg": 233,
+			"phosphorusMg": 425,
+			"potassiumMg": 396,
+			"zincMg": 3,
+			"copperMg": .52,
+			"manganeseMg": 2.3,
+			"vitaminB1Mg": .06,
+			"vitaminB2Mg": .18,
+			"vitaminB3Mg": .75,
+			"vitaminB6Mg": .39,
+			"waterG": 9.49,
+			"fatG": 6.24,
+			"fiberG": 7.21,
+			"calciumMg": 135,
+			"proteinG": 13.2,
+			"carbsG": 68.8,
+			"seleniumMcg": 21.1,
+			"calories": 384
+		}
+	},
+	{
+		"id": "usda-2512372",
+		"n": "Flour, quinoa",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"ironMg": 4.53,
+			"magnesiumMg": 164,
+			"phosphorusMg": 369,
+			"potassiumMg": 551,
+			"sodiumMg": 6.32,
+			"zincMg": 2.77,
+			"copperMg": .48,
+			"manganeseMg": 2.02,
+			"vitaminB1Mg": .35,
+			"vitaminB2Mg": .32,
+			"vitaminB3Mg": 1.21,
+			"vitaminB6Mg": .22,
+			"waterG": 9.95,
+			"fatG": 6.6,
+			"fiberG": 6.3,
+			"calciumMg": 37.6,
+			"proteinG": 11.9,
+			"carbsG": 69.5,
+			"seleniumMcg": 4.1,
+			"calories": 385
+		}
+	},
+	{
+		"id": "usda-2512373",
+		"n": "Flour, sorghum",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"ironMg": 3.72,
+			"magnesiumMg": 116,
+			"phosphorusMg": 262,
+			"potassiumMg": 335,
+			"zincMg": 1.66,
+			"copperMg": .24,
+			"manganeseMg": 1.08,
+			"vitaminB1Mg": .27,
+			"vitaminB2Mg": .15,
+			"vitaminB3Mg": 3.95,
+			"vitaminB6Mg": .17,
+			"waterG": 9.41,
+			"fatG": 3.59,
+			"fiberG": 6.02,
+			"calciumMg": 11.4,
+			"proteinG": 8.27,
+			"carbsG": 77.4,
+			"seleniumMcg": 12.4,
+			"calories": 375
+		}
+	},
+	{
+		"id": "usda-2512374",
+		"n": "Flour, buckwheat",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"ironMg": 3.84,
+			"magnesiumMg": 167,
+			"phosphorusMg": 282,
+			"potassiumMg": 378,
+			"zincMg": 1.76,
+			"copperMg": .53,
+			"manganeseMg": 1.54,
+			"vitaminB1Mg": .24,
+			"vitaminB2Mg": .16,
+			"vitaminB3Mg": 3.84,
+			"vitaminB6Mg": .17,
+			"waterG": 12,
+			"fatG": 2.48,
+			"fiberG": 10.4,
+			"calciumMg": 30.6,
+			"proteinG": 8.88,
+			"carbsG": 75,
+			"seleniumMcg": 15.7,
+			"calories": 358
+		}
+	},
+	{
+		"id": "usda-2512375",
+		"n": "Flour, rye",
+		"c": "Cereal Grains and Pasta",
+		"nut": {
+			"ironMg": 2.54,
+			"magnesiumMg": 95.4,
+			"phosphorusMg": 280,
+			"potassiumMg": 434,
+			"zincMg": 2.33,
+			"copperMg": .34,
+			"manganeseMg": 2.13,
+			"vitaminB1Mg": .22,
+			"vitaminB2Mg": .17,
+			"vitaminB3Mg": 1.16,
+			"vitaminB6Mg": .16,
+			"waterG": 11.1,
+			"fatG": 1.91,
+			"fiberG": 13.7,
+			"calciumMg": 32.2,
+			"proteinG": 8.4,
+			"carbsG": 77.2,
+			"seleniumMcg": 16.6,
+			"calories": 359
+		}
+	}
+];
+// src/utils/foodDatabase.ts
+function hydrate(row) {
+	const portions = (row.p || []).map((x) => ({
+		label: x.l,
+		grams: x.g
+	}));
+	return {
+		id: row.id,
+		name: row.n,
+		category: row.c,
+		source: "usda",
+		nutrientsPer100g: cleanNutrientMap(row.nut),
+		portions: ensureStandardPortions(portions)
+	};
+}
+const CORE_FOODS = foods_default.map(hydrate);
+const CORE_BY_ID = new Map(CORE_FOODS.map((f) => [f.id, f]));
+const FOOD_ALIASES = {
+	pb: "peanut butter",
+	evap: "evaporated milk",
+	chobani: "greek yogurt",
+	oikos: "greek yogurt",
+	whey: "whey protein",
+	oatmeal: "oats raw",
+	avo: "avocado",
+	egg: "egg whole",
+	eggs: "egg whole",
+	steak: "beef top sirloin steak",
+	chicken: "chicken breast",
+	rice: "rice white cooked",
+	pasta: "spaghetti cooked",
+	fries: "potatoes french fried"
+};
+function tokenize(q) {
+	const lowered = q.trim().toLowerCase();
+	return (FOOD_ALIASES[lowered] || lowered).split(/[^a-z0-9.%]+/).map((t) => t.trim()).filter((t) => t.length >= 1);
+}
+function scoreFood(food, tokens, rawQuery) {
+	const name = food.name.toLowerCase();
+	const haystack = `${name} ${(food.brand || "").toLowerCase()} ${(food.category || "").toLowerCase()}`;
+	if (!tokens.length) return food.source === "custom" ? 10 : 1;
+	for (const t of tokens) if (!haystack.includes(t)) return 0;
+	let score = 10;
+	if (food.source === "custom") score += 25;
+	if (CORE_BY_ID.has(food.id)) score += 18;
+	const q = rawQuery.trim().toLowerCase();
+	if (name === q) score += 120;
+	else if (name.startsWith(q)) score += 60;
+	else if (name.split(/[,\s]+/)[0] === tokens[0]) score += 35;
+	score += Math.max(0, 35 - Math.floor(name.length / 3));
+	if (/\b(cooked|raw|plain)\b/.test(name)) score += 6;
+	return score;
+}
+function searchLocalFoods(query, customFoods = [], limit = 40, catalog = CORE_FOODS) {
+	const customItems = customFoods.map(customFoodToFoodItem);
+	const tokens = tokenize(query);
+	const combined = [...customItems, ...catalog];
+	if (!tokens.length) return [...customItems, ...CORE_FOODS].slice(0, limit);
+	const scored = [];
+	const seen = /* @__PURE__ */ new Set();
+	for (const food of combined) {
+		if (seen.has(food.id)) continue;
+		const score = scoreFood(food, tokens, query);
+		if (score > 0) {
+			seen.add(food.id);
+			scored.push({
+				food,
+				score
+			});
+		}
+	}
+	scored.sort((a, b) => b.score - a.score || a.food.name.length - b.food.name.length);
+	return scored.slice(0, limit).map((s) => s.food);
+}
+function findLocalFood(queryOrId, customFoods = []) {
+	const trimmed = queryOrId.trim();
+	if (!trimmed) return void 0;
+	const customMatch = customFoods.find((c) => c.id === trimmed || c.name.toLowerCase() === trimmed.toLowerCase());
+	if (customMatch) return customFoodToFoodItem(customMatch);
+	const byId = CORE_BY_ID.get(trimmed) || void 0;
+	if (byId) return byId;
+	return searchLocalFoods(trimmed, customFoods, 1)[0];
+}
 // src/utils/routines.ts
 /**
 * When routines run, and whether a run is worth its AI usage. Pure: the scheduler, the app and the tests share it.
@@ -23695,7 +32331,7 @@ function computeInstantRelatedContext(state, current, limit = 6) {
 		semanticActive: false
 	};
 	const prose = cleanProse(current.content);
-	const queryTokens = tokenize(`${current.title} ${(current.tags || []).join(" ")} ${prose.slice(0, 600)}`.trim());
+	const queryTokens = tokenize$1(`${current.title} ${(current.tags || []).join(" ")} ${prose.slice(0, 600)}`.trim());
 	const currentTags = new Set((current.tags || []).map((t) => t.trim().toLowerCase()).filter(Boolean));
 	const outgoing = extractLinksFromText(current.content, state);
 	const outgoingKeys = new Set(outgoing.filter((l) => l.id).map((l) => `${l.type}:${l.id}`));
@@ -23814,7 +32450,7 @@ function computeInstantRelatedContext(state, current, limit = 6) {
 			date: m.updatedAt.slice(0, 10)
 		});
 	}
-	const bm25Scores = queryTokens.length ? bm25Counts(candidates.map((c) => termCounts(tokenize(c.prose))), queryTokens) : candidates.map(() => 0);
+	const bm25Scores = queryTokens.length ? bm25Counts(candidates.map((c) => termCounts(tokenize$1(c.prose))), queryTokens) : candidates.map(() => 0);
 	const maxBm25 = Math.max(...bm25Scores, .001);
 	const scored = [];
 	const selfKey = `${current.type}:${current.id}`;
@@ -24284,7 +32920,7 @@ const HEALTH_TOOLS = [
 		replaceNote: d_("New full note; empty string clears it.")
 	}, ["date"]),
 	fn("delete_health_day", "Delete everything stored for one health day. Only when the user explicitly asks.", { date: d_("YYYY-MM-DD.") }, ["date"]),
-	fn("update_health_profile", "Change personal health targets and units: sleep goal, daily step goal, max heart rate, birth year, sex (only used for training-load weighting), weight/length units, starting weight, goal weight, and height.", {
+	fn("update_health_profile", "Change personal health targets and units: sleep goal, daily step goal, max heart rate, birth year, sex (only used for training-load weighting and nutrition RDAs), weight/length units, starting weight, goal weight, height, and daily nutrition targets (calories, protein, carbs, fat, fiber, sugar limit, sodium limit, water).", {
 		workspaceId: d_("Health workspace ID; defaults to the first health workspace."),
 		sleepGoalHours: {
 			type: "number",
@@ -24342,6 +32978,54 @@ const HEALTH_TOOLS = [
 			maximum: 260,
 			description: "Height in centimeters."
 		},
+		calorieGoal: {
+			type: "integer",
+			minimum: 400,
+			maximum: 12e3,
+			description: "Daily calorie target in kcal."
+		},
+		proteinGoalG: {
+			type: "number",
+			minimum: 10,
+			maximum: 800,
+			description: "Daily protein goal in grams."
+		},
+		carbsGoalG: {
+			type: "number",
+			minimum: 0,
+			maximum: 1500,
+			description: "Daily carbohydrate goal in grams."
+		},
+		fatGoalG: {
+			type: "number",
+			minimum: 5,
+			maximum: 500,
+			description: "Daily fat goal in grams."
+		},
+		fiberGoalG: {
+			type: "number",
+			minimum: 0,
+			maximum: 200,
+			description: "Daily fiber goal in grams."
+		},
+		sugarMaxG: {
+			type: "number",
+			minimum: 0,
+			maximum: 500,
+			description: "Daily sugar upper limit in grams."
+		},
+		sodiumMaxMg: {
+			type: "integer",
+			minimum: 200,
+			maximum: 15e3,
+			description: "Daily sodium upper limit in mg."
+		},
+		waterGoalMl: {
+			type: "integer",
+			minimum: 250,
+			maximum: 12e3,
+			description: "Daily water intake goal in ml."
+		},
 		clear: {
 			type: "array",
 			items: {
@@ -24356,7 +33040,15 @@ const HEALTH_TOOLS = [
 					"lengthUnit",
 					"goalWeight",
 					"startWeight",
-					"heightCm"
+					"heightCm",
+					"calorieGoal",
+					"proteinGoalG",
+					"carbsGoalG",
+					"fatGoalG",
+					"fiberGoalG",
+					"sugarMaxG",
+					"sodiumMaxMg",
+					"waterGoalMl"
 				]
 			},
 			description: "Targets to reset to the default."
@@ -24702,9 +33394,115 @@ const TRAINING_TOOLS = [
 	}, ["planId"]),
 	fn("delete_workout_plan", "Delete a training plan. Logged sessions stay. Only when the user explicitly asks.", { planId: s_ }, ["planId"])
 ];
+const NUTRITION_TOOL_PROPS = Object.fromEntries(NUTRIENTS.map((n) => [n.key, {
+	type: "number",
+	minimum: 0,
+	maximum: 5e5,
+	description: `${n.label} (${n.unit}).`
+}]));
+const NUTRITION_TOOLS = [
+	fn("log_food", "Log a food or meal in the Health workspace's Nutrition tracker. Pass foodId (from search_foods) or foodName with amount and unit/grams to auto-compute calories, macros and vitamins/minerals from the food database, or supply explicit calories/proteinG/carbsG/fatG/sodiumMg/etc. for custom meals.", {
+		date: d_("YYYY-MM-DD, defaults to today."),
+		meal: {
+			type: "string",
+			enum: [
+				"breakfast",
+				"lunch",
+				"dinner",
+				"snack"
+			],
+			description: "Meal slot; defaults to snack."
+		},
+		foodId: d_("Optional food ID from search_foods or custom food."),
+		foodName: d_("Food name (e.g. 'Chicken breast', 'Banana', 'Chipotle burrito bowl')."),
+		brand: d_("Optional brand name."),
+		amount: {
+			type: "number",
+			minimum: .01,
+			maximum: 5e4,
+			description: "Quantity in `unit` (defaults to 1 serving or 100 g)."
+		},
+		unit: d_("Unit or portion label, e.g. '1 cup', '100 g', 'g', 'oz', '1 scoop'."),
+		grams: {
+			type: "number",
+			minimum: .1,
+			maximum: 5e4,
+			description: "Total gram weight. If omitted, derived from `amount` and `unit`."
+		},
+		time: d_("Optional 24-hour HH:MM local time."),
+		note: d_("Optional meal note."),
+		...NUTRITION_TOOL_PROPS
+	}, []),
+	fn("update_food_log", "Edit a logged food entry: change its amount/grams/unit (re-scaling nutrients when per100g is stored), move to another meal or date, edit its note, or override specific nutrient values.", {
+		logId: d_("ID of the food log record."),
+		newDate: d_("YYYY-MM-DD"),
+		meal: {
+			type: "string",
+			enum: [
+				"breakfast",
+				"lunch",
+				"dinner",
+				"snack"
+			]
+		},
+		amount: {
+			type: "number",
+			minimum: .01,
+			maximum: 5e4
+		},
+		unit: s_,
+		grams: {
+			type: "number",
+			minimum: .1,
+			maximum: 5e4
+		},
+		time: d_("24-hour HH:MM"),
+		replaceNote: d_("New note; empty string clears it."),
+		...NUTRITION_TOOL_PROPS
+	}, ["logId"]),
+	fn("delete_food_log", "Delete a logged food entry. Only when the user explicitly asks.", { logId: d_("ID of the food log record.") }, ["logId"]),
+	fn("create_custom_food", "Save a reusable custom food or recipe in the Nutrition database with its serving size and nutrient profile (values given per serving are normalized per 100g).", {
+		name: s_,
+		brand: s_,
+		category: s_,
+		servingLabel: d_("e.g. '1 scoop', '1 bowl', '1 bar'. Defaults to '1 serving'."),
+		servingGrams: {
+			type: "number",
+			minimum: 1,
+			maximum: 1e4,
+			description: "Grams per serving. Defaults to 100."
+		},
+		per100g: {
+			type: "boolean",
+			description: "True if the nutrient numbers given are already per 100 g; false (default) if they are per serving."
+		},
+		favorite: { type: "boolean" },
+		...NUTRITION_TOOL_PROPS
+	}, ["name"]),
+	fn("update_custom_food", "Edit a saved custom food's name, brand, serving size, favorite status, or nutrient profile.", {
+		foodId: d_("ID of the custom food record."),
+		newName: s_,
+		brand: s_,
+		category: s_,
+		servingLabel: s_,
+		servingGrams: {
+			type: "number",
+			minimum: 1,
+			maximum: 1e4
+		},
+		per100g: {
+			type: "boolean",
+			description: "True if updated nutrient values are per 100 g; false (default) if per serving."
+		},
+		favorite: { type: "boolean" },
+		...NUTRITION_TOOL_PROPS
+	}, ["foodId"]),
+	fn("delete_custom_food", "Delete a saved custom food. Only when the user explicitly asks.", { foodId: d_("ID of the custom food record.") }, ["foodId"])
+];
 const MANAGE_TOOLS = [
 	...HEALTH_TOOLS,
 	...TRAINING_TOOLS,
+	...NUTRITION_TOOLS,
 	fn("create_workspace", "Create a workspace: career (applications and practice problems), academic (courses, materials, flashcards, quizzes), health (workouts, training plans and progress, plus Apple Health metrics: recovery, sleep, training load) or blank (a page of notes).", {
 		name: s_,
 		template: {
@@ -25199,7 +33997,9 @@ const recordTypes = [
 	"health",
 	"workout",
 	"workout_plan",
-	"progress_photo"
+	"progress_photo",
+	"nutrition_log",
+	"custom_food"
 ];
 const str = { type: "string" };
 const date = {
@@ -25248,6 +34048,14 @@ const READ_TOOLS = [
 		type: "string",
 		description: "Optional YYYY-MM-DD to evaluate as 'today'."
 	} }),
+	tool("nutrition_summary", "The user's daily and 7-day nutrition summary from the Health workspace's Nutrition tracker: calorie and macro totals vs targets (protein, carbs, net carbs, fat, fiber, sugar, sodium, water), meal-by-meal breakdown, key vitamins and minerals, and logging streak. Raw logs: query_records type nutrition_log.", { date: {
+		type: "string",
+		description: "Optional YYYY-MM-DD to evaluate (defaults to today)."
+	} }),
+	tool("search_foods", "Search the built-in USDA food database and the user's custom foods by name. Returns food IDs, serving portions, and calories/macros/key micros per 100g so you can log accurate food entries with log_food.", {
+		query: str,
+		offset: cursorSchema
+	}, ["query"]),
 	tool("search_exercises", "Search the exercise library (about 930 gym, home, bodyweight, cardio and stretching moves) by name or shorthand (\"rdl\", \"incline db press\"), optionally filtered by muscle, equipment or category. Returns IDs and exact names to use when logging workouts or building plans.", {
 		query: str,
 		muscle: {
@@ -25421,7 +34229,9 @@ const MUTATION_COLLECTIONS = {
 	health: "healthDays",
 	workout: "workouts",
 	workout_plan: "workoutPlans",
-	progress_photo: "progressPhotos"
+	progress_photo: "progressPhotos",
+	nutrition_log: "nutritionLogs",
+	custom_food: "customFoods"
 };
 const STUDY_COLLECTIONS = {
 	course: "courses",
@@ -25676,6 +34486,34 @@ async function executeRead(name, args, state, key, signal, progress, ctx) {
 		const profile = (state.workspaces || []).find((w) => w.template === "health")?.health;
 		return {
 			output: trainingSummaryForAssistant(state.workouts || [], state.workoutPlans, state.healthDays || [], args.date || getLocalDateString(), profile?.weightUnit || "kg", profile?.goalWeightKg),
+			sources: []
+		};
+	}
+	if (name === "nutrition_summary") {
+		if (args.date !== void 0) validDate$1(args.date);
+		const profile = (state.workspaces || []).find((w) => w.template === "health")?.health;
+		return {
+			output: nutritionSummaryForAssistant(state.nutritionLogs || [], state.customFoods || [], state.healthDays || [], profile, args.date || getLocalDateString()),
+			sources: []
+		};
+	}
+	if (name === "search_foods") {
+		const found = searchLocalFoods(args.query || "", state.customFoods || [], 60);
+		const offset = args.offset || 0, page = found.slice(offset, offset + 20);
+		return {
+			output: {
+				total: found.length,
+				nextOffset: offset + 20 < found.length ? offset + 20 : null,
+				foods: page.map((f) => ({
+					id: f.id,
+					name: f.name,
+					brand: f.brand,
+					category: f.category,
+					source: f.source,
+					portions: f.portions,
+					nutrientsPer100g: f.nutrientsPer100g
+				}))
+			},
 			sources: []
 		};
 	}
@@ -27214,7 +36052,25 @@ function prepareMutation(name, args, state) {
 			const wUnit = args.goalWeightUnit || next.weightUnit || "kg";
 			if (args.goalWeight !== void 0) next.goalWeightKg = fromUnit(args.goalWeight, wUnit);
 			if (args.startWeight !== void 0) next.startWeightKg = fromUnit(args.startWeight, wUnit);
-			for (const key of args.clear || []) delete next[key === "sleepGoalHours" ? "sleepGoalMin" : key === "goalWeight" ? "goalWeightKg" : key === "startWeight" ? "startWeightKg" : key];
+			const nutMap = [
+				["calorieGoal", "calories"],
+				["proteinGoalG", "proteinG"],
+				["carbsGoalG", "carbsG"],
+				["fatGoalG", "fatG"],
+				["fiberGoalG", "fiberG"],
+				["sugarMaxG", "sugarMaxG"],
+				["sodiumMaxMg", "sodiumMaxMg"],
+				["waterGoalMl", "waterMl"]
+			];
+			if (nutMap.some(([argKey]) => args[argKey] !== void 0)) {
+				next.nutrition = { ...next.nutrition || {} };
+				for (const [argKey, nutKey] of nutMap) if (args[argKey] !== void 0) next.nutrition[nutKey] = args[argKey];
+			}
+			for (const key of args.clear || []) {
+				const mappedNut = nutMap.find(([argKey]) => argKey === key)?.[1];
+				if (mappedNut && next.nutrition) delete next.nutrition[mappedNut];
+				else delete next[key === "sleepGoalHours" ? "sleepGoalMin" : key === "goalWeight" ? "goalWeightKg" : key === "startWeight" ? "startWeightKg" : key];
+			}
 			const clean = normalizeHealthProfile(next);
 			if (JSON.stringify(clean || {}) === JSON.stringify(w.health || {})) throw new Error("Nothing to change: give a new target or one to clear.");
 			const { health: _old, ...rest } = w;
@@ -27527,6 +36383,235 @@ function prepareMutation(name, args, state) {
 				remove: true
 			};
 		}
+		case "log_food": {
+			const date = args.date || today;
+			validDate$1(date);
+			const meal = [
+				"breakfast",
+				"lunch",
+				"dinner",
+				"snack"
+			].includes(args.meal) ? args.meal : "snack";
+			if (args.time !== void 0 && !/^([01]\d|2[0-3]):[0-5]\d$/.test(args.time)) throw new Error("time must be 24-hour HH:MM.");
+			const explicitNut = {};
+			for (const def of NUTRIENTS) if (typeof args[def.key] === "number") explicitNut[def.key] = args[def.key];
+			const hasExplicit = Object.keys(explicitNut).length > 0;
+			const dbFood = args.foodId ? findLocalFood(args.foodId, state.customFoods || []) : !hasExplicit && args.foodName ? findLocalFood(args.foodName, state.customFoods || []) : void 0;
+			const foodName = (args.foodName?.trim() || dbFood?.name || "").slice(0, 200);
+			if (!foodName) throw new Error("Give a foodName or foodId to log.");
+			let unit = typeof args.unit === "string" && args.unit.trim() ? args.unit.trim().slice(0, 64) : "";
+			let amount = typeof args.amount === "number" && args.amount > 0 ? args.amount : 1;
+			let grams = typeof args.grams === "number" && args.grams > 0 ? args.grams : 0;
+			if (!grams && dbFood) {
+				const uLower = unit.toLowerCase();
+				const portion = unit ? dbFood.portions.find((p) => p.label.toLowerCase() === uLower || p.label.toLowerCase().includes(uLower)) : dbFood.portions[0];
+				if (portion) {
+					unit = unit || portion.label;
+					grams = amount * portion.grams;
+				} else if (uLower === "g" || uLower === "gram" || uLower === "grams") {
+					unit = "g";
+					grams = amount;
+				} else if (uLower === "oz" || uLower === "ounce" || uLower === "ounces") {
+					unit = "oz";
+					grams = amount * 28.35;
+				} else {
+					unit = unit || dbFood.portions[0]?.label || "100 g";
+					grams = amount * (dbFood.portions[0]?.grams || 100);
+				}
+			}
+			if (!grams) grams = unit.toLowerCase() === "g" ? amount : unit.toLowerCase() === "oz" ? amount * 28.35 : 100 * amount;
+			if (!unit) unit = grams === amount ? "g" : "1 serving";
+			const per100g = dbFood ? dbFood.nutrientsPer100g : cleanNutrientMap(Object.fromEntries(Object.entries(explicitNut).map(([k, v]) => [k, v * (100 / grams)])));
+			const nutrients = cleanNutrientMap({
+				...dbFood ? scaleNutrients(dbFood.nutrientsPer100g, grams) : {},
+				...explicitNut
+			});
+			if (!dbFood && !hasExplicit) throw new Error("Could not find that food in the built-in database; pass calories/macros or create it as a custom food first.");
+			const now = (/* @__PURE__ */ new Date()).toISOString();
+			const rec = normalizeNutritionLog({
+				id,
+				date,
+				meal,
+				foodId: dbFood?.id || args.foodId || `manual-${id}`,
+				name: foodName,
+				brand: args.brand?.trim() || dbFood?.brand,
+				source: dbFood?.source || "custom",
+				amount,
+				unit,
+				grams,
+				nutrients,
+				...Object.keys(per100g).length ? { per100g } : {},
+				...dbFood?.portions?.length ? { portions: dbFood.portions } : {},
+				...args.time ? { time: args.time } : {},
+				...args.note?.trim() ? { note: args.note.trim() } : {},
+				createdAt: now,
+				updatedAt: now
+			});
+			if (!rec) throw new Error("Could not log food entry.");
+			return {
+				type: "nutrition_log",
+				action: name,
+				record: rec
+			};
+		}
+		case "update_food_log": {
+			const existing = findIn(state.nutritionLogs, args.logId, "Food log");
+			const next = {
+				...existing,
+				nutrients: { ...existing.nutrients }
+			};
+			let touched = false;
+			if (args.newDate !== void 0) {
+				validDate$1(args.newDate);
+				next.date = args.newDate;
+				touched = true;
+			}
+			if (args.meal !== void 0) {
+				next.meal = args.meal;
+				touched = true;
+			}
+			if (args.unit !== void 0) {
+				next.unit = args.unit.trim();
+				touched = true;
+			}
+			if (args.time !== void 0) {
+				if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(args.time)) throw new Error("time must be 24-hour HH:MM.");
+				next.time = args.time;
+				touched = true;
+			}
+			if (args.replaceNote !== void 0) {
+				if (args.replaceNote.trim()) next.note = args.replaceNote.trim();
+				else delete next.note;
+				touched = true;
+			}
+			const prevGrams = existing.grams;
+			if (args.grams !== void 0) {
+				next.grams = args.grams;
+				touched = true;
+			}
+			if (args.amount !== void 0) {
+				next.amount = args.amount;
+				if (args.grams === void 0 && existing.amount > 0) next.grams = Math.round(args.amount / existing.amount * prevGrams * 100) / 100;
+				touched = true;
+			}
+			if (next.grams !== prevGrams && prevGrams > 0) next.nutrients = scaleNutrients(existing.per100g || Object.fromEntries(Object.entries(existing.nutrients).map(([k, v]) => [k, v * (100 / prevGrams)])), next.grams);
+			for (const def of NUTRIENTS) if (typeof args[def.key] === "number") {
+				next.nutrients[def.key] = args[def.key];
+				touched = true;
+			}
+			if (!touched) throw new Error("Supply at least one field to update.");
+			next.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+			const record = normalizeNutritionLog(next);
+			if (!record) throw new Error("Invalid food log update.");
+			return {
+				type: "nutrition_log",
+				action: name,
+				expected: existing,
+				record
+			};
+		}
+		case "delete_food_log": {
+			const existing = findIn(state.nutritionLogs, args.logId, "Food log");
+			return {
+				type: "nutrition_log",
+				action: name,
+				expected: existing,
+				record: existing,
+				remove: true
+			};
+		}
+		case "create_custom_food": {
+			const foodName = args.name.trim();
+			const servingGrams = typeof args.servingGrams === "number" && args.servingGrams > 0 ? args.servingGrams : 100;
+			const servingLabel = (args.servingLabel || "").trim() || "1 serving";
+			const factor = args.per100g ? 1 : 100 / servingGrams;
+			const rawPer100 = {};
+			for (const def of NUTRIENTS) if (typeof args[def.key] === "number") rawPer100[def.key] = args[def.key] * factor;
+			const now = (/* @__PURE__ */ new Date()).toISOString();
+			const rec = normalizeCustomFood({
+				id,
+				name: foodName,
+				...args.brand?.trim() ? { brand: args.brand.trim() } : {},
+				...args.category?.trim() ? { category: args.category.trim() } : {},
+				servingLabel,
+				servingGrams,
+				nutrientsPer100g: cleanNutrientMap(rawPer100),
+				portions: [{
+					label: servingLabel,
+					grams: servingGrams
+				}],
+				...args.favorite ? { favorite: true } : {},
+				createdAt: now,
+				updatedAt: now
+			});
+			if (!rec) throw new Error("Could not create custom food.");
+			return {
+				type: "custom_food",
+				action: name,
+				record: rec
+			};
+		}
+		case "update_custom_food": {
+			const existing = findIn(state.customFoods, args.foodId, "Custom food");
+			const next = {
+				...existing,
+				nutrientsPer100g: { ...existing.nutrientsPer100g }
+			};
+			let touched = false;
+			if (args.newName !== void 0) {
+				next.name = args.newName.trim();
+				touched = true;
+			}
+			if (args.brand !== void 0) {
+				if (args.brand.trim()) next.brand = args.brand.trim();
+				else delete next.brand;
+				touched = true;
+			}
+			if (args.category !== void 0) {
+				if (args.category.trim()) next.category = args.category.trim();
+				else delete next.category;
+				touched = true;
+			}
+			if (args.servingLabel !== void 0) {
+				next.servingLabel = args.servingLabel.trim();
+				touched = true;
+			}
+			if (args.servingGrams !== void 0) {
+				next.servingGrams = args.servingGrams;
+				touched = true;
+			}
+			if (args.favorite !== void 0) {
+				if (args.favorite) next.favorite = true;
+				else delete next.favorite;
+				touched = true;
+			}
+			const factor = args.per100g ? 1 : 100 / next.servingGrams;
+			for (const def of NUTRIENTS) if (typeof args[def.key] === "number") {
+				next.nutrientsPer100g[def.key] = args[def.key] * factor;
+				touched = true;
+			}
+			if (!touched) throw new Error("Supply at least one field to update.");
+			next.nutrientsPer100g = cleanNutrientMap(next.nutrientsPer100g);
+			next.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+			const record = normalizeCustomFood(next);
+			if (!record) throw new Error("Invalid custom food update.");
+			return {
+				type: "custom_food",
+				action: name,
+				expected: existing,
+				record
+			};
+		}
+		case "delete_custom_food": {
+			const existing = findIn(state.customFoods, args.foodId, "Custom food");
+			return {
+				type: "custom_food",
+				action: name,
+				expected: existing,
+				record: existing,
+				remove: true
+			};
+		}
 		default: throw new Error(`Unknown mutation ${name}`);
 	}
 }
@@ -27536,6 +36621,8 @@ const READ = /* @__PURE__ */ new Set([
 	"health_summary",
 	"body_summary",
 	"training_summary",
+	"nutrition_summary",
+	"search_foods",
 	"search_exercises",
 	"query_records",
 	"read_record",
@@ -27615,6 +36702,12 @@ const INTERNAL = /* @__PURE__ */ new Set([
 	"log_progress_photo",
 	"update_progress_photo",
 	"delete_progress_photo",
+	"log_food",
+	"update_food_log",
+	"delete_food_log",
+	"create_custom_food",
+	"update_custom_food",
+	"delete_custom_food",
 	"create_routine",
 	"update_routine",
 	"delete_routine"
@@ -27688,6 +36781,8 @@ const NOUNS = {
 	workout: "workout",
 	workout_plan: "training plan",
 	progress_photo: "progress photo",
+	nutrition_log: "food log",
+	custom_food: "custom food",
 	course: "course",
 	deck: "flashcard deck",
 	quiz: "quiz",
@@ -28032,7 +37127,9 @@ const REFERENCE_PATTERN = new RegExp(`\\[(${[
 	"health",
 	"workout",
 	"workout_plan",
-	"progress_photo"
+	"progress_photo",
+	"nutrition_log",
+	"custom_food"
 ].join("|")}):([^\\]\\n]+)\\]`, "g");
 function findRecord(state, type, id) {
 	if (!state) return void 0;
@@ -28051,6 +37148,8 @@ function findRecord(state, type, id) {
 		case "workout": return state.workouts?.find((r) => r.id === id);
 		case "workout_plan": return state.workoutPlans?.find((r) => r.id === id);
 		case "progress_photo": return state.progressPhotos?.find((r) => r.id === id);
+		case "nutrition_log": return state.nutritionLogs?.find((r) => r.id === id);
+		case "custom_food": return state.customFoods?.find((r) => r.id === id);
 		default: return;
 	}
 }
@@ -28087,6 +37186,8 @@ const TOOL_AREAS = {
 	health: [
 		"health_summary",
 		"body_summary",
+		"nutrition_summary",
+		"search_foods",
 		"log_health_day",
 		"update_health_day",
 		"delete_health_day",
@@ -28101,7 +37202,13 @@ const TOOL_AREAS = {
 		"delete_workout_plan",
 		"log_progress_photo",
 		"update_progress_photo",
-		"delete_progress_photo"
+		"delete_progress_photo",
+		"log_food",
+		"update_food_log",
+		"delete_food_log",
+		"create_custom_food",
+		"update_custom_food",
+		"delete_custom_food"
 	],
 	organize: [
 		"create_workspace",
@@ -28129,7 +37236,7 @@ const toolArea = (name) => AREA_OF.get(name);
 const AREA_WORDS = {
 	career: /\b(appl(y|ied|ying|ication|ications)|jobs?|intern(s|ship|ships)?|recruit\w*|interview\w*|offers?|r[eé]sum[eé]s?|cv|cover letter|leetcode|neetcode|hackerrank|practice problems?|coding problems?|solved|career|tracker|onsite|online assessment|oa|referral|rejected|rejection|hiring|company|companies)\b/i,
 	study: /\b(courses?|class(es)?|lectures?|syllabus|exams?|midterms?|finals?|quiz(zes)?|flash ?cards?|decks?|study|studying|grades?|grading|gpa|homework|hw|professor|prof|semester|scored?|got \d+)\b/i,
-	health: /\b(sleep|slept|asleep|naps?|steps|workouts?|exercis\w*|running|ran|gym|lift\w*|heart rate|hrv|bench\w*|squat\w*|deadlift\w*|\d+ ?reps|\d+ ?x ?\d+|sets? of \d+|(push|pull|leg|arm|chest|back) day|ppl|(training|workout) (split|plan|log)|cardio|muscles?|bulk\w*|cut(ting)?|recomp\w*|plateau\w*|personal records?|1rm|one rep max|dumbbells?|barbells?|pull-?ups?|push-?ups?|resting hr|recovery|recovered|weigh\w*|health|tired|exhausted|vo2|calories|apple (watch|health)|training|strain|progress photos?|physique|body ?fat|measurements?|waist|chest|bicep|thigh|hip|lean mass|scale|weigh-?ins?|before and after)\b/i,
+	health: /\b(sleep|slept|asleep|naps?|steps|workouts?|exercis\w*|running|ran|gym|lift\w*|heart rate|hrv|bench\w*|squat\w*|deadlift\w*|\d+ ?reps|\d+ ?x ?\d+|sets? of \d+|(push|pull|leg|arm|chest|back) day|ppl|(training|workout) (split|plan|log)|cardio|muscles?|bulk\w*|cut(ting)?|recomp\w*|plateau\w*|personal records?|1rm|one rep max|dumbbells?|barbells?|pull-?ups?|push-?ups?|resting hr|recovery|recovered|weigh\w*|health|tired|exhausted|vo2|calories|kcal|apple (watch|health)|training|strain|progress photos?|physique|body ?fat|measurements?|waist|chest|bicep|thigh|hip|lean mass|scale|weigh-?ins?|before and after|nutrition|macros?|protein|carbs?|carbohydrates?|fats?|fiber|sodium|sugar|vitamins?|minerals?|breakfast|lunch|dinner|snacks?|ate|eat(ing)?|foods?|meals?|diet|tdee)\b/i,
 	organize: /\b(workspaces?|sections?|subsections?|folders?|rename|reorgani[sz]e|organi[sz]e|categor(y|ies))\b/i,
 	routines: /\b(routines?|automat\w*|recurring|daily|weekly|monthly|every (day|morning|evening|night|week|month|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|each (day|morning|week)|on a schedule|schedule[ds]? (it|this)|remind me every)\b/i
 };
@@ -28146,6 +37253,8 @@ const AREA_OF_RECORD = {
 	workout: "health",
 	workout_plan: "health",
 	progress_photo: "health",
+	nutrition_log: "health",
+	custom_food: "health",
 	workspace: "organize",
 	folder: "organize",
 	section: "organize",
@@ -28179,7 +37288,7 @@ function routeTools(catalog, areas) {
 const AREA_LABELS = {
 	career: "career: job applications and coding practice in Career trackers, résumé versions",
 	study: "study: courses, grading and grades, flashcard decks, quizzes",
-	health: "health: the health summary, body weight and progress photos, logging and correcting health days, health targets, workouts and training plans, the exercise library",
+	health: "health: the health summary, nutrition tracker (logging meals, calories, macros, micronutrients, custom foods, nutrition goals), body weight and progress photos, logging and correcting health days, health targets, workouts and training plans, the exercise library",
 	organize: "organize: workspaces, task sections and subsections, note folders",
 	routines: "routines: work you do on your own on a schedule (create, change, pause, delete)"
 };
@@ -29354,7 +38463,7 @@ var AutonomousBrainAgent = class {
 			if (!options.getState) return;
 			const fresh = options.getState();
 			if (!fresh || fresh === lastLiveState) return;
-			const changed = fresh.tasks !== lastLiveState.tasks || fresh.habits !== lastLiveState.habits || fresh.journalEntries !== lastLiveState.journalEntries || fresh.knowledgeItems !== lastLiveState.knowledgeItems || fresh.events !== lastLiveState.events || fresh.trackerItems !== lastLiveState.trackerItems || fresh.workspaces !== lastLiveState.workspaces || fresh.study !== lastLiveState.study || fresh.healthDays !== lastLiveState.healthDays || fresh.workouts !== lastLiveState.workouts || fresh.workoutPlans !== lastLiveState.workoutPlans || fresh.progressPhotos !== lastLiveState.progressPhotos || fresh.routines !== lastLiveState.routines || fresh.sections !== lastLiveState.sections || fresh.subsections !== lastLiveState.subsections || fresh.noteFolders !== lastLiveState.noteFolders;
+			const changed = fresh.tasks !== lastLiveState.tasks || fresh.habits !== lastLiveState.habits || fresh.journalEntries !== lastLiveState.journalEntries || fresh.knowledgeItems !== lastLiveState.knowledgeItems || fresh.events !== lastLiveState.events || fresh.trackerItems !== lastLiveState.trackerItems || fresh.workspaces !== lastLiveState.workspaces || fresh.study !== lastLiveState.study || fresh.healthDays !== lastLiveState.healthDays || fresh.workouts !== lastLiveState.workouts || fresh.workoutPlans !== lastLiveState.workoutPlans || fresh.progressPhotos !== lastLiveState.progressPhotos || fresh.nutritionLogs !== lastLiveState.nutritionLogs || fresh.customFoods !== lastLiveState.customFoods || fresh.routines !== lastLiveState.routines || fresh.sections !== lastLiveState.sections || fresh.subsections !== lastLiveState.subsections || fresh.noteFolders !== lastLiveState.noteFolders;
 			lastLiveState = fresh;
 			if (!changed) return;
 			state = {

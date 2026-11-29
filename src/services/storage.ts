@@ -2,6 +2,7 @@ import { normalizeAgentMemory } from "./agentMemory";
 import { normalizeHealthDays } from "../utils/health";
 import { normalizeProgressPhotos } from "../utils/bodyProgress";
 import { normalizeWorkoutPlans, normalizeWorkouts } from "../utils/training";
+import { normalizeCustomFoods, normalizeNutritionLogs } from "../utils/nutrition";
 import { normalizeTaskAppearance } from "../utils/taskAppearance";
 import { normalizeWorkspaces, normalizeTrackerItems } from "../utils/workspaces";
 import { normalizeEvents } from "../utils/events";
@@ -617,6 +618,8 @@ function buildBrainState(storedState: Partial<BrainState>, targetUserId: string)
     workouts: normalizeWorkouts(storedState.workouts),
     workoutPlans: normalizeWorkoutPlans(storedState.workoutPlans),
     progressPhotos: normalizeProgressPhotos(storedState.progressPhotos),
+    nutritionLogs: normalizeNutritionLogs(storedState.nutritionLogs),
+    customFoods: normalizeCustomFoods(storedState.customFoods),
     workspaces: normalizeWorkspaces(storedState.workspaces),
     study: normalizeStudy(storedState.study),
     noteFolders,

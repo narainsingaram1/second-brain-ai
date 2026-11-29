@@ -33,27 +33,29 @@ export function DesktopControlSettings() {
     finally { setBusy(""); void refresh(); }
   };
 
-  return <section className="p-3.5 rounded-2xl border border-line space-y-2" aria-labelledby="desktop-control-heading">
-    <h4 id="desktop-control-heading" className="text-xs font-bold text-ink flex items-center gap-1.5">
-      <Monitor className="w-4 h-4 text-muted" aria-hidden="true" />
-      Desktop control
-    </h4>
-    <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-normal">
-      Lets the assistant work in apps on this Mac that you allow, one by one: make a note, find a file, fill in a reminder. It never touches
-      password managers, Keychain or System Settings, never types passwords, and asks you first before anything that sends, deletes or quits.
-      Press <kbd>⌘⌥.</kbd> to stop it at any time.
-    </p>
-    {status?.managedOff && <p className="text-[11px] font-bold text-ink">Turned off by your organization.</p>}
+  return <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="desktop-control-heading">
+    <div>
+      <h4 id="desktop-control-heading" className="text-[14.5px] font-medium text-ink flex items-center gap-2">
+        <Monitor className="w-4 h-4 text-muted" aria-hidden="true" />
+        Desktop control
+      </h4>
+      <p className="text-[13px] text-muted leading-relaxed mt-1">
+        Lets the assistant work in apps on this Mac that you allow, one by one: make a note, find a file, fill in a reminder. It never touches
+        password managers, Keychain or System Settings, never types passwords, and asks you first before anything that sends, deletes or quits.
+        Press <kbd>⌘⌥.</kbd> to stop it at any time.
+      </p>
+    </div>
+    {status?.managedOff && <p className="text-xs font-medium text-ink">Turned off by your organization.</p>}
     {status && !status.trusted && !status.managedOff && <button type="button" onClick={() => void requestAccess()}
-      className="px-3 py-2 rounded-xl border border-line text-xs font-bold">Give Synapse Accessibility access</button>}
-    {status?.trusted && !status.managedOff && <ul className="space-y-1 max-h-56 overflow-y-auto" aria-label="Open apps">
-      {apps.map(app => <li key={app.bundleId} className="flex items-center justify-between gap-3 text-xs text-ink">
-        <span className="min-w-0 truncate">{app.name}{app.blocked && <span className="text-slate-400"> · never</span>}</span>
+      className="px-3.5 py-2 rounded-lg border border-line text-xs font-medium hover:bg-raised transition-colors">Give Synapse Accessibility access</button>}
+    {status?.trusted && !status.managedOff && <ul className="space-y-2 max-h-56 overflow-y-auto pt-1 border-t border-line" aria-label="Open apps">
+      {apps.map(app => <li key={app.bundleId} className="flex items-center justify-between gap-3 py-1 text-[13px] text-ink">
+        <span className="min-w-0 truncate">{app.name}{app.blocked && <span className="text-muted"> · never</span>}</span>
         <input type="checkbox" role="switch" checked={app.allowed} disabled={!!app.blocked || busy === app.bundleId}
           onChange={() => void toggle(app)} aria-label={`Let the assistant use ${app.name}`} title={app.blocked || ""} />
       </li>)}
-      {!apps.length && <li className="text-[11px] text-slate-400">Open an app to allow it here.</li>}
+      {!apps.length && <li className="text-xs text-muted">Open an app to allow it here.</li>}
     </ul>}
-    {message && <p className="text-[11px] text-slate-500" role="status">{message}</p>}
+    {message && <p className="text-xs text-muted" role="status">{message}</p>}
   </section>;
 }

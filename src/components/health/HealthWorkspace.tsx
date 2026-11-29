@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Activity, AlertTriangle, BedDouble, Calendar, Camera, Check, ChevronLeft, ChevronRight, Copy, Dumbbell, Footprints, HeartPulse, RefreshCw, Scale, Settings2, Sparkles, Tag, Upload, X, Zap,
+  Activity, AlertTriangle, BedDouble, Calendar, Camera, Check, ChevronLeft, ChevronRight, Copy, Dumbbell, Footprints, HeartPulse, RefreshCw, Scale, Settings2, Sparkles, Tag, Upload, Utensils, X, Zap,
 } from "lucide-react";
-import type { BodyMeasurements, BrainState, HealthDay, HealthProfile, ProgressPhoto, WorkoutPlan, WorkoutSession, Workspace } from "../../types";
+import type { BodyMeasurements, BrainState, CustomFood, HealthDay, HealthProfile, NutritionGoals, NutritionLog, ProgressPhoto, WorkoutPlan, WorkoutSession, Workspace } from "../../types";
 import { applyHealthPatches, cleanMetric, cleanTags, HEALTH_METRICS, healthDayId, normalizeHealthDays, normalizeHealthProfile, parseHealthPayload, type HealthDayPatch } from "../../utils/health";
 import { importAppleHealthExport } from "../../utils/healthExport";
 import { computeHealth, hm, localToday, type HealthInsights } from "../../utils/healthMetrics";
@@ -20,11 +20,13 @@ import { fmtWeight, fromUnit, toUnit, type WeightUnit } from "../../utils/traini
 import { fromLengthUnit, normalizeProgressPhotos, poseLabel, toLengthUnit, type LengthUnit } from "../../utils/bodyProgress";
 import type { PreparedImage } from "../../utils/imageInput";
 import { BodyProgressView } from "./BodyProgressView";
+import { NutritionView } from "./nutrition/NutritionView";
+import { dailyNutritionSummary, normalizeCustomFoods, normalizeNutritionLogs } from "../../utils/nutrition";
 import "../../health.css";
 
 type Update = (update: (state: BrainState) => BrainState) => void;
 interface Props { state: BrainState; workspace: Workspace; onChange: Update; onAsk: (prompt: string, images?: PreparedImage[]) => void }
-type View = "today" | "body" | "training" | "sleep" | "insights" | "trends" | "days";
+type View = "today" | "nutrition" | "body" | "training" | "sleep" | "insights" | "trends" | "days";
 /** Pounds where they are the everyday unit, kilograms elsewhere. */
 const localUnit = (): WeightUnit => /^en-(US|LR|MM)$/i.test(typeof navigator === "undefined" ? "" : navigator.language) ? "lb" : "kg";
 
@@ -131,6 +133,8 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
       if (type === "progress_photo") {
         setView("body");
         setFocusPhotoId(id);
+      } else if (type === "nutrition_log" || type === "custom_food") {
+        setView("nutrition");
       } else if (type === "workout" || type === "workout_plan") {
         setView("training");
       } else if (type === "health" && id.startsWith("health-")) {
@@ -252,6 +256,37 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
     setGoalWeight: kg => patchProfile({ goalWeightKg: kg }),
   };
 
+  const saveNutritionLog = (log: NutritionLog) => onChange(prev => ({
+    ...prev,
+    nutritionLogs: normalizeNutritionLogs(upsert(prev.nutritionLogs, log)),
+  }));
+  const saveNutritionLogs = (items: NutritionLog[]) => onChange(prev => ({
+    ...prev,
+    nutritionLogs: normalizeNutritionLogs([...(prev.nutritionLogs || []), ...items]),
+  }));
+  const deleteNutritionLog = (id: string) => onChange(prev => ({
+    ...prev,
+    nutritionLogs: (prev.nutritionLogs || []).filter(l => l.id !== id),
+  }));
+  const saveCustomFood = (food: CustomFood) => onChange(prev => ({
+    ...prev,
+    customFoods: normalizeCustomFoods(upsert(prev.customFoods, food)),
+  }));
+  const deleteCustomFood = (id: string) => onChange(prev => ({
+    ...prev,
+    customFoods: (prev.customFoods || []).filter(f => f.id !== id),
+  }));
+  const logWater = (date: string, nextMl: number) => onChange(prev => {
+    const list = prev.healthDays || [];
+    const existing = list.find(d => d.date === date) || { id: healthDayId(date), date, metrics: {}, source: "manual", updatedAt: "" };
+    const metrics = { ...existing.metrics };
+    const clean = cleanMetric("waterMl", nextMl);
+    if (clean === undefined || clean === 0) delete metrics.waterMl;
+    else metrics.waterMl = clean;
+    return { ...prev, healthDays: normalizeHealthDays([...list.filter(d => d.date !== date), { ...existing, metrics, source: existing.source || "manual", updatedAt: new Date().toISOString() }]) };
+  });
+  const saveNutritionGoals = (nutrition: NutritionGoals) => patchProfile({ nutrition });
+
   const editingDay = editing ? days.find(d => d.date === editing) || { id: healthDayId(editing), date: editing, metrics: {}, updatedAt: "" } : null;
 
   return (
@@ -259,7 +294,7 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
       <div className="hl-toolbar">
         <div className="hl-toolbar-left">
           <div className="hl-views" role="tablist" aria-label="Health views">
-            {(["today", "body", "training", "sleep", "insights", "trends", "days"] as const).map(v => (
+            {(["today", "nutrition", "body", "training", "sleep", "insights", "trends", "days"] as const).map(v => (
               <button
                 key={v}
                 role="tab"
@@ -269,12 +304,12 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
                   if (v === "today" && view === "today" && !isToday) setSelectedDate(today);
                 }}
               >
-                {v === "today" ? (isToday ? "Today" : "Day") : v === "body" ? "Body & Photos" : v === "training" ? "Training" : v === "sleep" ? "Sleep" : v === "insights" ? "Insights" : v === "trends" ? "Trends" : "Days"}
+                {v === "today" ? (isToday ? "Today" : "Day") : v === "nutrition" ? "Nutrition" : v === "body" ? "Body & Photos" : v === "training" ? "Training" : v === "sleep" ? "Sleep" : v === "insights" ? "Insights" : v === "trends" ? "Trends" : "Days"}
               </button>
             ))}
           </div>
 
-          {days.length > 0 && (view === "today" || view === "sleep" || view === "insights") && (
+          {((days.length > 0 && (view === "today" || view === "sleep" || view === "insights")) || view === "nutrition") && (
             <div className="hl-date-nav" role="group" aria-label="Date navigation">
               <button
                 type="button"
@@ -347,7 +382,26 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
         </div>
       )}
 
-      {view === "training" ? (
+      {view === "nutrition" ? (
+        <NutritionView
+          logs={state.nutritionLogs || []}
+          customFoods={state.customFoods || []}
+          healthDays={stored}
+          workspace={workspace}
+          selectedDate={selectedDate}
+          today={today}
+          unit={unit}
+          lengthUnit={lengthUnit}
+          onSaveLog={saveNutritionLog}
+          onSaveLogs={saveNutritionLogs}
+          onDeleteLog={deleteNutritionLog}
+          onSaveCustomFood={saveCustomFood}
+          onDeleteCustomFood={deleteCustomFood}
+          onUpdateNutritionGoals={saveNutritionGoals}
+          onLogWater={logWater}
+          onAsk={onAsk}
+        />
+      ) : view === "training" ? (
         <TrainingView api={training} />
       ) : view === "body" ? (
         <BodyProgressView
@@ -369,7 +423,7 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
           onAsk={onAsk}
         />
       ) : !days.length ? (
-        <EmptyState onImport={() => setImportOpen(true)} onPreview={() => setPreview(true)} onTraining={() => setView("training")} onBody={() => setView("body")} />
+        <EmptyState onImport={() => setImportOpen(true)} onPreview={() => setPreview(true)} onNutrition={() => setView("nutrition")} onTraining={() => setView("training")} onBody={() => setView("body")} />
       ) : view === "today" ? (
         <DayView
           h={insights}
@@ -377,10 +431,12 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
           onOpenSleep={() => setView("sleep")}
           onOpenInsights={() => setView("insights")}
           onOpenBody={() => setView("body")}
+          onOpenNutrition={() => setView("nutrition")}
           onInspectPhoto={id => { setFocusPhotoId(id); setView("body"); }}
           date={selectedDate}
           day={currentDay}
           photos={photos}
+          nutritionSummary={dailyNutritionSummary(state.nutritionLogs || [], selectedDate, workspace.health)}
           unit={unit}
           isToday={isToday}
           lastDate={lastDate}
@@ -419,7 +475,7 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
 
 const shortDate = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 
-function EmptyState({ onImport, onPreview, onTraining, onBody }: { onImport: () => void; onPreview: () => void; onTraining: () => void; onBody: () => void }) {
+function EmptyState({ onImport, onPreview, onNutrition, onTraining, onBody }: { onImport: () => void; onPreview: () => void; onNutrition: () => void; onTraining: () => void; onBody: () => void }) {
   return (
     <div className="hl-empty">
       <span className="ws-icon ws-color-rose"><HeartPulse size={22} /></span>
@@ -427,6 +483,7 @@ function EmptyState({ onImport, onPreview, onTraining, onBody }: { onImport: () 
       <p>Export everything from the Health app on your iPhone and drop it here. Every metric your Watch has ever recorded comes in, and recovery, sleep debt, training load and the rest are worked out against your own baselines.</p>
       <div className="hl-empty-actions">
         <button className="ws-button ws-primary" onClick={onImport}><Upload size={15} />Import Apple Health export</button>
+        <button className="ws-button ws-secondary" onClick={onNutrition}><Utensils size={15} />Track nutrition &amp; macros</button>
         <button className="ws-button ws-secondary" onClick={onBody}><Scale size={15} />Log weight &amp; progress photos</button>
         <button className="ws-button ws-secondary" onClick={onTraining}><Dumbbell size={15} />Log workouts instead</button>
         <button className="ws-button ws-secondary" onClick={onPreview}><Sparkles size={15} />Preview with sample data</button>
@@ -529,10 +586,12 @@ function DayView({
   onOpenSleep,
   onOpenInsights,
   onOpenBody,
+  onOpenNutrition,
   onInspectPhoto,
   date,
   day,
   photos,
+  nutritionSummary,
   unit,
   isToday,
   lastDate,
@@ -545,10 +604,12 @@ function DayView({
   onOpenSleep: () => void;
   onOpenInsights: () => void;
   onOpenBody: () => void;
+  onOpenNutrition: () => void;
   onInspectPhoto: (id: string) => void;
   date: string;
   day?: HealthDay;
   photos: ProgressPhoto[];
+  nutritionSummary: ReturnType<typeof dailyNutritionSummary>;
   unit: WeightUnit;
   isToday: boolean;
   lastDate?: string;
@@ -709,6 +770,18 @@ function DayView({
               {dayPhotos.map(p => <DayPhotoThumb key={p.id} photo={p} onOpen={() => onInspectPhoto(p.id)} />)}
             </div>
           )}
+        </section>
+      )}
+      {nutritionSummary.logs.length > 0 && (
+        <section className="hl-card">
+          <header>
+            <span>Nutrition · {nutritionSummary.calorieBalance.consumed.toLocaleString()} / {nutritionSummary.targets.calories.toLocaleString()} kcal</span>
+            <button type="button" className="hl-link" style={{ marginTop: 0 }} onClick={onOpenNutrition}>Open Nutrition →</button>
+          </header>
+          <p className="hl-muted hl-small">
+            Protein {Math.round(nutritionSummary.totals.proteinG || 0)}/{nutritionSummary.targets.proteinG}g · Carbs {Math.round(nutritionSummary.totals.carbsG || 0)}/{nutritionSummary.targets.carbsG}g · Fat {Math.round(nutritionSummary.totals.fatG || 0)}/{nutritionSummary.targets.fatG}g
+            {nutritionSummary.totals.sodiumMg ? ` · Sodium ${Math.round(nutritionSummary.totals.sodiumMg).toLocaleString()}mg` : ""}
+          </p>
         </section>
       )}
       {h.tagEffects.length > 0 && (

@@ -1,4 +1,5 @@
 import type { HealthDay, HealthProfile, HealthWorkout } from "../types";
+import { normalizeNutritionGoals } from "./nutrition";
 
 /**
  * Apple Health data as day records. Pure and shared by the app, the assistant's tools and the server that
@@ -51,6 +52,7 @@ export const HEALTH_METRICS: HealthMetricDef[] = [
   { key: "remMin", label: "REM sleep", unit: "min", agg: "sum", min: 0, max: 600, decimals: 0, hae: [], description: "Minutes of REM sleep." },
   { key: "coreMin", label: "Core sleep", unit: "min", agg: "sum", min: 0, max: 1000, decimals: 0, hae: [], description: "Minutes of core (light) sleep." },
   { key: "awakeMin", label: "Awake in bed", unit: "min", agg: "sum", min: 0, max: 600, decimals: 0, hae: [], description: "Minutes awake during the night." },
+  { key: "waterMl", label: "Water", unit: "ml", agg: "sum", min: 0, max: 20000, decimals: 0, hae: ["dietary_water"], description: "Water consumed in milliliters." },
 ];
 export const HEALTH_METRIC_KEYS = HEALTH_METRICS.map(m => m.key);
 const METRIC_BY_KEY = new Map(HEALTH_METRICS.map(m => [m.key, m]));
@@ -430,5 +432,7 @@ export function normalizeHealthProfile(value: unknown): HealthProfile | undefine
   if (typeof p.goalWeightKg === "number" && Number.isFinite(p.goalWeightKg) && p.goalWeightKg >= 20 && p.goalWeightKg <= 400) profile.goalWeightKg = Math.round(p.goalWeightKg * 100) / 100;
   if (typeof p.startWeightKg === "number" && Number.isFinite(p.startWeightKg) && p.startWeightKg >= 20 && p.startWeightKg <= 400) profile.startWeightKg = Math.round(p.startWeightKg * 100) / 100;
   if (typeof p.heightCm === "number" && Number.isFinite(p.heightCm) && p.heightCm >= 90 && p.heightCm <= 260) profile.heightCm = Math.round(p.heightCm * 10) / 10;
+  const nutrition = normalizeNutritionGoals(p.nutrition);
+  if (nutrition) profile.nutrition = nutrition;
   return Object.keys(profile).length ? profile : undefined;
 }

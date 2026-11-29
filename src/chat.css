@@ -13,12 +13,14 @@
 .chat-user-bubble { max-width: 85%; background: var(--workspace-raised); border-radius: 12px; padding: 10px 14px; color: var(--workspace-ink); font-size: 14.5px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-assistant-message { display: flex; flex-direction: column; gap: 0; margin-bottom: 32px; animation: chat-arrive 300ms var(--ease) both; }
 .chat-assistant-header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; user-select: none; }
-.chat-assistant-avatar-wrap { position: relative; width: 26px; height: 26px; border-radius: 7px; background: var(--workspace-panel); border: 1px solid var(--workspace-line); display: flex; align-items: center; justify-content: center; flex-shrink: 0; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); }
-/* While Iris works, a slow light sweeps around the avatar's edge. */
-.chat-assistant-avatar-wrap.is-typing::after { content: ""; position: absolute; inset: -1.5px; border-radius: 8.5px; padding: 1.5px; background: conic-gradient(from var(--iris-sweep, 0deg), transparent 0 62%, var(--workspace-accent-strong, #2f55d4) 82%, transparent 100%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: iris-sweep 2.4s linear infinite; opacity: .75; }
+.chat-assistant-avatar-wrap { position: relative; width: 26px; height: 26px; border-radius: 999px; background: transparent; border: 0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+/* While Iris works, a slow light sweeps around the avatar's edge and the orb breathes. */
+.chat-assistant-avatar-wrap.is-typing::after { content: ""; position: absolute; inset: -2.5px; border-radius: 999px; padding: 1.5px; background: conic-gradient(from var(--iris-sweep, 0deg), transparent 0 58%, #38bdf8 78%, #a855f7 90%, transparent 100%); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: iris-sweep 2s linear infinite; opacity: .9; }
 @property --iris-sweep { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
 @keyframes iris-sweep { to { --iris-sweep: 360deg; } }
-.chat-assistant-avatar { display: block; width: 17px; height: 17px; background: url("/iris-mark.svg") center / contain no-repeat; }
+.chat-assistant-avatar { display: block; width: 22px; height: 22px; border-radius: 999px; background: url("/iris-mark.svg") center / contain no-repeat; animation: iris-avatar-pulse 4.2s ease-in-out infinite; }
+.chat-assistant-avatar-wrap.is-typing .chat-assistant-avatar { animation: iris-avatar-pulse 1.4s ease-in-out infinite; }
+@keyframes iris-avatar-pulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.07); } }
 .chat-assistant-meta { display: flex; align-items: center; gap: 8px; line-height: 1; }
 .chat-assistant-name { display: inline-block; font-size: 13.5px; font-weight: 600; color: var(--workspace-ink); letter-spacing: -0.01em; }
 .chat-welcome-mark { display: block; flex-shrink: 0; background: url("/iris-mark.svg") center / contain no-repeat; }

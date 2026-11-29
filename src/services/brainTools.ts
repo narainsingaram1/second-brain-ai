@@ -173,7 +173,7 @@ const HEALTH_TOOLS: OpenRouterTool[] = [
     replaceNote: d_("New full note; empty string clears it."),
   }, ["date"]),
   fn("delete_health_day", "Delete everything stored for one health day. Only when the user explicitly asks.", { date: d_("YYYY-MM-DD.") }, ["date"]),
-  fn("update_health_profile", "Change personal health targets and units: sleep goal, daily step goal, max heart rate, birth year, sex (only used for training-load weighting), weight/length units, starting weight, goal weight, and height.", {
+  fn("update_health_profile", "Change personal health targets and units: sleep goal, daily step goal, max heart rate, birth year, sex (only used for training-load weighting and nutrition RDAs), weight/length units, starting weight, goal weight, height, and daily nutrition targets (calories, protein, carbs, fat, fiber, sugar limit, sodium limit, water).", {
     workspaceId: d_("Health workspace ID; defaults to the first health workspace."),
     sleepGoalHours: { type: "number", minimum: 4, maximum: 12 }, stepGoal: { type: "integer", minimum: 1000, maximum: 50000 },
     maxHr: { type: "integer", minimum: 120, maximum: 230 }, birthYear: { type: "integer", minimum: 1900, maximum: 2030 }, sex: { type: "string", enum: ["female", "male"] },
@@ -183,7 +183,15 @@ const HEALTH_TOOLS: OpenRouterTool[] = [
     startWeight: { type: "number", minimum: 20, maximum: 900, description: "Starting body-weight baseline, in goalWeightUnit (default the user's unit)." },
     goalWeightUnit: { type: "string", enum: ["kg", "lb"] },
     heightCm: { type: "number", minimum: 90, maximum: 260, description: "Height in centimeters." },
-    clear: { type: "array", items: { type: "string", enum: ["sleepGoalHours", "stepGoal", "maxHr", "birthYear", "sex", "weightUnit", "lengthUnit", "goalWeight", "startWeight", "heightCm"] }, description: "Targets to reset to the default." },
+    calorieGoal: { type: "integer", minimum: 400, maximum: 12000, description: "Daily calorie target in kcal." },
+    proteinGoalG: { type: "number", minimum: 10, maximum: 800, description: "Daily protein goal in grams." },
+    carbsGoalG: { type: "number", minimum: 0, maximum: 1500, description: "Daily carbohydrate goal in grams." },
+    fatGoalG: { type: "number", minimum: 5, maximum: 500, description: "Daily fat goal in grams." },
+    fiberGoalG: { type: "number", minimum: 0, maximum: 200, description: "Daily fiber goal in grams." },
+    sugarMaxG: { type: "number", minimum: 0, maximum: 500, description: "Daily sugar upper limit in grams." },
+    sodiumMaxMg: { type: "integer", minimum: 200, maximum: 15000, description: "Daily sodium upper limit in mg." },
+    waterGoalMl: { type: "integer", minimum: 250, maximum: 12000, description: "Daily water intake goal in ml." },
+    clear: { type: "array", items: { type: "string", enum: ["sleepGoalHours", "stepGoal", "maxHr", "birthYear", "sex", "weightUnit", "lengthUnit", "goalWeight", "startWeight", "heightCm", "calorieGoal", "proteinGoalG", "carbsGoalG", "fatGoalG", "fiberGoalG", "sugarMaxG", "sodiumMaxMg", "waterGoalMl"] }, description: "Targets to reset to the default." },
   }, []),
   fn("log_progress_photo", "Save a progress photo check-in in the Health workspace's Body & Photos tracker, with pose, date, time, optional weight, body fat %, body measurements, phase, condition tags, milestone flag and note. When the user attached an image in this chat, pass attachmentNumber (1-based) so the attached image is stored; otherwise pass imageRef.", {
     date: d_("YYYY-MM-DD, defaults to today."),
@@ -280,9 +288,62 @@ const TRAINING_TOOLS: OpenRouterTool[] = [
   }, ["planId"]),
   fn("delete_workout_plan", "Delete a training plan. Logged sessions stay. Only when the user explicitly asks.", { planId: s_ }, ["planId"]),
 ];
+const NUTRITION_TOOL_PROPS = Object.fromEntries(
+  NUTRIENTS.map((n) => [n.key, { type: "number", minimum: 0, maximum: 500000, description: `${n.label} (${n.unit}).` }])
+);
+const NUTRITION_TOOLS: OpenRouterTool[] = [
+  fn("log_food", "Log a food or meal in the Health workspace's Nutrition tracker. Pass foodId (from search_foods) or foodName with amount and unit/grams to auto-compute calories, macros and vitamins/minerals from the food database, or supply explicit calories/proteinG/carbsG/fatG/sodiumMg/etc. for custom meals.", {
+    date: d_("YYYY-MM-DD, defaults to today."),
+    meal: { type: "string", enum: ["breakfast", "lunch", "dinner", "snack"], description: "Meal slot; defaults to snack." },
+    foodId: d_("Optional food ID from search_foods or custom food."),
+    foodName: d_("Food name (e.g. 'Chicken breast', 'Banana', 'Chipotle burrito bowl')."),
+    brand: d_("Optional brand name."),
+    amount: { type: "number", minimum: 0.01, maximum: 50000, description: "Quantity in `unit` (defaults to 1 serving or 100 g)." },
+    unit: d_("Unit or portion label, e.g. '1 cup', '100 g', 'g', 'oz', '1 scoop'."),
+    grams: { type: "number", minimum: 0.1, maximum: 50000, description: "Total gram weight. If omitted, derived from `amount` and `unit`." },
+    time: d_("Optional 24-hour HH:MM local time."),
+    note: d_("Optional meal note."),
+    ...NUTRITION_TOOL_PROPS,
+  }, []),
+  fn("update_food_log", "Edit a logged food entry: change its amount/grams/unit (re-scaling nutrients when per100g is stored), move to another meal or date, edit its note, or override specific nutrient values.", {
+    logId: d_("ID of the food log record."),
+    newDate: d_("YYYY-MM-DD"),
+    meal: { type: "string", enum: ["breakfast", "lunch", "dinner", "snack"] },
+    amount: { type: "number", minimum: 0.01, maximum: 50000 },
+    unit: s_,
+    grams: { type: "number", minimum: 0.1, maximum: 50000 },
+    time: d_("24-hour HH:MM"),
+    replaceNote: d_("New note; empty string clears it."),
+    ...NUTRITION_TOOL_PROPS,
+  }, ["logId"]),
+  fn("delete_food_log", "Delete a logged food entry. Only when the user explicitly asks.", { logId: d_("ID of the food log record.") }, ["logId"]),
+  fn("create_custom_food", "Save a reusable custom food or recipe in the Nutrition database with its serving size and nutrient profile (values given per serving are normalized per 100g).", {
+    name: s_,
+    brand: s_,
+    category: s_,
+    servingLabel: d_("e.g. '1 scoop', '1 bowl', '1 bar'. Defaults to '1 serving'."),
+    servingGrams: { type: "number", minimum: 1, maximum: 10000, description: "Grams per serving. Defaults to 100." },
+    per100g: { type: "boolean", description: "True if the nutrient numbers given are already per 100 g; false (default) if they are per serving." },
+    favorite: { type: "boolean" },
+    ...NUTRITION_TOOL_PROPS,
+  }, ["name"]),
+  fn("update_custom_food", "Edit a saved custom food's name, brand, serving size, favorite status, or nutrient profile.", {
+    foodId: d_("ID of the custom food record."),
+    newName: s_,
+    brand: s_,
+    category: s_,
+    servingLabel: s_,
+    servingGrams: { type: "number", minimum: 1, maximum: 10000 },
+    per100g: { type: "boolean", description: "True if updated nutrient values are per 100 g; false (default) if per serving." },
+    favorite: { type: "boolean" },
+    ...NUTRITION_TOOL_PROPS,
+  }, ["foodId"]),
+  fn("delete_custom_food", "Delete a saved custom food. Only when the user explicitly asks.", { foodId: d_("ID of the custom food record.") }, ["foodId"]),
+];
 const MANAGE_TOOLS: OpenRouterTool[] = [
   ...HEALTH_TOOLS,
   ...TRAINING_TOOLS,
+  ...NUTRITION_TOOLS,
   fn("create_workspace", "Create a workspace: career (applications and practice problems), academic (courses, materials, flashcards, quizzes), health (workouts, training plans and progress, plus Apple Health metrics: recovery, sleep, training load) or blank (a page of notes).", {
     name: s_, template: { type: "string", enum: ["career", "academic", "health", "blank"] }, description: s_, color: { type: "string", enum: COLORS },
   }, ["name", "template"]),
@@ -552,7 +613,9 @@ export const MUTATION_TOOLS: OpenRouterTool[] = [
 
 
 import { syncWorkspaceFolders, removeFolder, folderMoveBlocked, workspaceFolderId } from "../utils/noteFolders";
-import { BrainState, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements } from "../types";
+import { BrainState, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements, NutritionLog, CustomFood, NutrientMap, MealSlot } from "../types";
+import { cleanNutrientMap, normalizeCustomFood, normalizeNutritionLog, NUTRIENTS, nutritionSummaryForAssistant, scaleNutrients } from "../utils/nutrition";
+import { findLocalFood, searchLocalFoods } from "../utils/foodDatabase";
 import { defaultTimeZone, isTimeZone, MAX_ROUTINES, ROUTINE_CONDITIONS, ROUTINE_FREQUENCIES, ROUTINE_INSTRUCTIONS_MAX } from "../utils/routines";
 import { followSubsectionRename, linkCourseToTasks, newCard, normalizeQuestion, removeCourse, studyOf } from "../utils/study";
 import { applyCategories, findCategory, normalizeGrading } from "../utils/grades";
@@ -565,7 +628,7 @@ import { restoreNoteImages, stripNoteImages } from "../utils/noteImages";
 import { extractLinksFromText, findBacklinksAndMentions, noteTitleOf } from "../utils/noteLinks";
 import { computeInstantRelatedContext } from "../utils/relatedContext";
 
-const recordTypes = ["task", "habit", "journal", "knowledge", "tracker", "event", "course", "document", "deck", "quiz", "health", "workout", "workout_plan", "progress_photo"];
+const recordTypes = ["task", "habit", "journal", "knowledge", "tracker", "event", "course", "document", "deck", "quiz", "health", "workout", "workout_plan", "progress_photo", "nutrition_log", "custom_food"];
 const str = { type: "string" };
 const date = { type: "string", description: "Inclusive local calendar date, YYYY-MM-DD" };
 const typeSchema = { type: "string", enum: recordTypes };
@@ -584,6 +647,13 @@ export const READ_TOOLS = [
   tool("training_summary", "The user's strength and cardio training from the Health workspace's Training log: sessions per week against their plan, weeks on target, hard sets per muscle and push/pull/legs balance, per-exercise trends of estimated one-rep max (progressing, plateau, declining), recent personal records, body-weight trend and goal, insights already found, the active plan with today's planned day, and recent sessions. Weights are in the user's unit. Use for any question about workouts, lifting, progress, plateaus or the gym. Raw sessions: query_records type workout.", {
     date: { type: "string", description: "Optional YYYY-MM-DD to evaluate as 'today'." },
   }),
+  tool("nutrition_summary", "The user's daily and 7-day nutrition summary from the Health workspace's Nutrition tracker: calorie and macro totals vs targets (protein, carbs, net carbs, fat, fiber, sugar, sodium, water), meal-by-meal breakdown, key vitamins and minerals, and logging streak. Raw logs: query_records type nutrition_log.", {
+    date: { type: "string", description: "Optional YYYY-MM-DD to evaluate (defaults to today)." },
+  }),
+  tool("search_foods", "Search the built-in USDA food database and the user's custom foods by name. Returns food IDs, serving portions, and calories/macros/key micros per 100g so you can log accurate food entries with log_food.", {
+    query: str,
+    offset: cursorSchema,
+  }, ["query"]),
   tool("search_exercises", "Search the exercise library (about 930 gym, home, bodyweight, cardio and stretching moves) by name or shorthand (\"rdl\", \"incline db press\"), optionally filtered by muscle, equipment or category. Returns IDs and exact names to use when logging workouts or building plans.", {
     query: str, muscle: { type: "string", enum: MUSCLES }, equipment: { type: "string", enum: EQUIPMENT }, category: { type: "string", enum: CATEGORIES },
     offset: cursorSchema,
@@ -682,7 +752,7 @@ export function recordTitle(record: object, fallback: string): string {
   return fallback;
 }
 export interface SectionRecord { id: string; name: string; subsections: string[] }
-type MutableRecord = Task | Habit | JournalEntry | KnowledgeItem | TrackerItem | CalendarEvent | HealthDay | WorkoutSession | WorkoutPlan | ProgressPhoto | Course | FlashcardDeck | Quiz | Workspace | NoteFolder | Routine | SectionRecord;
+type MutableRecord = Task | Habit | JournalEntry | KnowledgeItem | TrackerItem | CalendarEvent | HealthDay | WorkoutSession | WorkoutPlan | ProgressPhoto | NutritionLog | CustomFood | Course | FlashcardDeck | Quiz | Workspace | NoteFolder | Routine | SectionRecord;
 /** Everything the assistant can change: searchable records plus workspaces, note folders and task sections. */
 export type MutationType = RecordType | "workspace" | "folder" | "section" | "routine";
 export interface Mutation {
@@ -694,7 +764,7 @@ export interface Mutation {
   /** Removes the record instead of inserting or replacing it. */
   remove?: boolean;
 }
-export const MUTATION_COLLECTIONS = { task: "tasks", habit: "habits", journal: "journalEntries", knowledge: "knowledgeItems", tracker: "trackerItems", event: "events", health: "healthDays", workout: "workouts", workout_plan: "workoutPlans", progress_photo: "progressPhotos" } as const;
+export const MUTATION_COLLECTIONS = { task: "tasks", habit: "habits", journal: "journalEntries", knowledge: "knowledgeItems", tracker: "trackerItems", event: "events", health: "healthDays", workout: "workouts", workout_plan: "workoutPlans", progress_photo: "progressPhotos", nutrition_log: "nutritionLogs", custom_food: "customFoods" } as const;
 const STUDY_COLLECTIONS = { course: "courses", document: "documents", deck: "decks", quiz: "quizzes" } as const;
 export const ACADEMIC_WORKSPACE_ID = "workspace-academic";
 /** The live records a mutation of this type targets, wherever they are stored. */
@@ -837,6 +907,17 @@ export async function executeRead(name: string, args: any, state: BrainState, ke
     if (args.date !== undefined) validDate(args.date);
     const profile = (state.workspaces || []).find(w => w.template === "health")?.health;
     return { output: trainingSummaryForAssistant(state.workouts || [], state.workoutPlans, state.healthDays || [], args.date || getLocalDateString(), profile?.weightUnit || "kg", profile?.goalWeightKg), sources: [] };
+  }
+  if (name === "nutrition_summary") {
+    if (args.date !== undefined) validDate(args.date);
+    const profile = (state.workspaces || []).find(w => w.template === "health")?.health;
+    return { output: nutritionSummaryForAssistant(state.nutritionLogs || [], state.customFoods || [], state.healthDays || [], profile, args.date || getLocalDateString()), sources: [] };
+  }
+  if (name === "search_foods") {
+    const found = searchLocalFoods(args.query || "", state.customFoods || [], 60);
+    const offset = args.offset || 0, page = found.slice(offset, offset + 20);
+    return { output: { total: found.length, nextOffset: offset + 20 < found.length ? offset + 20 : null,
+      foods: page.map(f => ({ id: f.id, name: f.name, brand: f.brand, category: f.category, source: f.source, portions: f.portions, nutrientsPer100g: f.nutrientsPer100g })) }, sources: [] };
   }
   if (name === "search_exercises") {
     const found = searchExercises(args.query || "", { muscle: args.muscle, equipment: args.equipment, category: args.category });
@@ -1577,7 +1658,24 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       const wUnit = args.goalWeightUnit || next.weightUnit || "kg";
       if (args.goalWeight !== undefined) next.goalWeightKg = fromUnit(args.goalWeight, wUnit);
       if (args.startWeight !== undefined) next.startWeightKg = fromUnit(args.startWeight, wUnit);
-      for (const key of args.clear || []) delete (next as Record<string, unknown>)[key === "sleepGoalHours" ? "sleepGoalMin" : key === "goalWeight" ? "goalWeightKg" : key === "startWeight" ? "startWeightKg" : key];
+      const nutMap: Array<[string, keyof NonNullable<HealthProfile["nutrition"]>]> = [
+        ["calorieGoal", "calories"], ["proteinGoalG", "proteinG"], ["carbsGoalG", "carbsG"], ["fatGoalG", "fatG"],
+        ["fiberGoalG", "fiberG"], ["sugarMaxG", "sugarMaxG"], ["sodiumMaxMg", "sodiumMaxMg"], ["waterGoalMl", "waterMl"],
+      ];
+      if (nutMap.some(([argKey]) => args[argKey] !== undefined)) {
+        next.nutrition = { ...(next.nutrition || {}) };
+        for (const [argKey, nutKey] of nutMap) {
+          if (args[argKey] !== undefined) (next.nutrition as Record<string, unknown>)[nutKey] = args[argKey];
+        }
+      }
+      for (const key of args.clear || []) {
+        const mappedNut = nutMap.find(([argKey]) => argKey === key)?.[1];
+        if (mappedNut && next.nutrition) {
+          delete (next.nutrition as Record<string, unknown>)[mappedNut];
+        } else {
+          delete (next as Record<string, unknown>)[key === "sleepGoalHours" ? "sleepGoalMin" : key === "goalWeight" ? "goalWeightKg" : key === "startWeight" ? "startWeightKg" : key];
+        }
+      }
       const clean = normalizeHealthProfile(next);
       if (JSON.stringify(clean || {}) === JSON.stringify(w.health || {})) throw new Error("Nothing to change: give a new target or one to clear.");
       const { health: _old, ...rest } = w;
@@ -1747,6 +1845,156 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       return { type: "workout_plan", action: name, expected: p, record };
     }
     case "delete_workout_plan": { const p = findIn(state.workoutPlans, args.planId, "Plan"); return { type: "workout_plan", action: name, expected: p, record: p, remove: true }; }
+    case "log_food": {
+      const date = args.date || today;
+      validDate(date);
+      const meal: MealSlot = (["breakfast", "lunch", "dinner", "snack"].includes(args.meal) ? args.meal : "snack") as MealSlot;
+      if (args.time !== undefined && !/^([01]\d|2[0-3]):[0-5]\d$/.test(args.time)) throw new Error("time must be 24-hour HH:MM.");
+      const explicitNut: NutrientMap = {};
+      for (const def of NUTRIENTS) if (typeof args[def.key] === "number") explicitNut[def.key] = args[def.key];
+      const hasExplicit = Object.keys(explicitNut).length > 0;
+      const dbFood = args.foodId ? findLocalFood(args.foodId, state.customFoods || [])
+        : (!hasExplicit && args.foodName ? findLocalFood(args.foodName, state.customFoods || []) : undefined);
+      const foodName = (args.foodName?.trim() || dbFood?.name || "").slice(0, 200);
+      if (!foodName) throw new Error("Give a foodName or foodId to log.");
+
+      let unit = typeof args.unit === "string" && args.unit.trim() ? args.unit.trim().slice(0, 64) : "";
+      let amount = typeof args.amount === "number" && args.amount > 0 ? args.amount : 1;
+      let grams = typeof args.grams === "number" && args.grams > 0 ? args.grams : 0;
+
+      if (!grams && dbFood) {
+        const uLower = unit.toLowerCase();
+        const portion = unit
+          ? dbFood.portions.find(p => p.label.toLowerCase() === uLower || p.label.toLowerCase().includes(uLower))
+          : dbFood.portions[0];
+        if (portion) {
+          unit = unit || portion.label;
+          grams = amount * portion.grams;
+        } else if (uLower === "g" || uLower === "gram" || uLower === "grams") {
+          unit = "g";
+          grams = amount;
+        } else if (uLower === "oz" || uLower === "ounce" || uLower === "ounces") {
+          unit = "oz";
+          grams = amount * 28.35;
+        } else {
+          unit = unit || dbFood.portions[0]?.label || "100 g";
+          grams = amount * (dbFood.portions[0]?.grams || 100);
+        }
+      }
+      if (!grams) grams = unit.toLowerCase() === "g" ? amount : unit.toLowerCase() === "oz" ? amount * 28.35 : 100 * amount;
+      if (!unit) unit = grams === amount ? "g" : "1 serving";
+
+      const per100g = dbFood ? dbFood.nutrientsPer100g : cleanNutrientMap(
+        Object.fromEntries(Object.entries(explicitNut).map(([k, v]) => [k, (v as number) * (100 / grams)]))
+      );
+      const baseScaled = dbFood ? scaleNutrients(dbFood.nutrientsPer100g, grams) : {};
+      const nutrients = cleanNutrientMap({ ...baseScaled, ...explicitNut });
+      if (!dbFood && !hasExplicit) throw new Error("Could not find that food in the built-in database; pass calories/macros or create it as a custom food first.");
+
+      const now = new Date().toISOString();
+      const rec = normalizeNutritionLog({
+        id, date, meal,
+        foodId: dbFood?.id || args.foodId || `manual-${id}`,
+        name: foodName,
+        brand: args.brand?.trim() || dbFood?.brand,
+        source: dbFood?.source || "custom",
+        amount, unit, grams, nutrients,
+        ...(Object.keys(per100g).length ? { per100g } : {}),
+        ...(dbFood?.portions?.length ? { portions: dbFood.portions } : {}),
+        ...(args.time ? { time: args.time } : {}),
+        ...(args.note?.trim() ? { note: args.note.trim() } : {}),
+        createdAt: now, updatedAt: now,
+      });
+      if (!rec) throw new Error("Could not log food entry.");
+      return { type: "nutrition_log", action: name, record: rec };
+    }
+    case "update_food_log": {
+      const existing = findIn(state.nutritionLogs, args.logId, "Food log");
+      const next: NutritionLog = { ...existing, nutrients: { ...existing.nutrients } };
+      let touched = false;
+      if (args.newDate !== undefined) { validDate(args.newDate); next.date = args.newDate; touched = true; }
+      if (args.meal !== undefined) { next.meal = args.meal; touched = true; }
+      if (args.unit !== undefined) { next.unit = args.unit.trim(); touched = true; }
+      if (args.time !== undefined) {
+        if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(args.time)) throw new Error("time must be 24-hour HH:MM.");
+        next.time = args.time; touched = true;
+      }
+      if (args.replaceNote !== undefined) {
+        if (args.replaceNote.trim()) next.note = args.replaceNote.trim(); else delete next.note;
+        touched = true;
+      }
+      const prevGrams = existing.grams;
+      if (args.grams !== undefined) { next.grams = args.grams; touched = true; }
+      if (args.amount !== undefined) {
+        next.amount = args.amount;
+        if (args.grams === undefined && existing.amount > 0) next.grams = Math.round((args.amount / existing.amount) * prevGrams * 100) / 100;
+        touched = true;
+      }
+      if (next.grams !== prevGrams && prevGrams > 0) {
+        const base100 = existing.per100g || Object.fromEntries(Object.entries(existing.nutrients).map(([k, v]) => [k, (v as number) * (100 / prevGrams)]));
+        next.nutrients = scaleNutrients(base100, next.grams);
+      }
+      for (const def of NUTRIENTS) {
+        if (typeof args[def.key] === "number") { next.nutrients[def.key] = args[def.key]; touched = true; }
+      }
+      if (!touched) throw new Error("Supply at least one field to update.");
+      next.updatedAt = new Date().toISOString();
+      const record = normalizeNutritionLog(next);
+      if (!record) throw new Error("Invalid food log update.");
+      return { type: "nutrition_log", action: name, expected: existing, record };
+    }
+    case "delete_food_log": {
+      const existing = findIn(state.nutritionLogs, args.logId, "Food log");
+      return { type: "nutrition_log", action: name, expected: existing, record: existing, remove: true };
+    }
+    case "create_custom_food": {
+      const foodName = args.name.trim();
+      const servingGrams = typeof args.servingGrams === "number" && args.servingGrams > 0 ? args.servingGrams : 100;
+      const servingLabel = (args.servingLabel || "").trim() || "1 serving";
+      const factor = args.per100g ? 1 : 100 / servingGrams;
+      const rawPer100: NutrientMap = {};
+      for (const def of NUTRIENTS) {
+        if (typeof args[def.key] === "number") rawPer100[def.key] = (args[def.key] as number) * factor;
+      }
+      const now = new Date().toISOString();
+      const rec = normalizeCustomFood({
+        id, name: foodName,
+        ...(args.brand?.trim() ? { brand: args.brand.trim() } : {}),
+        ...(args.category?.trim() ? { category: args.category.trim() } : {}),
+        servingLabel, servingGrams,
+        nutrientsPer100g: cleanNutrientMap(rawPer100),
+        portions: [{ label: servingLabel, grams: servingGrams }],
+        ...(args.favorite ? { favorite: true } : {}),
+        createdAt: now, updatedAt: now,
+      });
+      if (!rec) throw new Error("Could not create custom food.");
+      return { type: "custom_food", action: name, record: rec };
+    }
+    case "update_custom_food": {
+      const existing = findIn(state.customFoods, args.foodId, "Custom food");
+      const next: CustomFood = { ...existing, nutrientsPer100g: { ...existing.nutrientsPer100g } };
+      let touched = false;
+      if (args.newName !== undefined) { next.name = args.newName.trim(); touched = true; }
+      if (args.brand !== undefined) { if (args.brand.trim()) next.brand = args.brand.trim(); else delete next.brand; touched = true; }
+      if (args.category !== undefined) { if (args.category.trim()) next.category = args.category.trim(); else delete next.category; touched = true; }
+      if (args.servingLabel !== undefined) { next.servingLabel = args.servingLabel.trim(); touched = true; }
+      if (args.servingGrams !== undefined) { next.servingGrams = args.servingGrams; touched = true; }
+      if (args.favorite !== undefined) { if (args.favorite) next.favorite = true; else delete next.favorite; touched = true; }
+      const factor = args.per100g ? 1 : 100 / next.servingGrams;
+      for (const def of NUTRIENTS) {
+        if (typeof args[def.key] === "number") { next.nutrientsPer100g[def.key] = (args[def.key] as number) * factor; touched = true; }
+      }
+      if (!touched) throw new Error("Supply at least one field to update.");
+      next.nutrientsPer100g = cleanNutrientMap(next.nutrientsPer100g);
+      next.updatedAt = new Date().toISOString();
+      const record = normalizeCustomFood(next);
+      if (!record) throw new Error("Invalid custom food update.");
+      return { type: "custom_food", action: name, expected: existing, record };
+    }
+    case "delete_custom_food": {
+      const existing = findIn(state.customFoods, args.foodId, "Custom food");
+      return { type: "custom_food", action: name, expected: existing, record: existing, remove: true };
+    }
     default: throw new Error(`Unknown mutation ${name}`);
   }
 }

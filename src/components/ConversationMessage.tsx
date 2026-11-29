@@ -27,6 +27,8 @@ import {
   Search,
   Code2,
   HelpCircle,
+  Volume2,
+  Square,
   type LucideIcon,
 } from "lucide-react";
 import { AIMessage, BrainState, KnowledgeItem } from "../types";
@@ -164,12 +166,16 @@ export interface ConversationMessageProps {
   onSaveNote?: (note: KnowledgeItem) => void;
   streaming?: boolean;
   onDecide?: (approvalId: string, decision: "approve" | "reject") => Promise<void>;
+  onSpeak?: () => void;
+  isSpeaking?: boolean;
 }
 
 function areMessagePropsEqual(prev: ConversationMessageProps, next: ConversationMessageProps): boolean {
   return prev.message === next.message
     && prev.state === next.state
     && prev.streaming === next.streaming
+    && prev.isSpeaking === next.isSpeaking
+    && Boolean(prev.onSpeak) === Boolean(next.onSpeak)
     && prev.followUps === next.followUps
     && prev.onSaveNote === next.onSaveNote
     && Boolean(prev.onDecide) === Boolean(next.onDecide)
@@ -187,7 +193,7 @@ function areMessagePropsEqual(prev: ConversationMessageProps, next: Conversation
     && Boolean(prev.actions?.onRegenerate) === Boolean(next.actions?.onRegenerate);
 }
 
-export const ConversationMessage = React.memo(function ConversationMessage({ message, state, onSaveNote, streaming, onDecide, followUps, onFollowUp, onFeedback, cards, actions }: ConversationMessageProps) {
+export const ConversationMessage = React.memo(function ConversationMessage({ message, state, onSaveNote, streaming, onDecide, followUps, onFollowUp, onFeedback, cards, actions, onSpeak, isSpeaking }: ConversationMessageProps) {
   const root = useRef<HTMLElement>(null);
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState<ChatSource | null>(null);
@@ -370,6 +376,18 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
             <button type="button" onClick={actions.onRegenerate} disabled={actions.busy} className="chat-icon-button" aria-label="Regenerate response"
               title={actions.busy ? "Wait for the reply to finish" : actions.hasLater ? "Regenerate (replaces the messages after it)" : "Regenerate response"}>
               <RotateCcw size={15} strokeWidth={1.6} />
+            </button>
+          )}
+          {onSpeak && (
+            <button
+              type="button"
+              onClick={onSpeak}
+              className={`chat-icon-button ${isSpeaking ? "is-active" : ""}`}
+              aria-label={isSpeaking ? "Stop reading aloud" : "Read response aloud"}
+              aria-pressed={isSpeaking}
+              title={isSpeaking ? "Stop speaking" : "Read aloud"}
+            >
+              {isSpeaking ? <Square size={13} fill="currentColor" /> : <Volume2 size={15} strokeWidth={1.6} />}
             </button>
           )}
           {error && <span role="alert" className="text-xs text-red-500">{error}</span>}

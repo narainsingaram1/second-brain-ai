@@ -6,7 +6,7 @@ import type { BrainState, StudyState } from "../types";
  */
 export const RECORD_COLLECTIONS = [
   "tasks", "habits", "journalEntries", "knowledgeItems", "events", "trackerItems", "workspaces", "healthDays",
-  "workouts", "workoutPlans", "progressPhotos",
+  "workouts", "workoutPlans", "progressPhotos", "nutritionLogs", "customFoods",
   "noteFolders", "routines", "conversations", "study.courses", "study.folders", "study.documents", "study.decks", "study.quizzes", "memory",
 ] as const;
 export type RecordCollection = typeof RECORD_COLLECTIONS[number];

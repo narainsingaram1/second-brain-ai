@@ -1,4 +1,4 @@
-import { Search, Moon, Sun, Bell, Menu } from "lucide-react";
+import { Moon, Sun, Bell, Menu } from "lucide-react";
 import { AuthSession } from "../types";
 interface TopHeaderProps {
   onOpenGlobalSearch: () => void;
@@ -20,6 +20,7 @@ const titles: Record<string, string> = {
   habits: "Habits",
   journal: "Journal",
   copilot: "Ask Iris",
+  settings: "Settings",
 };
 export function TopHeader({
   onOpenGlobalSearch,
@@ -59,10 +60,11 @@ export function TopHeader({
       <button
         className="workspace-search"
         onClick={onOpenGlobalSearch}
-        aria-label="Search workspace"
+        aria-label="Talk to Iris"
+        title="Talk to Iris (⌘K)"
       >
-        <Search size={15} strokeWidth={1.5} className="shrink-0" />
-        <span>Search</span>
+        <span className="iris-mark" style={{ width: 16, height: 16 }} aria-hidden="true" />
+        <span>Ask Iris</span>
         <kbd>⌘K</kbd>
       </button>
       <div className="header-actions">

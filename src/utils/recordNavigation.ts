@@ -6,7 +6,7 @@ export interface RecordLocation {
   workspaceId?: string;
   workspaceName?: string;
   panel?: "overview" | "tasks" | "notes" | "study" | "leetcode" | "job_application";
-  healthView?: "today" | "training" | "body" | "sleep" | "insights" | "trends" | "days";
+  healthView?: "today" | "nutrition" | "training" | "body" | "sleep" | "insights" | "trends" | "days";
   panelLabel?: string;
   section?: string;
   subsection?: string;
@@ -142,12 +142,28 @@ export function getRecordLocation(
     case "health":
     case "workout":
     case "workout_plan":
-    case "progress_photo": {
+    case "progress_photo":
+    case "nutrition_log":
+    case "custom_food": {
       const workspace = state?.workspaces?.find((w) => w.template === "health") || state?.workspaces?.[0];
       const workspaceName = workspace?.name || "Health";
       const tab = workspace ? `workspace:${workspace.id}` : "workspaces";
-      const healthView = type === "progress_photo" ? "body" : type === "health" ? "today" : "training";
-      const panelLabel = type === "progress_photo" ? "Body & Photos" : type === "health" ? "Health" : "Training";
+      const healthView =
+        type === "progress_photo"
+          ? "body"
+          : type === "nutrition_log" || type === "custom_food"
+          ? "nutrition"
+          : type === "health"
+          ? "today"
+          : "training";
+      const panelLabel =
+        type === "progress_photo"
+          ? "Body & Photos"
+          : type === "nutrition_log" || type === "custom_food"
+          ? "Nutrition"
+          : type === "health"
+          ? "Health"
+          : "Training";
       return {
         tab,
         workspaceId: workspace?.id,
@@ -156,7 +172,18 @@ export function getRecordLocation(
         healthView,
         panelLabel,
         breadcrumb: `${workspaceName} Workspace › ${panelLabel}`,
-        label: type === "progress_photo" ? "Progress Photo" : type === "health" ? "Health Day" : type === "workout" ? "Workout" : "Training Plan",
+        label:
+          type === "progress_photo"
+            ? "Progress Photo"
+            : type === "nutrition_log"
+            ? "Food Log"
+            : type === "custom_food"
+            ? "Custom Food"
+            : type === "health"
+            ? "Health Day"
+            : type === "workout"
+            ? "Workout"
+            : "Training Plan",
       };
     }
 
