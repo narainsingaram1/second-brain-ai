@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
 export type IrisOrbPhase =
   | "idle"
@@ -11,7 +11,8 @@ export type IrisOrbPhase =
 
 interface IrisOrbProps {
   phase: IrisOrbPhase;
-  level: number;
+  level?: number;
+  audioLevel?: RefObject<number>;
   paused?: boolean;
   onClick: () => void;
   disabled?: boolean;
@@ -48,11 +49,11 @@ const MOTION: Record<IrisOrbPhase, { speed: number; intensity: number; pulse: nu
   waiting: { speed: 0.13, intensity: 0.66, pulse: 0.01 },
 };
 
-export function IrisOrb({ phase, level, paused = false, onClick, disabled, label }: IrisOrbProps) {
+export function IrisOrb({ phase, level = 0, audioLevel, paused = false, onClick, disabled, label }: IrisOrbProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const signal = useRef({ phase, level, paused });
+  const signal = useRef({ phase, level, audioLevel, paused });
   const sync = useRef<(() => void) | undefined>(undefined);
-  signal.current = { phase, level, paused };
+  signal.current = { phase, level, audioLevel, paused };
 
   useEffect(() => {
     const element = canvas.current;
@@ -71,8 +72,11 @@ export function IrisOrb({ phase, level, paused = false, onClick, disabled, label
     let width = 0;
     let height = 0;
 
+    const canAnimate = () => !motion.matches && !signal.current.paused
+      && signal.current.phase !== "idle" && signal.current.phase !== "waiting";
+
     const draw = (now: number) => {
-      const still = motion.matches || signal.current.paused;
+      const still = !canAnimate();
       const delta = last && !still ? Math.min((now - last) / 1000, 0.075) : 0;
       last = now;
       const current = signal.current;
@@ -82,7 +86,7 @@ export function IrisOrb({ phase, level, paused = false, onClick, disabled, label
       speed += (target.speed - speed) * blend;
       intensity += (target.intensity - intensity) * blend;
       pulse += (target.pulse - pulse) * blend;
-      audio += ((responsive ? Math.min(1, Math.max(0, current.level)) : 0) - audio) * blend;
+      audio += ((responsive ? Math.min(1, Math.max(0, current.audioLevel?.current ?? current.level)) : 0) - audio) * blend;
       elapsed += delta;
       angle += speed * delta;
 
@@ -154,7 +158,7 @@ export function IrisOrb({ phase, level, paused = false, onClick, disabled, label
       last = 0;
       if (document.hidden) return;
       draw(performance.now());
-      if (!signal.current.paused && !motion.matches) frame = requestAnimationFrame(animate);
+      if (canAnimate()) frame = requestAnimationFrame(animate);
     };
 
     sync.current = syncAnimation;
@@ -189,6 +193,7 @@ export function IrisOrb({ phase, level, paused = false, onClick, disabled, label
       disabled={disabled}
       aria-label={label}
       data-phase={phase}
+      data-paused={paused || undefined}
       className="iris-voice-orb"
     >
       <span className="iris-orb-halo" aria-hidden="true" />

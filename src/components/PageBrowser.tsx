@@ -22,13 +22,14 @@ interface PageBrowserProps {
   activeTab: string;
   workspaces: Workspace[];
   onSelect: (tab: string) => void;
+  onPrefetch?: (tab: string) => void;
   onClose: () => void;
 }
 
-export function PageBrowser({ activeTab, workspaces, onSelect, onClose }: PageBrowserProps) {
+export function PageBrowser({ activeTab, workspaces, onSelect, onPrefetch, onClose }: PageBrowserProps) {
   const [query, setQuery] = useState("");
   const [closing, setClosing] = useState(false);
-  const finishRef = useRef<(() => void) | null>(null);
+  const closingRef = useRef(false);
   const closeButton = useRef<HTMLButtonElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
   const [focusClose] = useState(() => typeof window !== "undefined"
@@ -44,33 +45,28 @@ export function PageBrowser({ activeTab, workspaces, onSelect, onClose }: PageBr
     || (showDirectory ? "workspaces" : undefined)
     || (showCreate ? "workspace-new" : undefined);
 
-  const finishClose = () => {
-    const finish = finishRef.current;
-    finishRef.current = null;
-    finish?.();
-  };
-
   useEffect(() => {
     if (!closing) return;
-    // A fallback for interrupted transitions, including a change to reduced motion.
-    const timer = window.setTimeout(finishClose, 240);
+    const timer = window.setTimeout(onClose, 240);
     return () => window.clearTimeout(timer);
-  }, [closing]);
+  }, [closing, onClose]);
 
   const dismiss = (tab?: string) => {
-    if (finishRef.current) return;
-    const finish = tab ? () => onSelect(tab) : onClose;
+    if (closingRef.current) return;
+    closingRef.current = true;
+    if (tab) onSelect(tab);
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      finish();
+      onClose();
       return;
     }
-    finishRef.current = finish;
     setClosing(true);
   };
 
   const renderPage = (id: string, label: string, Icon: LucideIcon) => (
     <button type="button" key={id} className="page-browser-item"
-      aria-current={activeTab === id ? "page" : undefined} onClick={() => dismiss(id)}>
+      aria-current={activeTab === id ? "page" : undefined}
+      onPointerEnter={event => { if (event.pointerType === "mouse") onPrefetch?.(id); }}
+      onFocus={() => onPrefetch?.(id)} onClick={() => dismiss(id)}>
       <span className="page-browser-icon"><Icon size={16} strokeWidth={1.7} aria-hidden="true" /></span>
       <span>{label}</span>
       {activeTab === id && <Check className="page-browser-current" size={14} aria-hidden="true" />}
@@ -79,16 +75,11 @@ export function PageBrowser({ activeTab, workspaces, onSelect, onClose }: PageBr
 
   return (
     <DialogBackdrop label="Browse pages" onClose={() => dismiss()}
+      active={!closing}
       className={`page-browser-overlay${closing ? " is-closing" : ""}`}
-      initialFocusRef={focusClose ? closeButton : searchInput}
-      onKeyDown={event => {
-        if (closing) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
-      }}>
+      initialFocusRef={focusClose ? closeButton : searchInput}>
       <div className="page-browser" onTransitionEnd={event => {
-        if (closing && event.target === event.currentTarget && event.propertyName === "opacity") finishClose();
+        if (closing && event.target === event.currentTarget && event.propertyName === "opacity") onClose();
       }}>
         <header className="page-browser-header">
           <h2><Layers size={17} strokeWidth={1.7} aria-hidden="true" /> Pages</h2>

@@ -34,3 +34,7 @@ export function AppSkeleton() {
     </div>
   );
 }
+
+export function PageLoading({ label = "Loading page…" }: { label?: string }) {
+  return <p className="workspace-loading" role="status">{label}</p>;
+}

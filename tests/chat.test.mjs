@@ -62,6 +62,17 @@ test('chat uses one scroll viewport and a single composer without the duplicate 
   assert.match(html, /Ask a follow-up/);
   assert.doesNotMatch(html, /Response added to the conversation above|Vault Context|What’s on/);
 });
+test('a long conversation initially renders the recent messages and exposes older history', () => {
+  const messages = Array.from({ length: 85 }, (_, index) => ({
+    id: `turn-${index}`, role: index % 2 ? 'assistant' : 'user', content: `Turn ${index}`, timestamp: '',
+  }));
+  const html = renderToStaticMarkup(React.createElement(ChatWorkspace, { ...voiceProps, conversation, state, messages }));
+  assert.equal((html.match(/data-message-id=/g) || []).length, 40);
+  assert.match(html, /Load older messages/);
+  assert.match(html, /data-message-id="turn-45"/);
+  assert.match(html, /data-message-id="turn-84"/);
+  assert.doesNotMatch(html, /data-message-id="turn-44"/);
+});
 test('initial assistant greeting does not turn welcome into an active chat', () => {
   const html = renderToStaticMarkup(React.createElement(ChatWorkspace, { ...voiceProps, conversation, state, messages: [{ id: 'greeting', role: 'assistant', content: 'Welcome', timestamp: '' }] }));
   assert.match(html, /<h1>How can I help\?<\/h1>/); assert.match(html, /chat-suggestions/); assert.doesNotMatch(html, /chat-toolbar/);
@@ -88,6 +99,42 @@ test('scroll pinning respects reading older answers', () => {
   assert.equal(isNearBottom(2000, 0, 600), false);
   assert.equal(isNearBottom(2000, 1380, 600), true);
   assert.equal(isNearBottom(400, 0, 600), true);
+});
+
+test('streaming Markdown caches complete blocks without changing table, fence or checklist parsing', async () => {
+  const { parseMarkdownBlocks } = await server.ssrLoadModule('/src/components/MarkdownView.tsx');
+  const cache = {};
+  const text = [
+    '# Context', '', '- first item', '- second item', '', '| Task | Date |',
+    '| --- | --- |', '| Review | Monday |', '| Send | Tuesday |', '',
+    '```iris-ui', '{"type":"checklist"}', '```', '- [ ] Review', '',
+    '```js', 'const ok = true;', '```',
+  ].join('\n');
+  for (let i = 1; i <= text.length; i++) {
+    const chunk = text.slice(0, i);
+    assert.deepEqual(parseMarkdownBlocks(chunk, cache), parseMarkdownBlocks(chunk));
+  }
+  assert.deepEqual(parseMarkdownBlocks('replacement', cache), parseMarkdownBlocks('replacement'));
+});
+
+test('live replies notify only their own conversation subscribers and reset on cleanup', async () => {
+  const { createLiveReplies } = await server.ssrLoadModule('/src/hooks/useLiveReply.ts');
+  const replies = createLiveReplies();
+  let published = 0;
+  const unsubscribe = replies.subscribe('chat-b', () => published++);
+  replies.update('chat-a', { progress: 'Working' });
+  assert.equal(published, 0);
+  replies.update('chat-b', { draft: { id: 'reply-b', content: 'One' } });
+  assert.equal(replies.get('chat-b').draft.content, 'One');
+  assert.equal(published, 1);
+  replies.remove('chat-b');
+  assert.equal(replies.get('chat-b').draft, null);
+  assert.equal(published, 2);
+  unsubscribe();
+  replies.update('chat-b', { progress: 'New' });
+  replies.clear();
+  assert.equal(replies.get('chat-b').progress, '');
+  assert.equal(published, 2);
 });
 
 test('task and goal tables render as structured tables with readable citations', async () => {

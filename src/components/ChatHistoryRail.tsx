@@ -1,3 +1,6 @@
+import { useMemo, useRef, useState } from "react";
+import { Search, X } from "lucide-react";
+import { DialogBackdrop } from "./workspace/DialogBackdrop";
 import type { AIMessage, ConversationThread } from "../types";
 import { conversationTitle } from "../utils/chatPresentation";
 
@@ -25,23 +28,86 @@ export function ChatRunningDot({ label = "Answering" }: { label?: string }) {
   return <span className="chat-running-dot" role="status" aria-label={label} title={label} />;
 }
 
-/** Saved conversations, with a live indicator for threads that are still answering. */
+const RECENT_COUNT = 8;
+
+interface HistoryItem {
+  id: string;
+  title: string;
+  updatedAt?: string;
+  current: boolean;
+}
+
+/** Keep the sidebar short. The full archive stays searchable in a dialog. */
 export function ChatHistoryRail({ openId, openMessages, archives, runningIds, temporary, onOpen }: ChatHistoryRailProps) {
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const search = useRef<HTMLInputElement>(null);
   const running = new Set(runningIds);
-  const items = [
-    ...(openId && !temporary && openMessages.some(m => m.role === "user") ? [{ id: openId, title: conversationTitle(openMessages), date: "", current: true }] : []),
-    ...archives.filter(thread => thread.id !== openId).map(thread => ({ id: thread.id, title: thread.title, date: threadDate(thread.updatedAt), current: false })),
-  ];
+  const items = useMemo<HistoryItem[]>(() => {
+    const archived = archives.filter(thread => thread.id !== openId)
+      .map(thread => ({ id: thread.id, title: thread.title, updatedAt: thread.updatedAt, current: false }));
+    if (!openId || temporary || !openMessages.some(message => message.role === "user")) return archived;
+    return [{ id: openId, title: conversationTitle(openMessages), current: true }, ...archived];
+  }, [archives, openId, openMessages, temporary]);
+  const day = new Date().toDateString();
+  const dates = useMemo(() => {
+    const now = new Date();
+    // The time is only needed for tooltip labels. Cache the common format for identical timestamps.
+    const labels = new Map<string, string>();
+    for (const item of items) {
+      if (item.updatedAt && !labels.has(item.updatedAt)) labels.set(item.updatedAt, threadDate(item.updatedAt, now));
+    }
+    return labels;
+  }, [items, day]);
+  const term = query.trim().toLocaleLowerCase();
+  const matches = archiveOpen ? items.filter(item => item.title.toLocaleLowerCase().includes(term)) : [];
   const busyElsewhere = runningIds.filter(id => id !== openId).length;
   if (!items.length) return null;
+
+  const select = (id: string) => {
+    setArchiveOpen(false);
+    onOpen(id);
+  };
+  const row = (item: HistoryItem, showDate = false) => {
+    const date = item.updatedAt ? dates.get(item.updatedAt) : undefined;
+    return <button type="button" key={item.id} className={`chat-history-item ${item.current ? "is-current" : ""}`}
+      aria-current={item.current ? "page" : undefined} title={date ? `${item.title} · ${date}` : item.title} onClick={() => select(item.id)}>
+      <span className="chat-history-title">{item.title}</span>
+      {running.has(item.id) ? <ChatRunningDot /> : showDate && date ? <span className="chat-history-date">{date}</span> : null}
+    </button>;
+  };
+
   return <section className="sidebar-history" aria-label="Chat history">
-    <h2>Recent chats{busyElsewhere > 0 && <span className="chat-history-busy">{busyElsewhere} answering</span>}</h2>
+    <div className="sidebar-history-header">
+      <h2>Recent chats{busyElsewhere > 0 && <span className="chat-history-busy">{busyElsewhere} answering</span>}</h2>
+      {items.length > RECENT_COUNT && <button type="button" className="sidebar-all-chats" aria-haspopup="dialog"
+        onClick={() => { setQuery(""); setArchiveOpen(true); }}>All chats</button>}
+    </div>
     <nav className="chat-history-list" aria-label="Recent chats">
-      {items.map(item => <button type="button" key={item.id} className={`chat-history-item ${item.current ? "is-current" : ""}`} aria-current={item.current ? "page" : undefined}
-        title={item.date ? `${item.title} · ${item.date}` : item.title} onClick={() => onOpen(item.id)}>
-        <span className="chat-history-title">{item.title}</span>
-        {running.has(item.id) && <ChatRunningDot />}
-      </button>)}
+      {items.slice(0, RECENT_COUNT).map(item => row(item))}
     </nav>
+    {archiveOpen && <DialogBackdrop label="All chats" className="page-browser-overlay" initialFocusRef={search} onClose={() => setArchiveOpen(false)}>
+      <div className="page-browser chat-archive">
+        <header className="page-browser-header">
+          <h2>All chats</h2>
+          <label className="page-browser-search">
+            <Search size={16} aria-hidden="true" />
+            <input ref={search} type="search" aria-label="Search chats" placeholder="Search chats" value={query}
+              onChange={event => setQuery(event.target.value)} onKeyDown={event => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing && matches[0]) {
+                  event.preventDefault();
+                  select(matches[0].id);
+                }
+              }} />
+          </label>
+          <button type="button" className="icon-control page-browser-close" onClick={() => setArchiveOpen(false)} aria-label="Close chat history">
+            <X size={17} />
+          </button>
+        </header>
+        <nav className="page-browser-content chat-archive-list" aria-label="Saved chats">
+          {matches.length ? matches.map(item => row(item, true)) : <p className="page-browser-empty" role="status">No matching chats.</p>}
+        </nav>
+      </div>
+    </DialogBackdrop>}
   </section>;
 }

@@ -1,3 +1,5 @@
+import "../iris-voice.css";
+import { useLiveReply } from "../hooks/useLiveReply";
 import React, {
   FormEvent,
   KeyboardEvent,
@@ -83,10 +85,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
     [messages],
   );
   const last = visibleMessages[visibleMessages.length - 1];
-  const draft =
-    conversation.draft && !visibleMessages.some((m) => m.id === conversation.draft!.id)
-      ? conversation.draft
-      : null;
+  const liveReply = useLiveReply(conversation.liveReplies, conversation.openId, isOpen);
+  const draft = liveReply.draft && liveReply.draft.id !== last?.id ? liveReply.draft : null;
 
   const runPromptRef = useRef<(prompt: string, viaMic: boolean) => Promise<void>>(
     async () => {},
@@ -237,7 +237,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
       ? sessionMessages[sessionMessages.length - 1]
       : null;
 
-  const runningTool = [...conversation.activity]
+  const runningTool = [...liveReply.activity]
     .reverse()
     .find((s) => s.status === "running");
 
@@ -265,7 +265,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
           : phase === "working"
             ? runningTool?.label || "Working…"
             : phase === "thinking"
-              ? conversation.progress || "Thinking…"
+              ? liveReply.progress || "Thinking…"
               : phase === "speaking"
                 ? "Speaking"
                 : "Ready";
@@ -506,7 +506,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
           <div className="iris-orb-stage">
             <IrisOrb
               phase={phase}
-              level={voice.level}
+              audioLevel={voice.level}
               paused={!isOpen}
               disabled={voice.isTranscribing || phase === "waiting"}
               label={voice.isListening ? "Send recording" : voice.isSpeaking ? "Interrupt spoken reply" : conversation.busy ? "Stop response" : "Speak to Iris"}
@@ -558,6 +558,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                 <MarkdownView
                   className="iris-response-prose"
                   content={displayAnswer}
+                  incremental={!!draft?.content && conversation.busy}
                   renderReference={(type, id, before) => <InlineRecordReference type={type} id={id}
                     before={before} sources={displaySources} state={state} onSelect={setSelectedSource} />}
                 />

@@ -34,14 +34,12 @@ import { ManagedAccountModal } from "./components/ManagedAccountModal";
 import { AuthModal } from "./components/AuthModal";
 import { UniversalQuickCapture } from "./components/UniversalQuickCapture";
 import { SemanticMemoryVaultModal } from "./components/SemanticMemoryVaultModal";
-import { IrisVoiceOverlay } from "./components/IrisVoiceOverlay";
-import "./iris-voice.css";
 import { AuditLogModal } from "./components/AuditLogModal";
 import { dropLegacyVault, vectorVault } from "./services/vectorVault";
 import { accessToken, finishGoogleConnect, getStoredKey, serverFeatures } from "./services/serverApi";
 import { isServerHeldKey, SERVER_HELD_KEY, setProviderProxyAuth } from "./services/providerTransport";
 import { Plus, CheckSquare, Flame, BookOpen, FolderPlus, X, Zap, FileText } from "lucide-react";
-import { AppSkeleton } from "./components/AppSkeleton";
+import { AppSkeleton, PageLoading } from "./components/AppSkeleton";
 import { rememberedTab, rememberTab, rememberTheme } from "./utils/startupMemory";
 import { getRecordLocation, type RecordLocation } from "./utils/recordNavigation";
 import { conversationTitle, referenceTitle } from "./utils/chatPresentation";
@@ -51,8 +49,7 @@ import { linkMentionRange, type UnlinkedMentionHit } from "./utils/noteLinks";
 import { lectureRecorder } from "./services/lectureRecorder";
 import { RecordingPill } from "./components/notes/RecordingPill";
 
-// Pages other than the chat load on first visit (and are prefetched once the app is idle), so startup
-// only parses the code for the chat, the shell and the dialogs.
+// Keep page bundles out of startup. Light pages can warm up when their destination receives intent.
 const viewLoaders = {
   tasks: () => import("./components/TaskMatrixView").then(m => ({ default: m.TaskMatrixView })),
   habits: () => import("./components/HabitsView").then(m => ({ default: m.HabitsView })),
@@ -73,8 +70,19 @@ const RoutinesView = lazy(viewLoaders.routines);
 const EventsView = lazy(viewLoaders.events);
 const MemoryModal = lazy(viewLoaders.memory);
 const SettingsView = lazy(viewLoaders.settings);
-const prefetchViews = () => { for (const load of Object.values(viewLoaders)) load().catch(() => {}); };
-const PageFallback = () => <div className="page-loading" role="status" aria-label="Loading page" style={{ minHeight: "40vh" }} />;
+const IrisVoiceOverlay = lazy(() => import("./components/IrisVoiceOverlay").then(m => ({ default: m.IrisVoiceOverlay })));
+const warmViews: Partial<Record<string, () => Promise<unknown>>> = {
+  tasks: viewLoaders.tasks,
+  habits: viewLoaders.habits,
+  events: viewLoaders.events,
+  routines: viewLoaders.routines,
+  knowledge: viewLoaders.knowledge,
+  workspace: viewLoaders.workspace,
+};
+const prefetchPage = (tab: string) => {
+  const destination = tab.startsWith("workspace") ? "workspace" : tab;
+  void warmViews[destination]?.().catch(() => {});
+};
 
 export const App: React.FC = () => {
   const [startupError, setStartupError] = useState("");
@@ -174,7 +182,7 @@ export const App: React.FC = () => {
       }
 
       setActiveTab(loc.tab);
-      setIsVoiceOpen(false);
+      closeVoice();
 
       setNavToast({
         title: detail.title || referenceTitle(detail.type, detail.id, undefined, state),
@@ -215,7 +223,9 @@ export const App: React.FC = () => {
   const [isQuickAddMenuOpen, setIsQuickAddMenuOpen] = useState(false);
   const [isQuickCaptureOpen, setIsQuickCaptureOpen] = useState(false);
   const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
-  const [isVoiceOpen, setIsVoiceOpen] = useState(false);
+  const [voiceOpen, setIsVoiceOpen] = useState<boolean | null>(null);
+  const isVoiceOpen = voiceOpen === true;
+  const closeVoice = () => setIsVoiceOpen(open => open === null ? null : false);
   const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
 
   // Undo / Redo History Stack (30 rolling snapshots)
@@ -335,8 +345,6 @@ export const App: React.FC = () => {
             });
           }).catch(() => {});
         }
-        // Fetch the other pages while idle, so switching tabs later doesn't wait on the network.
-        if (typeof requestIdleCallback === "function") requestIdleCallback(prefetchViews, { timeout: 5000 }); else setTimeout(prefetchViews, 2000);
         // Embed new or edited passages in the background, so the first search is fast.
         dropLegacyVault();
         // Older notes still holding base64 images inline: move them to the image store while idle.
@@ -1138,6 +1146,7 @@ export const App: React.FC = () => {
       <Sidebar
         activeTab={activeTab}
         workspaces={state.workspaces}
+        onPrefetchPage={prefetchPage}
         history={<ChatHistoryRail
           openId={conversation.openId || state.conversationId}
           openMessages={chatMessages}
@@ -1180,7 +1189,7 @@ export const App: React.FC = () => {
             <ChatWorkspace conversation={conversation} state={state} messages={chatMessages} onSaveNote={handleSaveKnowledge} onOpenSettings={() => openSettings("ai")} externalError={chatLaunchError} voiceOpen={isVoiceOpen} onOpenVoice={() => setIsVoiceOpen(true)} />
           ) : (
             <div key={activeTab} className={`workspace-page page-${activeTab} w-full mx-auto space-y-6`}>
-              <Suspense fallback={<PageFallback />}>
+              <Suspense fallback={<PageLoading />}>
               {activeTab.startsWith("workspace") && <WorkspacesView
                 key={`${state.userId}:${activeTab}`}
                 state={state}
@@ -1486,15 +1495,19 @@ export const App: React.FC = () => {
         onSessionChange={handleSessionChange}
       />}
 
-      <IrisVoiceOverlay
-        isOpen={isVoiceOpen}
-        onClose={() => setIsVoiceOpen(false)}
-        onOpenFullChat={() => setActiveTab("home")}
-        conversation={conversation}
-        state={state}
-        messages={chatMessages}
-        externalError={chatLaunchError}
-      />
+      {voiceOpen !== null && (
+        <Suspense fallback={isVoiceOpen ? <div className="iris-voice-loading"><PageLoading label="Loading Iris voice…" /></div> : null}>
+          <IrisVoiceOverlay
+            isOpen={isVoiceOpen}
+            onClose={closeVoice}
+            onOpenFullChat={() => setActiveTab("home")}
+            conversation={conversation}
+            state={state}
+            messages={chatMessages}
+            externalError={chatLaunchError}
+          />
+        </Suspense>
+      )}
 
       <AuditLogModal
         isOpen={isAuditLogOpen}

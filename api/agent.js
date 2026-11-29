@@ -31296,6 +31296,26 @@ function buildSnippet(text, start, end, radius = 78) {
 	const rightCleaned = cleanPiece(rightExpanded);
 	return `${leftCleaned.length > radius ? `…${leftCleaned.slice(leftCleaned.length - radius).replace(/^\S*\s+/, "")}` : leftCleaned}${cleanPiece(text.slice(start, end))}${rightCleaned.length > radius ? `${rightCleaned.slice(0, radius).replace(/\s+\S*$/, "")}…` : rightCleaned}`.trim();
 }
+const noteIndexes = /* @__PURE__ */ new WeakMap();
+function noteIndex(notes) {
+	if (!notes) return void 0;
+	let index = noteIndexes.get(notes);
+	if (!index) {
+		const byId = /* @__PURE__ */ new Map();
+		const byTitle = /* @__PURE__ */ new Map();
+		for (const note of notes) {
+			const title = normalizeLinkTitle(noteTitleOf(note));
+			if (!byTitle.has(title)) byTitle.set(title, note);
+			if (!byId.has(note.id)) byId.set(note.id, note);
+		}
+		index = {
+			byId,
+			byTitle
+		};
+		noteIndexes.set(notes, index);
+	}
+	return index;
+}
 /** Resolves a `[[Wiki-Link]]` string (`Title`, `Title|Alias`, or `type:id|Label`) against live state. */
 function resolveWikiTarget(rawInner, state) {
 	const trimmed = rawInner.trim();
@@ -31314,7 +31334,7 @@ function resolveWikiTarget(rawInner, state) {
 	const targetName = (pipeIdx >= 0 ? trimmed.slice(0, pipeIdx) : trimmed).trim();
 	const displayLabel = (pipeIdx >= 0 ? trimmed.slice(pipeIdx + 1) : targetName).trim() || targetName;
 	const norm = normalizeLinkTitle(targetName);
-	const noteMatch = (state?.knowledgeItems || []).find((n) => normalizeLinkTitle(noteTitleOf(n)) === norm);
+	const noteMatch = noteIndex(state?.knowledgeItems)?.byTitle.get(norm);
 	if (noteMatch) return {
 		type: "knowledge",
 		id: noteMatch.id,
@@ -31340,7 +31360,7 @@ function resolveRecordByTypeAndId(state, type, id) {
 	const study = studyOf(state);
 	switch (type) {
 		case "knowledge": {
-			const n = state.knowledgeItems?.find((k) => k.id === id);
+			const n = noteIndex(state.knowledgeItems)?.byId.get(id);
 			return n ? {
 				title: noteTitleOf(n),
 				subtitle: n.updatedAt?.slice(0, 10) || n.startDate
@@ -31406,48 +31426,70 @@ function resolveRecordByTypeAndId(state, type, id) {
 		default: return null;
 	}
 }
-/** Extracts all `[[wiki]]` and `@[label](synapse://type/id)` links from Markdown/text outside code spans. */
-function extractLinksFromText(text, state) {
-	if (!text) return [];
-	const cleanText = text;
-	const blocked = codeRanges(cleanText);
+function parseLinks(text) {
+	if (!text || !text.includes("[[") && !text.includes("synapse://")) return [];
+	const blocked = codeRanges(text);
 	const links = [];
-	const pattern = /@\[([^\]\n]+)\]\(synapse:\/\/([a-z]+)\/([^\s)]+)\)|\[\[([^\[\]\n]+?)\]\]/g;
-	let match;
-	while ((match = pattern.exec(cleanText)) !== null) {
+	for (const match of text.matchAll(/@\[([^\]\n]+)\]\(synapse:\/\/([a-z]+)\/([^\s)]+)\)|\[\[([^\[\]\n]+?)\]\]/g)) {
 		const start = match.index;
-		const end = start + match[0].length;
+		const raw = match[0];
+		const end = start + raw.length;
 		if (insideRanges(start, end, blocked)) continue;
-		if (match[1] && match[2] && match[3]) {
+		if (match[4]) links.push({
+			raw,
+			start,
+			end,
+			label: match[4]
+		});
+		else {
 			const type = match[2];
-			if (!LINKABLE_TYPES.includes(type)) continue;
-			const id = match[3].trim();
-			const resolved = resolveRecordByTypeAndId(state, type, id);
-			links.push({
-				raw: match[0],
-				syntax: "mention",
-				type,
-				id,
-				label: resolved?.title || match[1].trim(),
-				unresolved: state ? !resolved : false,
+			if (LINKABLE_TYPES.includes(type)) links.push({
+				raw,
 				start,
-				end
-			});
-		} else if (match[4]) {
-			const resolved = resolveWikiTarget(match[4], state);
-			links.push({
-				raw: match[0],
-				syntax: "wiki",
-				type: resolved.type,
-				id: resolved.id,
-				label: resolved.label,
-				unresolved: resolved.unresolved,
-				start,
-				end
+				end,
+				label: match[1].trim(),
+				target: {
+					type,
+					id: match[3].trim()
+				}
 			});
 		}
 	}
 	return links;
+}
+function resolveLinks(links, state) {
+	return links.map(({ raw, start, end, label, target }) => {
+		if (!target) return {
+			raw,
+			start,
+			end,
+			syntax: "wiki",
+			...resolveWikiTarget(label, state)
+		};
+		const record = resolveRecordByTypeAndId(state, target.type, target.id);
+		return {
+			raw,
+			start,
+			end,
+			syntax: "mention",
+			...target,
+			label: record?.title || label,
+			unresolved: !!state && !record
+		};
+	});
+}
+/** Extracts wiki links and record mentions outside code spans. */
+function extractLinksFromText(text, state) {
+	return resolveLinks(parseLinks(text), state);
+}
+const parsedNoteLinks = /* @__PURE__ */ new WeakMap();
+function extractNoteLinks(note, state) {
+	let links = parsedNoteLinks.get(note);
+	if (!links) {
+		links = parseLinks(note.content);
+		parsedNoteLinks.set(note, links);
+	}
+	return resolveLinks(links, state);
 }
 /** Checks whether an extracted link resolves to a target record `(targetType, targetId, targetTitle)`. */
 function linkPointsToTarget(link, targetType, targetId, targetTitleNorm) {
@@ -31474,6 +31516,7 @@ function findBacklinksAndMentions(target, state) {
 		sources.push({
 			sourceType: "knowledge",
 			sourceId: n.id,
+			note: n,
 			sourceTitle: noteTitleOf(n),
 			sourceMeta: "Note",
 			sourceDate: (n.updatedAt || n.startDate || "").slice(0, 10),
@@ -31541,8 +31584,7 @@ function findBacklinksAndMentions(target, state) {
 	}
 	const titleRegex = targetTitle.length >= 3 && !GENERIC_NOTE_TITLES.has(targetTitleNorm) && !/^https?:\/\//i.test(targetTitle) ? new RegExp(`(?<![\\p{L}\\p{N}_])${escapeRegExp(targetTitle)}(?![\\p{L}\\p{N}_])`, "giu") : null;
 	for (const src of sources) {
-		const extracted = extractLinksFromText(src.text, state);
-		const linkedRanges = extracted.map((l) => [l.start, l.end]);
+		const extracted = src.note ? extractNoteLinks(src.note, state) : extractLinksFromText(src.text, state);
 		for (const link of extracted) if (linkPointsToTarget(link, target.type, target.id, targetTitleNorm)) backlinks.push({
 			sourceType: src.sourceType,
 			sourceId: src.sourceId,
@@ -31556,7 +31598,9 @@ function findBacklinksAndMentions(target, state) {
 			end: link.end
 		});
 		if (!titleRegex || !src.canUnlinkScan) continue;
-		const blocked = [...codeRanges(src.text), ...linkedRanges];
+		titleRegex.lastIndex = 0;
+		if (!titleRegex.test(src.text)) continue;
+		const blocked = [...codeRanges(src.text), ...extracted.map((link) => [link.start, link.end])];
 		const extraMask = /!\[[^\]]*\]\([^)]*\)|\[[^\]]+\]\([^)]*\)|^#{1,6}\s+[^\n]+/gm;
 		let m;
 		while ((m = extraMask.exec(src.text)) !== null) blocked.push([m.index, m.index + m[0].length]);

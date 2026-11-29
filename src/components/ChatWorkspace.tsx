@@ -4,7 +4,8 @@ import { ArrowDown, ArrowUp, ArrowUpRight, Briefcase, CalendarDays, CheckSquare,
 import { googleStatus, serverFeatures } from "../services/serverApi";
 import { OPENROUTER_MODELS, resolveModel } from "../services/openrouter";
 import { AIMessage, BrainState, KnowledgeItem } from "../types";
-import { BrainConversation } from "../hooks/useBrainConversation";
+import type { BrainConversation } from "../hooks/useBrainConversation";
+import { useLiveReply } from "../hooks/useLiveReply";
 import { BrowserConfirmCard } from "./BrowserConfirmCard";
 import { AskUserCard } from "./AskUserCard";
 import { AgentToasts } from "./AgentToasts";
@@ -26,6 +27,7 @@ interface ChatWorkspaceProps {
   onOpenVoice: () => void;
   externalError?: string;
 }
+const MESSAGE_PAGE_SIZE = 40;
 const STARTER_ICONS: Record<StarterKind, LucideIcon> = { task: CheckSquare, class: GraduationCap, career: Briefcase, habit: Flame, calendar: CalendarDays, email: Mail, idea: Lightbulb };
 export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpenSettings, voiceOpen, onOpenVoice, externalError }: ChatWorkspaceProps) {
   const [input, setInput] = useState("");
@@ -41,18 +43,48 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
   const textarea = useRef<HTMLTextAreaElement>(null);
   const pinned = useRef(true);
   const scrollingToBottom = useRef(false);
+  const scrollAnchor = useRef<{ message: HTMLElement; top: number } | null>(null);
+  const [historyStart, setHistoryStart] = useState<{ conversationId: string; messageId: string }>();
   const previousMessage = useRef<string | undefined>(undefined);
   const speech = useRef<{ stop: () => void; abort: () => void } | null>(null);
   const active = messages.some(m => m.role === "user");
   const visible = useMemo(() => (active ? messages.filter(m => m.role !== "system") : []), [active, messages]);
+  const conversationId = conversation.openId || state?.conversationId || "";
+  const savedStart = useMemo(() => historyStart?.conversationId === conversationId
+    ? visible.findIndex(message => message.id === historyStart.messageId) : -1,
+  [historyStart, conversationId, visible]);
+  const visibleStart = savedStart < 0 ? Math.max(0, visible.length - MESSAGE_PAGE_SIZE) : savedStart;
+  const firstVisibleId = visible[visibleStart]?.id;
+  useLayoutEffect(() => {
+    if (savedStart < 0 && firstVisibleId) setHistoryStart({ conversationId, messageId: firstVisibleId });
+  }, [conversationId, firstVisibleId, savedStart]);
+
+  const loadOlderMessages = () => {
+    const previousFirst = content.current?.querySelector<HTMLElement>("[data-message-id]");
+    if (previousFirst) {
+      scrollAnchor.current = { message: previousFirst, top: previousFirst.getBoundingClientRect().top };
+    }
+    const nextStart = Math.max(0, visibleStart - MESSAGE_PAGE_SIZE);
+    pinned.current = false;
+    if (nextStart === 0) viewport.current?.focus({ preventScroll: true });
+    setHistoryStart({ conversationId, messageId: visible[nextStart].id });
+  };
+  useLayoutEffect(() => {
+    const anchor = scrollAnchor.current;
+    scrollAnchor.current = null;
+    const element = viewport.current;
+    if (anchor?.message.isConnected && element) {
+      element.scrollTop += anchor.message.getBoundingClientRect().top - anchor.top;
+    }
+  }, [visibleStart]);
+
   const firstUserIndex = useMemo(() => visible.findIndex(m => m.role === "user"), [visible]);
   const last = visible[visible.length - 1];
-  const draft = conversation.draft && !visible.some(m => m.id === conversation.draft!.id) ? conversation.draft : null;
   const activeModelId = resolveModel(state?.selectedModel);
   const activeModelLabel = OPENROUTER_MODELS.find(m => m.id === activeModelId)?.name || activeModelId.split("/").pop() || activeModelId;
   // A reply the reader watched stream in should not jump back to its beginning when it completes.
   const streamedId = useRef<string | undefined>(undefined);
-  if (draft) streamedId.current = draft.id;
+  const markStreamed = useCallback((id: string) => { streamedId.current = id; }, []);
   const [google, setGoogle] = useState<{ calendar: boolean; gmail: boolean }>({ calendar: false, gmail: false });
   useEffect(() => {
     let live = true;
@@ -77,7 +109,7 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
     setError("");
     if (active) bottom();
     else viewport.current?.scrollTo({ top: 0 });
-  }, [state?.conversationId]);
+  }, [conversationId]);
   useLayoutEffect(() => {
     const element = viewport.current;
     const changed = previousMessage.current !== last?.id;
@@ -104,7 +136,7 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
   }, [active]);
   useLayoutEffect(() => {
     const element = textarea.current;
-    if (element) { element.style.height = "0px"; element.style.height = `${Math.min(element.scrollHeight, 160)}px`; }
+    if (element && !window.CSS?.supports("field-sizing", "content")) { element.style.height = "0px"; element.style.height = `${Math.min(element.scrollHeight, 160)}px`; }
   }, [input]);
   useEffect(() => () => speech.current?.abort(), []);
   useEffect(() => {
@@ -180,13 +212,14 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const selection = window.getSelection();
-        const box = region.current?.getBoundingClientRect();
-        if (!selection || selection.isCollapsed || !selection.rangeCount || !box) { setSelectionQuote(null); return; }
+        if (!selection || selection.isCollapsed || !selection.rangeCount) { setSelectionQuote(null); return; }
         const range = selection.getRangeAt(0);
         const node = range.commonAncestorContainer;
         const message = (node instanceof Element ? node : node.parentElement)?.closest("[data-message-id]");
         const text = selection.toString().trim();
         if (!message || !content.current?.contains(message) || message.querySelector(".chat-message-editor") || !text) { setSelectionQuote(null); return; }
+        const box = region.current?.getBoundingClientRect();
+        if (!box) return;
         const rect = range.getBoundingClientRect();
         setSelectionQuote({ text, top: Math.max(4, rect.top - box.top - 38), left: Math.min(Math.max(48, rect.left + rect.width / 2 - box.left), box.width - 48) });
       });
@@ -229,6 +262,30 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
     speech.current = recognition;
     try { recognition.start(); setRecording(true); } catch { speech.current = null; setError("Could not start voice input."); }
   };
+  const continuedMessageId = streamedId.current;
+  const { busy, temporary, followUps } = conversation;
+  const canResubmit = Boolean(conversation.resubmit);
+  const canFeedback = Boolean(conversation.setMessageFeedback);
+  const transcript = useMemo(() => (
+    visible.slice(visibleStart).map((message, index) => (
+      <ConversationMessage key={message.id} message={message} continued={message.id === continuedMessageId}
+        state={state} onSaveNote={onSaveNote} actions={{
+          busy,
+          canBranch: !temporary,
+          hasLater: index + visibleStart < visible.length - 1,
+          onQuote: quoteIntoComposer,
+          ...(canResubmit ? message.role === "user"
+            ? { onEdit: (text: string, branch: boolean) => resubmit(message.id, text, branch) }
+            : firstUserIndex >= 0 && index + visibleStart > firstUserIndex ? { onRegenerate: () => void resubmit(message.id) } : {} : {}),
+        }}
+        onDecide={message.approvals?.length ? (approvalId, decision) => handleDecideApproval(message.id, approvalId, decision) : undefined}
+        onFeedback={canFeedback ? handleFeedback : undefined}
+        followUps={message.id === last?.id && !busy && followUps?.messageId === message.id ? followUps : undefined}
+        onFollowUp={handleSendFollowUp} cards={cardsHandlers} />
+    ))
+  ), [visible, visibleStart, state, onSaveNote, busy, temporary, canResubmit, canFeedback, followUps, last?.id,
+    continuedMessageId, quoteIntoComposer, firstUserIndex, resubmit, handleDecideApproval, handleFeedback, handleSendFollowUp, cardsHandlers]);
+
   const composer = (
     <div className="chat-composer-dock">
       <div className="chat-composer-width">
@@ -309,22 +366,15 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
         onScroll={event => { setSelectionQuote(null); const element = event.currentTarget; const near = isNearBottom(element.scrollHeight, element.scrollTop, element.clientHeight); if (scrollingToBottom.current && !near) return; scrollingToBottom.current = false; pinned.current = near; setShowJump(!near); }}>
         <div ref={content} className={active ? "chat-transcript" : "chat-welcome-content"}>
           {active ? <>
-            {visible.map((message, index) => <ConversationMessage key={message.id} message={message} state={state} onSaveNote={onSaveNote}
-              actions={{
-                busy: conversation.busy,
-                canBranch: !conversation.temporary,
-                hasLater: index < visible.length - 1,
-                onQuote: quoteIntoComposer,
-                ...(conversation.resubmit ? message.role === "user"
-                  ? { onEdit: (text: string, branch: boolean) => resubmit(message.id, text, branch) }
-                  : firstUserIndex >= 0 && index > firstUserIndex ? { onRegenerate: () => void resubmit(message.id) } : {} : {}),
-              }} onDecide={message.approvals?.length ? (approvalId, decision) => handleDecideApproval(message.id, approvalId, decision) : undefined}
-              onFeedback={conversation.setMessageFeedback ? handleFeedback : undefined}
-              followUps={message.id === last?.id && !conversation.busy && conversation.followUps?.messageId === message.id ? conversation.followUps : undefined}
-              onFollowUp={handleSendFollowUp} cards={cardsHandlers} />)}
+            {visibleStart > 0 && (
+              <button type="button" className="chat-load-older" onClick={loadOlderMessages}>
+                Load older messages
+              </button>
+            )}
+            {transcript}
             {/* The reply in progress: live steps first, then its text as it streams in. One stable element for the whole turn. */}
-            {conversation.busy && last?.role === "user" && <ConversationMessage key="live-turn" state={state} streaming
-              message={{ id: draft?.id || "live-turn", role: "assistant", content: draft?.content || "", timestamp: "", activity: conversation.activity }} />}
+            {conversation.busy && last?.role === "user" &&
+              <LiveConversationReply key={conversation.openId} conversation={conversation} state={state} onDraft={markStreamed} />}
             {conversation.busy && conversation.browserConfirm && conversation.answerBrowserConfirm &&
               <BrowserConfirmCard request={conversation.browserConfirm} onAnswer={conversation.answerBrowserConfirm} />}
             {conversation.busy && conversation.userQuestion && conversation.answerUserQuestion &&
@@ -366,4 +416,19 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
     {composer}
     </div>
   </section>;
+}
+
+function LiveConversationReply({ conversation, state, onDraft }: {
+  conversation: BrainConversation;
+  state?: BrainState | null;
+  onDraft: (id: string) => void;
+}) {
+  const { draft, activity } = useLiveReply(conversation.liveReplies, conversation.openId);
+  useLayoutEffect(() => {
+    if (draft?.id) onDraft(draft.id);
+  }, [draft?.id, onDraft]);
+  const message = useMemo<AIMessage>(() => ({
+    id: draft?.id || "live-turn", role: "assistant", content: draft?.content || "", timestamp: "", activity,
+  }), [draft, activity]);
+  return <ConversationMessage state={state} streaming message={message} />;
 }

@@ -187,59 +187,7 @@ function StepTiming({ timing }: { timing: NonNullable<AgentStep["timing"]> }) {
   </details>;
 }
 
-/** How far each streamed reply has been revealed, so a reply that finishes keeps revealing smoothly. */
-const revealed = new Map<string, number>();
 const liveOpen = { value: false };
-/** True when this message was just streaming (its finished version replaces the live one seamlessly). */
-export const wasStreaming = (id: string) => revealed.has(id);
-
-/**
- * Reveals streamed text at a steady pace instead of in bursts: the more text is waiting, the faster it
- * catches up, so it never falls far behind the model.
- */
-export function useSmoothText(id: string, text: string, streaming: boolean): string {
-  const start = revealed.get(id) ?? (streaming ? 0 : text.length);
-  const [length, setLength] = useState(Math.min(start, text.length));
-  const target = useRef(text);
-  target.current = text;
-  const animating = streaming || length < text.length;
-  useEffect(() => {
-    if (!animating || reducedMotion()) { revealed.delete(id); return; }
-    let frame = 0, last = performance.now(), paintedAt = 0, paintedLength = -1, shown = Math.min(revealed.get(id) ?? length, target.current.length);
-    let budget = 0;
-    const tick = (now: number) => {
-      const text = target.current, goal = text.length;
-      if (shown > goal) shown = goal; // The draft was cleared (it turned into tool calls).
-      if (shown < goal) {
-        // Steady pace that speeds up with the backlog, so it never falls far behind the model.
-        budget += (70 + (goal - shown) * 4) * (now - last) / 1000;
-        let next = shown + Math.floor(budget);
-        if (next > shown) {
-          // Reveal whole words: extend to the end of the word being cut, unless it is the very end of the stream.
-          const space = text.slice(next).search(/\s/);
-          if (space >= 0 && space < 24) next += space;
-          else if (space < 0 && !streaming) next = goal;
-          next = Math.min(goal, next);
-          budget = Math.max(0, budget - (next - shown));
-          shown = next;
-          revealed.delete(id);
-          revealed.set(id, shown);
-          while (revealed.size > 64) revealed.delete(revealed.keys().next().value!);
-        }
-        // Repaint at most ~30 times a second: each paint re-renders the markdown.
-        if (shown !== paintedLength && (now - paintedAt > 32 || shown === goal)) { paintedAt = now; paintedLength = shown; setLength(shown); }
-      }
-      last = now;
-      if (streaming || shown < goal) frame = requestAnimationFrame(tick);
-      else revealed.delete(id);
-    };
-    frame = requestAnimationFrame(tick);
-    return () => { cancelAnimationFrame(frame); if (!streaming && shown >= target.current.length) revealed.delete(id); };
-  }, [id, streaming, animating]);
-  if (!animating || reducedMotion()) return text;
-  return streaming || length < text.length ? closeMarkdown(text.slice(0, length)) : text;
-}
-const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 /**
  * Text cut off mid-stream can end inside markdown ("**Short ans", "[task:ab"). Close what is open and drop

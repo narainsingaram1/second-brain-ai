@@ -236,7 +236,9 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
     const ro = new ResizeObserver(entries => {
       const rect = entries[0]?.contentRect;
       if (rect && rect.width > 40 && rect.height > 40) {
-        setSize({ width: Math.round(rect.width), height: Math.round(rect.height) });
+        const width = Math.round(rect.width);
+        const height = Math.round(rect.height);
+        setSize(current => current.width === width && current.height === height ? current : { width, height });
       }
     });
     ro.observe(el);
@@ -257,6 +259,8 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
     [state, enabledKinds, enabledEdges, includeOrphans, compact, focusNodeId, focusDepth, size.width, size.height, layoutSeed],
   );
 
+  const hasNodes = graph.nodes.length > 0;
+
   // Live simulation refs (60fps without React re-renders per frame)
   const simRef = useRef<SimState>({
     nodes: [],
@@ -269,6 +273,8 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
     panning: null,
   });
 
+  const requestDraw = useRef<() => void>(() => {});
+  const fitOnSettle = useRef(false);
   const interactiveRef = useRef({ selectedId, hoveredId, searchQuery, focusNodeId });
   interactiveRef.current = { selectedId, hoveredId, searchQuery, focusNodeId };
 
@@ -294,9 +300,10 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
       y: size.height / 2 - midY * k,
     };
     setZoomUi(k);
+    requestDraw.current();
   };
 
-  // Reset and pre-warm physics cleanly when graph topology updates, then auto-frame the layout
+  // Start settling on the next frame and fit the initial layout.
   useEffect(() => {
     const prevMap = simRef.current.nodeById;
     const nodes: GraphNode[] = graph.nodes.map(n => {
@@ -318,11 +325,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
     simRef.current.neighbors = neighbors;
     simRef.current.alpha = 1;
 
-    // Pre-settle synchronously so nodes never open bunched together in the center
-    const warmTicks = nodes.length > 0 ? 85 : 0;
-    for (let i = 0; i < warmTicks; i++) {
-      stepSimulation(simRef.current, size.width, size.height, compact, focusNodeId);
-    }
+    fitOnSettle.current = nodes.length > 0;
     fitCamera();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [graph, layoutSeed]);
@@ -342,13 +345,31 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
 
     let rafId = 0;
     let palette = readThemePalette();
-    const observer = new MutationObserver(() => { palette = readThemePalette(); });
+    const drawSoon = () => {
+      if (!rafId && !document.hidden) rafId = requestAnimationFrame(renderFrame);
+    };
+    const observer = new MutationObserver(() => {
+      palette = readThemePalette();
+      drawSoon();
+    });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
 
     const renderFrame = () => {
-      stepSimulation(simRef.current, size.width, size.height, compact, interactiveRef.current.focusNodeId);
+      rafId = 0;
+      if (document.hidden) return;
+      const sim = simRef.current;
+      const deadline = performance.now() + 3;
+      for (let step = 0; step < 4 && (sim.alpha >= 0.01 || sim.draggingNode); step++) {
+        stepSimulation(sim, size.width, size.height, compact, interactiveRef.current.focusNodeId);
+        if (performance.now() >= deadline) break;
+      }
+      const settling = sim.nodes.length > 0 && sim.alpha >= 0.01;
+      if (!settling && fitOnSettle.current) {
+        fitOnSettle.current = false;
+        fitCamera();
+      }
 
-      const dpr = window.devicePixelRatio || 1;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const targetW = Math.round(size.width * dpr);
       const targetH = Math.round(size.height * dpr);
       if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -578,15 +599,23 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
       }
 
       ctx.restore();
-      rafId = requestAnimationFrame(renderFrame);
+      if (settling || sim.draggingNode) drawSoon();
     };
 
-    rafId = requestAnimationFrame(renderFrame);
+    requestDraw.current = drawSoon;
+    document.addEventListener("visibilitychange", drawSoon);
+    drawSoon();
     return () => {
+      requestDraw.current = () => {};
       cancelAnimationFrame(rafId);
       observer.disconnect();
+      document.removeEventListener("visibilitychange", drawSoon);
     };
-  }, [size.width, size.height, compact]);
+  }, [size.width, size.height, compact, hasNodes]);
+
+  useEffect(() => {
+    requestDraw.current();
+  }, [selectedId, hoveredId, searchQuery, focusNodeId]);
 
   // Pointer hit-testing in world coordinates
   const toWorld = (clientX: number, clientY: number) => {
@@ -612,10 +641,12 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
     const { wx, wy, sx, sy } = toWorld(e.clientX, e.clientY);
     const hit = hitTestNode(wx, wy);
     e.currentTarget.setPointerCapture(e.pointerId);
+    fitOnSettle.current = false;
     if (hit) {
       simRef.current.draggingNode = hit;
       simRef.current.panning = { startX: sx, startY: sy, camX: simRef.current.cam.x, camY: simRef.current.cam.y, moved: false };
       simRef.current.alpha = Math.max(simRef.current.alpha, 0.35);
+      requestDraw.current();
     } else {
       simRef.current.panning = { startX: sx, startY: sy, camX: simRef.current.cam.x, camY: simRef.current.cam.y, moved: false };
     }
@@ -632,6 +663,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
       sim.draggingNode.y = wy;
       sim.draggingNode.vx = 0;
       sim.draggingNode.vy = 0;
+      requestDraw.current();
       return;
     }
     if (sim.panning) {
@@ -640,6 +672,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
       if (Math.abs(dx) > 3 || Math.abs(dy) > 3) sim.panning.moved = true;
       sim.cam.x = sim.panning.camX + dx;
       sim.cam.y = sim.panning.camY + dy;
+      requestDraw.current();
       return;
     }
     const hit = hitTestNode(wx, wy);
@@ -649,7 +682,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
 
   const onPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const sim = simRef.current;
-    const wasClick = sim.panning && !sim.panning.moved;
+    const wasClick = e.type !== "pointercancel" && sim.panning && !sim.panning.moved;
     const dragged = sim.draggingNode;
     sim.draggingNode = null;
     sim.panning = null;
@@ -667,6 +700,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
   };
 
   const zoomAt = (factor: number, originX = size.width / 2, originY = size.height / 2) => {
+    fitOnSettle.current = false;
     const { cam } = simRef.current;
     const nextK = Math.max(0.28, Math.min(2.6, cam.k * factor));
     const scale = nextK / cam.k;
@@ -674,6 +708,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
     cam.y = originY - (originY - cam.y) * scale;
     cam.k = nextK;
     setZoomUi(nextK);
+    requestDraw.current();
   };
 
   const onWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
@@ -773,6 +808,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
               onWheel={onWheel}
             />
           ) : (
@@ -881,6 +917,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
               onPointerDown={onPointerDown}
               onPointerMove={onPointerMove}
               onPointerUp={onPointerUp}
+              onPointerCancel={onPointerUp}
               onWheel={onWheel}
             />
           ) : (

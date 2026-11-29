@@ -23,7 +23,7 @@ import { MarkdownView } from "./MarkdownView";
 import { InlineRecordReference, RecordPreview, SourceReferences } from "./SourceReferences";
 import { UsageMeta } from "./UsageMeta";
 import { MessageFiles, MessageImages } from "./ImageAttachments";
-import { AgentActivity, useSmoothText, wasStreaming } from "./AgentActivity";
+import { AgentActivity, closeMarkdown } from "./AgentActivity";
 import { IrisCard } from "./IrisCard";
 import { IRIS_UI_FENCE, repairLeakedToolCalls, type IrisCardState, type IrisUiSpec } from "../utils/irisUi";
 import type { CardChange } from "../services/irisCards";
@@ -133,6 +133,7 @@ export interface ConversationMessageProps {
   state?: BrainState | null;
   onSaveNote?: (note: KnowledgeItem) => void;
   streaming?: boolean;
+  continued?: boolean;
   onDecide?: (approvalId: string, decision: "approve" | "reject") => Promise<void>;
   onSpeak?: () => void;
   isSpeaking?: boolean;
@@ -142,6 +143,7 @@ function areMessagePropsEqual(prev: ConversationMessageProps, next: Conversation
   return prev.message === next.message
     && prev.state === next.state
     && prev.streaming === next.streaming
+    && prev.continued === next.continued
     && prev.isSpeaking === next.isSpeaking
     && Boolean(prev.onSpeak) === Boolean(next.onSpeak)
     && prev.followUps === next.followUps
@@ -161,7 +163,7 @@ function areMessagePropsEqual(prev: ConversationMessageProps, next: Conversation
     && Boolean(prev.actions?.onRegenerate) === Boolean(next.actions?.onRegenerate);
 }
 
-export const ConversationMessage = React.memo(function ConversationMessage({ message, state, onSaveNote, streaming, onDecide, followUps, onFollowUp, onFeedback, cards, actions, onSpeak, isSpeaking }: ConversationMessageProps) {
+export const ConversationMessage = React.memo(function ConversationMessage({ message, state, onSaveNote, streaming, continued, onDecide, followUps, onFollowUp, onFeedback, cards, actions, onSpeak, isSpeaking }: ConversationMessageProps) {
   const root = useRef<HTMLElement>(null);
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState<ChatSource | null>(null);
@@ -176,10 +178,9 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
   };
   const [error, setError] = useState("");
   const humanContent = () => readableMessage(message, state);
-  const [continued] = useState(() => !streaming && wasStreaming(message.id));
   // Older replies may hold tool calls the model wrote as text; show them as cards, never as raw markup.
   const content = useMemo(() => message.role === "assistant" ? repairLeakedToolCalls(message.content) : message.content, [message.role, message.content]);
-  const shown = useSmoothText(message.id, content, !!streaming);
+  const shown = useMemo(() => streaming ? closeMarkdown(content) : content, [content, streaming]);
   const copy = async () => {
     try {
       await copyText(message.role === "user" ? message.content : humanContent());
@@ -229,7 +230,7 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
     </header>
     <div className="chat-answer min-w-0">
       {(streaming || message.activity?.length) && <AgentActivity steps={message.activity || []} live={streaming} writing={!!message.content} continued={continued} />}
-      {shown && <MarkdownView className={`chat-prose ${streaming || shown.length < content.length ? "is-revealing" : ""}`} content={shown} renderFence={(language, code, complete, block) => language !== IRIS_UI_FENCE ? undefined : <IrisCard code={code} complete={complete} state={state} saved={message.cardState?.[block]} actions={{
+      {shown && <MarkdownView className={`chat-prose ${streaming ? "is-revealing" : ""}`} content={shown} incremental={streaming} renderFence={(language, code, complete, block) => language !== IRIS_UI_FENCE ? undefined : <IrisCard code={code} complete={complete} state={state} saved={message.cardState?.[block]} actions={{
         interactive: !streaming && !cards?.busy,
         onReply: onFollowUp,
         onAddTasks: cards ? (spec, indexes) => cards.addTasks(message.id, block, spec, indexes) : undefined,

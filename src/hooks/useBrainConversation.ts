@@ -1,19 +1,18 @@
+import { createLiveReplies, type LiveReplies } from "./useLiveReply";
 import { Dispatch, SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { conversationTitle } from "../utils/chatPresentation";
 import { boundConversations } from "../utils/conversationBudget";
 import { attachmentOf, rememberImage, sessionImage, type PreparedImage } from "../utils/imageInput";
 import { rememberFileText, savedFile, sessionFileText } from "../utils/chatFiles";
 import { AgentStep, AIMessage, ApprovalRequest, AuditLogEntry, BrainState, ConversationThread } from "../types";
-import {
-  AutonomousBrainAgent,
+import type {
   ExternalToolset,
   RunConversation,
-  type AgentExecutionResult,
+  AgentExecutionResult,
 } from "../services/agentDispatcher";
-import { applyMutation, mutationRecords, recordTitle, type Mutation } from "../services/brainTools";
+import type { Mutation } from "../services/brainTools";
 import { describeMutation } from "../services/actionPolicy";
-import { applyBatch } from "../services/batchChanges";
-import { prepareCardChanges, prepareChecklistTasks, type CardChange } from "../services/irisCards";
+import type { CardChange } from "../services/irisCards";
 import type { IrisCardState, IrisUiSpec } from "../utils/irisUi";
 import { persistBrainState } from "../services/storage";
 import { storeNoteImage } from "../services/noteImageStore";
@@ -65,11 +64,8 @@ export interface BrainConversation {
   runningIds?: string[];
   /** The id of the conversation on screen. */
   openId?: string;
-  progress: string;
-  /** The reply as it streams in, under the ID the finished message will keep. */
-  draft: { id: string; content: string } | null;
-  /** What the assistant is doing right now, step by step, while a reply is in progress. */
-  activity: AgentStep[];
+  /** Draft text and activity have a separate subscription from the app shell. */
+  liveReplies: LiveReplies;
   /** Suggested next messages for the newest answer. */
   followUps?: { messageId: string; items: string[]; loading: boolean } | null;
   stop: () => void;
@@ -125,14 +121,11 @@ function withMessages(state: BrainState, id: string, change: (messages: AIMessag
 }
 /** What one conversation's reply in progress shows. */
 interface RunView {
-  progress: string;
-  draft: { id: string; content: string } | null;
-  activity: AgentStep[];
   browserConfirm: BrowserConfirmRequest | null;
   userQuestion: UserQuestionRequest | null;
   agentToasts: ActivityToast[];
 }
-const EMPTY_RUN: RunView = { progress: "", draft: null, activity: [], browserConfirm: null, userQuestion: null, agentToasts: [] };
+const EMPTY_RUN: RunView = { browserConfirm: null, userQuestion: null, agentToasts: [] };
 export function useBrainConversation(
   state: BrainState | null,
   setState: Dispatch<SetStateAction<BrainState | null>>,
@@ -142,6 +135,7 @@ export function useBrainConversation(
   latest.current = state;
   // Each conversation answering right now, by conversation id. Several can run at once.
   const controllers = useRef(new Map<string, AbortController>());
+  const [liveReplies] = useState(createLiveReplies);
   const [runs, setRuns] = useState<Record<string, RunView>>({});
   const patchRun = (id: string, patch: Partial<RunView> | ((run: RunView) => Partial<RunView>)) =>
     setRuns(previous => previous[id] ? { ...previous, [id]: { ...previous[id], ...(typeof patch === "function" ? patch(previous[id]) : patch) } } : previous);
@@ -199,6 +193,7 @@ export function useBrainConversation(
     setTemporaryState(false);
     setTemporaryMessages([]);
     setRuns({});
+    liveReplies.clear();
     clearFollowUps();
     setMemoryStatus({ state: "idle" });
     const background = new MemoryLearner({
@@ -350,37 +345,28 @@ export function useBrainConversation(
         conversationId,
         chatHistory: [...workspace.chatHistory, saved],
       });
-    // Streamed text and step updates flush once per frame (or every ~50ms in hidden tabs where rAF pauses).
+    // Only the mounted live reply subscribes to draft and step updates.
     const assistantId = crypto.randomUUID();
     let streamedText = "";
-    let frame: { id: number; timer: boolean } | null = null;
-    let stepFrame: { id: number; timer: boolean } | null = null;
-    const scheduleUi = (fn: () => void): { id: number; timer: boolean } =>
-      typeof document !== "undefined" && document.hidden
-        ? { id: window.setTimeout(fn, 50), timer: true }
-        : { id: requestAnimationFrame(fn), timer: false };
-    const cancelUi = (handle: { id: number; timer: boolean } | null) => {
-      if (!handle) return;
-      if (handle.timer) clearTimeout(handle.id);
-      else cancelAnimationFrame(handle.id);
-    };
+    let textTimer: ReturnType<typeof setTimeout> | undefined;
+    let stepTimer: ReturnType<typeof setTimeout> | undefined;
     const steps = new Map<string, AgentStep>();
     const onStep = (step: AgentStep) => {
       if (!isCurrent()) return;
       steps.set(step.id, step);
-      if (!stepFrame) stepFrame = scheduleUi(() => {
-        stepFrame = null;
-        if (isCurrent() && live()) patchRun(runId, { activity: [...steps.values()] });
-      });
+      if (stepTimer === undefined) stepTimer = setTimeout(() => {
+        stepTimer = undefined;
+        if (isCurrent() && live()) liveReplies.update(runId, { activity: [...steps.values()] });
+      }, 40);
     };
     const onText = (text: string) => {
       options.onText?.(text);
       if (!isCurrent()) return;
       streamedText = text;
-      if (!frame) frame = scheduleUi(() => {
-        frame = null;
-        if (isCurrent() && live()) patchRun(runId, { draft: streamedText ? { id: assistantId, content: streamedText } : null });
-      });
+      if (textTimer === undefined) textTimer = setTimeout(() => {
+        textTimer = undefined;
+        if (isCurrent() && live()) liveReplies.update(runId, { draft: streamedText ? { id: assistantId, content: streamedText } : null });
+      }, 40);
     };
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     // Strip heavy client-only metadata (`activity`, `usage`, `cardState`) so long chats fit in `/api/agent` requests.
@@ -477,7 +463,7 @@ export function useBrainConversation(
         signal,
         onText,
         onStep,
-        onProgress: message => { if (isCurrent()) patchRun(runId, { progress: message }); options.onProgress?.(message); },
+        onProgress: message => { if (isCurrent() && live()) liveReplies.update(runId, { progress: message }); options.onProgress?.(message); },
         onSaved: (records, preferences, action, entityType, title) => {
           const before = latest.current;
           if (!before || !isCurrent()) return;
@@ -521,8 +507,16 @@ export function useBrainConversation(
     };
     try {
       const remote = await runsOnServer();
-      const googleTools = remote || options.externalTools ? undefined : await loadGoogleToolset();
-      const result = remote ? await runOnServer() : await AutonomousBrainAgent.execute(
+      const local = remote ? null : await Promise.all([
+        import("../services/agentDispatcher"),
+        import("../services/batchChanges"),
+        import("../services/brainTools"),
+        options.externalTools ? undefined : loadGoogleToolset(),
+      ]).then(([{ AutonomousBrainAgent }, { applyBatch }, tools, googleTools]) => ({
+        AutonomousBrainAgent, applyBatch, tools, googleTools,
+      }));
+      signal.throwIfAborted();
+      const result = local ? await local.AutonomousBrainAgent.execute(
         prompt,
         initial,
         initial.openRouterKey,
@@ -549,7 +543,7 @@ export function useBrainConversation(
             browser && router ? router.wrap(browserToolset(browser, { confirm: router.confirm, files: browserFiles(() => latest.current, () => user) })) : undefined,
             desktop && router ? router.wrap(desktopToolset()) : undefined,
             vault ? vaultToolset() : undefined,
-            googleTools),
+            local.googleTools),
           ...(browser || desktop ? { budget: BROWSER_BUDGET } : {}),
           // Turns that run here can ask the user live; Telegram and server turns ask in the reply instead.
           ask: options.ask ?? askUser,
@@ -566,7 +560,7 @@ export function useBrainConversation(
           onText,
           onStep,
           onProgress: (message) => {
-            if (isCurrent()) patchRun(runId, { progress: message });
+            if (isCurrent() && live()) liveReplies.update(runId, { progress: message });
             options.onProgress?.(message);
           },
           // Connected Google approvals go through the server action log; local record writes stay on the client.
@@ -596,9 +590,9 @@ export function useBrainConversation(
             const before = latest.current;
             if (!before || !isCurrent()) throw new Error("Account changed; action stopped.");
             const audits = mutations.map(mutation => ({ id: crypto.randomUUID(), timestamp: new Date().toISOString(), timeString: timestamp(),
-              action: mutation.action, entityType: mutation.type, entityTitle: recordTitle(mutation.record, "Note"), canUndo: true })).reverse(); // Newest first.
+              action: mutation.action, entityType: mutation.type, entityTitle: local.tools.recordTitle(mutation.record, "Note"), canUndo: true })).reverse(); // Newest first.
             const apply = (base: BrainState) => {
-              const next = applyBatch(base, mutations);
+              const next = local.applyBatch(base, mutations);
               return { ...next, auditLog: [...audits, ...(base.auditLog || [])].slice(0, 100) };
             };
             await persistBrainState(
@@ -630,7 +624,7 @@ export function useBrainConversation(
               action: mutation.action,
               entityType: mutation.type,
               entityTitle:
-                recordTitle(mutation.record, "Note"),
+                local.tools.recordTitle(mutation.record, "Note"),
               canUndo: true,
             };
             await persistBrainState(
@@ -639,7 +633,7 @@ export function useBrainConversation(
                 if (!current || !isCurrent())
                   throw new Error("Account changed; action stopped.");
                 if (mutation.expected) {
-                  const record = mutationRecords(current, mutation.type).find(
+                  const record = local.tools.mutationRecords(current, mutation.type).find(
                     (r) => r.id === mutation.record.id,
                   );
                   if (
@@ -650,7 +644,7 @@ export function useBrainConversation(
                     );
                 }
                 return {
-                  ...applyMutation(current, mutation),
+                  ...local.tools.applyMutation(current, mutation),
                   auditLog: [audit, ...(current.auditLog || [])].slice(0, 100),
                 };
               },
@@ -661,7 +655,7 @@ export function useBrainConversation(
                 let shown = saved;
                 try {
                   shown = {
-                    ...applyMutation(latest.current!, mutation),
+                    ...local.tools.applyMutation(latest.current!, mutation),
                     auditLog: [
                       audit,
                       ...(latest.current!.auditLog || []),
@@ -673,7 +667,11 @@ export function useBrainConversation(
             );
           },
         },
-      );
+      ) : await runOnServer();
+      // Hosted replies only need the local tool module when they include changes to summarize.
+      const recordTitle = local?.tools.recordTitle ?? (isCurrent() && result.actions.length
+        ? await import("../services/brainTools").then(tools => tools.recordTitle).catch(() => undefined)
+        : undefined);
       if (isCurrent()) {
         const assistant: AIMessage = {
           id: assistantId,
@@ -694,7 +692,7 @@ export function useBrainConversation(
           ...(result.actions?.length ? {
             actions: result.actions.map(m => {
               const { summary, details } = describeMutation(m.action, m);
-              const title = recordTitle(m.record, "Untitled");
+              const title = recordTitle?.(m.record, "Untitled") ?? "Untitled";
               return {
                 action: m.action,
                 type: m.type,
@@ -730,7 +728,7 @@ export function useBrainConversation(
           const request = new AbortController();
           followUpRequest.current = request;
           setFollowUps({ messageId: assistantId, items: [], loading: true });
-          const changes = result.actions.map(m => `${m.action}: ${recordTitle(m.record, "note")}`);
+          const changes = result.actions.map(m => `${m.action}: ${recordTitle?.(m.record, "note") ?? "note"}`);
           const earlierQuestions = initial.chatHistory.filter(m => m.role === "user").map(m => m.content);
           generateFollowUps(initial, { question: prompt, answer: result.queryAnswer, earlierQuestions, changes }, AbortSignal.any([request.signal, AbortSignal.timeout(15_000)]))
             .catch(() => [] as string[])
@@ -739,13 +737,14 @@ export function useBrainConversation(
       }
       return result;
     } finally {
-      cancelUi(frame);
-      cancelUi(stepFrame);
+      clearTimeout(textTimer);
+      clearTimeout(stepTimer);
       if (live()) {
         controllers.current.delete(runId);
         confirmResolvers.current.delete(runId);
         questionResolvers.current.delete(runId);
         nativeConfirms.current.delete(runId);
+        liveReplies.remove(runId);
         setRuns(previous => { const { [runId]: _, ...rest } = previous; return rest; });
       }
     }
@@ -814,9 +813,10 @@ export function useBrainConversation(
    * which re-checks the exact payload; local ones re-check that the record has not changed since.
    */
   const decideApproval = async (messageId: string, approvalId: string, decision: "approve" | "reject") => {
-    const current = latest.current;
-    const message = [...tempLatest.current, ...(current?.chatHistory || [])].find(m => m.id === messageId);
-    const approval = message?.approvals?.find(a => a.id === approvalId);
+    const findApproval = (state: BrainState | null) => [...tempLatest.current, ...(state?.chatHistory || [])]
+      .find(message => message.id === messageId)?.approvals?.find(item => item.id === approvalId);
+    let current = latest.current;
+    const approval = findApproval(current);
     if (!current || !approval || approval.status !== "pending") return;
     if (approval.remote) {
       try {
@@ -836,6 +836,12 @@ export function useBrainConversation(
       return;
     }
     if (decision === "reject") { setApproval(messageId, approvalId, { status: "rejected" }); return; }
+    const accountGeneration = generation.current;
+    const [{ applyMutation, mutationRecords, recordTitle }, { applyBatch }] = await Promise.all([
+      import("../services/brainTools"), import("../services/batchChanges"),
+    ]);
+    current = latest.current;
+    if (!current || accountGeneration !== generation.current || findApproval(current)?.status !== "pending") return;
     if (Array.isArray(approval.mutation)) {
       // A batch: every change is re-checked against the state the ones before it leave, then applied together.
       const mutations = approval.mutation as Mutation[];
@@ -877,7 +883,7 @@ export function useBrainConversation(
     if (current) publish({ ...current, chatHistory: update(current.chatHistory) });
   }, []);
   /** Saves changes made from a card as the user's own edits, with one undo point and an audit entry each. */
-  const commitFromCard = async (mutations: Mutation[], extra: (state: BrainState) => BrainState = s => s) => {
+  const commitFromCard = async ({ applyMutation, recordTitle }: typeof import("../services/brainTools"), mutations: Mutation[], extra: (state: BrainState) => BrainState = s => s) => {
     const current = latest.current;
     if (!current) throw new Error("Workspace is loading.");
     const apply = (base: BrainState): BrainState => {
@@ -896,19 +902,28 @@ export function useBrainConversation(
     });
   };
   const addCardTasks = async (messageId: string, block: number, spec: Extract<IrisUiSpec, { type: "checklist" }>, indexes: number[]) => {
+    const accountGeneration = generation.current;
+    const [tools, { prepareChecklistTasks }] = await Promise.all([
+      import("../services/brainTools"), import("../services/irisCards"),
+    ]);
     const current = latest.current;
-    if (!current) throw new Error("Workspace is loading.");
+    if (!current || accountGeneration !== generation.current) throw new Error("Workspace changed. Try again.");
     const message = [...tempLatest.current, ...current.chatHistory].find(m => m.id === messageId);
     const already = message?.cardState?.[block]?.added || {};
     const { mutations, added } = prepareChecklistTasks(current, spec, indexes.filter(index => already[index] === undefined));
     if (!mutations.length) return;
     const mark = (card: IrisCardState) => ({ ...card, added: { ...card.added, ...added } });
-    await commitFromCard(mutations, next => ({ ...next, chatHistory: withCardState(next.chatHistory, messageId, block, mark) }));
+    await commitFromCard(tools, mutations, next => ({ ...next, chatHistory: withCardState(next.chatHistory, messageId, block, mark) }));
     if (tempLatest.current.some(m => m.id === messageId)) { tempLatest.current = withCardState(tempLatest.current, messageId, block, mark); setTemporaryMessages(tempLatest.current); }
   };
   const changeFromCard = async (changes: CardChange[]) => {
-    if (!latest.current) throw new Error("Workspace is loading.");
-    await commitFromCard(prepareCardChanges(latest.current, changes));
+    const accountGeneration = generation.current;
+    const [tools, { prepareCardChanges }] = await Promise.all([
+      import("../services/brainTools"), import("../services/irisCards"),
+    ]);
+    const current = latest.current;
+    if (!current || accountGeneration !== generation.current) throw new Error("Workspace changed. Try again.");
+    await commitFromCard(tools, prepareCardChanges(current, changes));
   };
   const openId = temporary ? tempId.current : state?.conversationId || "";
   const openRun = openId ? runs[openId] : undefined;
@@ -923,9 +938,7 @@ export function useBrainConversation(
     busy: !!openRun,
     runningIds: Object.keys(runs),
     openId,
-    progress: openRun?.progress || "",
-    activity: openRun?.activity || [],
-    draft: openRun?.draft || null,
+    liveReplies,
     followUps,
     stop: () => stopRun(currentOpenId()),
     browserConfirm: openRun?.browserConfirm || null,

@@ -23,7 +23,6 @@ export interface UseIrisVoiceOptions {
 }
 
 const BAND_COUNT = 24;
-const ZERO_BANDS = new Array<number>(BAND_COUNT).fill(0);
 
 function resamplePcm(samples: Float32Array, fromRate: number, toRate: number): Int16Array {
   if (fromRate === toRate) {
@@ -87,9 +86,7 @@ export function useIrisVoice({
   const [interimTranscript, setInterimTranscript] = useState("");
   const finalRef = useRef("");
   const interimRef = useRef("");
-  const [silenceProgress, setSilenceProgress] = useState(0);
-  const [level, setLevel] = useState(0);
-  const [bands, setBands] = useState<number[]>(ZERO_BANDS);
+  const level = useRef(0);
   const [error, setError] = useState("");
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
@@ -157,8 +154,7 @@ export function useIrisVoice({
       cancelAnimationFrame(rafRef.current);
       rafRef.current = 0;
     }
-    setLevel(0);
-    setBands(ZERO_BANDS);
+    level.current = 0;
   }, []);
 
   const stopSpeakMeter = useCallback(() => {
@@ -167,8 +163,7 @@ export function useIrisVoice({
       speakRafRef.current = 0;
     }
     if (statusRef.current !== "listening") {
-      setLevel(0);
-      setBands(ZERO_BANDS);
+      level.current = 0;
     }
   }, []);
 
@@ -249,7 +244,6 @@ export function useIrisVoice({
         return;
       }
       const t = (performance.now() - startAt) / 1000;
-      const nextBands = new Array<number>(BAND_COUNT);
       let sum = 0;
       for (let i = 0; i < BAND_COUNT; i++) {
         const wave =
@@ -258,11 +252,9 @@ export function useIrisVoice({
           0.2 * Math.cos(t * 10.2 - i * 0.8) +
           0.12 * Math.sin(t * 3.4 + i * 0.25);
         const val = Math.max(0.1, Math.min(0.95, wave));
-        nextBands[i] = val;
         sum += val;
       }
-      setBands(nextBands);
-      setLevel(sum / BAND_COUNT);
+      level.current = sum / BAND_COUNT;
       speakRafRef.current = requestAnimationFrame(tick);
     };
     speakRafRef.current = requestAnimationFrame(tick);
@@ -484,7 +476,6 @@ export function useIrisVoice({
       const usingFallback = useFallbackSttRef.current;
 
       releaseMicResources();
-      setSilenceProgress(0);
 
       if (usingFallback) {
         if (commit) {
@@ -521,7 +512,6 @@ export function useIrisVoice({
     interimRef.current = "";
     setFinalTranscript("");
     setInterimTranscript("");
-    setSilenceProgress(0);
     heardSpeechRef.current = false;
     lastSpeechAtRef.current = Date.now();
     commitOnStopRef.current = true;
@@ -582,7 +572,6 @@ export function useIrisVoice({
           const tick = () => {
             if (listenSessionRef.current !== session) return;
             analyser.getByteFrequencyData(freqData);
-            const nextBands = new Array<number>(BAND_COUNT);
             let sum = 0;
             const binSpan = Math.max(1, Math.floor((freqData.length * 0.75) / BAND_COUNT));
             for (let i = 0; i < BAND_COUNT; i++) {
@@ -591,12 +580,10 @@ export function useIrisVoice({
                 binSum += freqData[Math.min(freqData.length - 1, i * binSpan + j)] || 0;
               }
               const norm = Math.min(1, (binSum / binSpan / 255) * 1.45);
-              nextBands[i] = norm;
               sum += norm;
             }
             const avgLevel = sum / BAND_COUNT;
-            setBands(nextBands);
-            setLevel(avgLevel);
+            level.current = avgLevel;
 
             if (avgLevel > 0.08) {
               if (useFallbackSttRef.current) heardSpeechRef.current = true;
@@ -689,7 +676,6 @@ export function useIrisVoice({
           if (listenSessionRef.current !== session || statusRef.current !== "listening") return;
           const text = `${finalRef.current} ${interimRef.current}`.trim();
           releaseMicResources();
-          setSilenceProgress(0);
           setStatusBoth("idle");
           setInterimTranscript("");
           interimRef.current = "";
@@ -710,18 +696,9 @@ export function useIrisVoice({
 
     silenceTimerRef.current = window.setInterval(() => {
       if (listenSessionRef.current !== session || statusRef.current !== "listening") return;
-      if (!prefsRef.current.autoSendSilence || !heardSpeechRef.current) {
-        setSilenceProgress(0);
-        return;
-      }
+      if (!prefsRef.current.autoSendSilence || !heardSpeechRef.current) return;
       const quietFor = Date.now() - lastSpeechAtRef.current;
       const targetMs = prefsRef.current.silenceMs;
-      if (quietFor < 300) {
-        setSilenceProgress(0);
-        return;
-      }
-      const pct = Math.min(1, (quietFor - 300) / Math.max(400, targetMs - 300));
-      setSilenceProgress(pct);
       if (quietFor >= targetMs) {
         stopListening(true);
       }
@@ -736,7 +713,6 @@ export function useIrisVoice({
     interimRef.current = "";
     setFinalTranscript("");
     setInterimTranscript("");
-    setSilenceProgress(0);
     if (statusRef.current === "listening") {
       releaseMicResources();
       setStatusBoth("idle");
@@ -769,11 +745,9 @@ export function useIrisVoice({
     ttsSupported,
     sttSupported,
     level,
-    bands,
     finalTranscript,
     interimTranscript,
     liveTranscript,
-    silenceProgress,
     error,
     clearError: () => setError(""),
     startListening,

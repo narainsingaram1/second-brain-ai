@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import {
   ArrowUpRight,
   ChevronDown,
@@ -25,8 +25,9 @@ import {
 } from "../utils/relatedContext";
 import { navigateToRecord } from "../utils/recordNavigation";
 import { RecordTypeIcon } from "./RecordMentionMenu";
-import { KnowledgeGraphView } from "./KnowledgeGraphView";
+import { PageLoading } from "./AppSkeleton";
 
+const KnowledgeGraphView = lazy(() => import("./KnowledgeGraphView").then(module => ({ default: module.KnowledgeGraphView })));
 function HighlightSnippet({ snippet, match }: { snippet: string; match: string }) {
   const cleanMatch = match
     .replace(/@\[([^\]\n]+)\]\(synapse:\/\/[a-z]+\/[^\s)]+\)/g, "$1")
@@ -62,10 +63,11 @@ export const NoteConnectionsFooter: React.FC<{
   onCreateLinkedNote,
   onLinkUnlinkedMention,
 }) => {
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
   const [unlinkedOpen, setUnlinkedOpen] = useState(true);
 
   const outgoing = useMemo(() => {
+    if (!open) return [];
     const raw = extractLinksFromText(content, state);
     const seen = new Set<string>();
     return raw.filter(link => {
@@ -74,12 +76,12 @@ export const NoteConnectionsFooter: React.FC<{
       seen.add(key);
       return true;
     });
-  }, [content, state]);
+  }, [open, content, state]);
 
   const { backlinks, unlinkedMentions } = useMemo(
-    () => findBacklinksAndMentions({ type: "knowledge", id: noteId, title: noteTitle }, state),
-    [noteId, noteTitle, state],
-  );
+    () => open ? findBacklinksAndMentions({ type: "knowledge", id: noteId, title: noteTitle }, state) : null,
+    [open, noteId, noteTitle, state],
+  ) ?? { backlinks: [], unlinkedMentions: [] };
 
   const openHit = (hit: BacklinkHit | UnlinkedMentionHit) => {
     if (hit.sourceType === "knowledge" && onOpenNoteById) {
@@ -96,7 +98,7 @@ export const NoteConnectionsFooter: React.FC<{
           {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           <Link2 size={14} />
           <span>Backlinks & Mentions</span>
-          <span className="nx-backlinks-count">{backlinks.length}</span>
+          {open && <span className="nx-backlinks-count">{backlinks.length}</span>}
           {unlinkedMentions.length > 0 && (
             <span className="nx-backlinks-unlinked-pill">{unlinkedMentions.length} unlinked</span>
           )}
@@ -298,13 +300,15 @@ export const RelatedContextPanel: React.FC<{
   return (
     <aside className="nx-context-panel" aria-label="Related context">
       {showMiniGraph && (
-        <KnowledgeGraphView
-          state={state}
-          initialFocusNodeId={`${current.type}:${current.id}`}
-          compact
-          onOpenNoteById={onOpenNoteById}
-          onOpenFullGraph={onOpenFullGraph}
-        />
+        <Suspense fallback={<PageLoading label="Loading knowledge graph…" />}>
+          <KnowledgeGraphView
+            state={state}
+            initialFocusNodeId={`${current.type}:${current.id}`}
+            compact
+            onOpenNoteById={onOpenNoteById}
+            onOpenFullGraph={onOpenFullGraph}
+          />
+        </Suspense>
       )}
 
       <div className="nx-ctx-section">

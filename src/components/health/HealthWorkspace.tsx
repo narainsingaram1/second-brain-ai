@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity, AlertTriangle, BedDouble, Calendar, Camera, Check, ChevronLeft, ChevronRight, Copy, Dumbbell, Footprints, HeartPulse, RefreshCw, Scale, Settings2, Sparkles, Tag, Upload, Utensils, X, Zap,
 } from "lucide-react";
@@ -14,16 +14,17 @@ import { managedAuthEnabled } from "../../services/managedAuth";
 import { cachedImageUrl, resolveImageUrl } from "../../services/noteImageStore";
 import { DialogBackdrop } from "../workspace/DialogBackdrop";
 import { ScoreRing, TimeChart, type ChartPoint } from "./HealthCharts";
-import { TrainingView } from "./training/TrainingView";
 import type { TrainingApi } from "./training/shared";
 import { fmtWeight, fromUnit, toUnit, type WeightUnit } from "../../utils/training";
 import { fromLengthUnit, normalizeProgressPhotos, poseLabel, toLengthUnit, type LengthUnit } from "../../utils/bodyProgress";
 import type { PreparedImage } from "../../utils/imageInput";
-import { BodyProgressView } from "./BodyProgressView";
-import { NutritionView } from "./nutrition/NutritionView";
 import { dailyNutritionSummary, normalizeCustomFoods, normalizeNutritionLogs } from "../../utils/nutrition";
 import "../../health.css";
+import { PageLoading } from "../AppSkeleton";
 
+const NutritionView = lazy(() => import("./nutrition/NutritionView").then(module => ({ default: module.NutritionView })));
+const BodyProgressView = lazy(() => import("./BodyProgressView").then(module => ({ default: module.BodyProgressView })));
+const TrainingView = lazy(() => import("./training/TrainingView").then(module => ({ default: module.TrainingView })));
 type Update = (update: (state: BrainState) => BrainState) => void;
 interface Props { state: BrainState; workspace: Workspace; onChange: Update; onAsk: (prompt: string, images?: PreparedImage[]) => void }
 type View = "today" | "nutrition" | "body" | "training" | "sleep" | "insights" | "trends" | "days";
@@ -382,6 +383,7 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
         </div>
       )}
 
+      <Suspense fallback={<PageLoading label="Loading health view…" />}>
       {view === "nutrition" ? (
         <NutritionView
           logs={state.nutritionLogs || []}
@@ -462,6 +464,8 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
           readOnly={showingSample}
         />
       )}
+
+      </Suspense>
 
       {importOpen && <ImportDialog lastDate={lastDate} onClose={() => setImportOpen(false)} onImport={applyImport}
         onDone={message => { setImportOpen(false); setNotice(message); }} onAutoSync={() => { setImportOpen(false); setSyncOpen(true); }} />}

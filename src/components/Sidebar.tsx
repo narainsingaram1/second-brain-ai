@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Layers, MessageCircle, PanelLeftClose, PanelLeftOpen, Plus, Settings2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { CheckSquare, ChevronRight, FileText, FolderOpen, Layers, MessageCircle, PanelLeftClose, PanelLeftOpen, Plus, Settings2, X } from "lucide-react";
 import type { Workspace } from "../types";
 import { PageBrowser } from "./PageBrowser";
 
@@ -9,6 +9,7 @@ interface SidebarProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
   onOpenSettings?: () => void;
+  onPrefetchPage?: (tab: string) => void;
   onNewChat: () => void;
   chatBusy?: boolean;
   history?: ReactNode;
@@ -17,8 +18,14 @@ interface SidebarProps {
   onCloseMobile?: () => void;
 }
 
+const shortcuts = [
+  { id: "tasks", label: "Tasks", Icon: CheckSquare },
+  { id: "knowledge", label: "Notes", Icon: FileText },
+  { id: "workspaces", label: "Workspaces", Icon: FolderOpen },
+];
+
 export function Sidebar({
-  activeTab, setActiveTab, collapsed, onToggleCollapse, onOpenSettings, onNewChat,
+  activeTab, setActiveTab, collapsed, onToggleCollapse, onOpenSettings, onPrefetchPage, onNewChat,
   chatBusy = false, history, workspaces = [], mobileOpen = false, onCloseMobile,
 }: SidebarProps) {
   const [pagesOpen, setPagesOpen] = useState(false);
@@ -33,12 +40,14 @@ export function Sidebar({
     };
   }, [mobileOpen]);
   const inChat = activeTab === "home" || activeTab === "copilot";
-  const onPages = !inChat && activeTab !== "settings";
-  const selectTab = (tab: string) => {
-    setPagesOpen(false);
+  const activeShortcut = activeTab.startsWith("workspace") ? "workspaces" : activeTab;
+  const onPages = !inChat && activeTab !== "settings" && !shortcuts.some(({ id }) => id === activeShortcut);
+  const closePages = useCallback(() => setPagesOpen(false), []);
+  const navigate = (tab: string) => {
     setActiveTab(tab);
     onCloseMobile?.();
   };
+  const selectTab = (tab: string) => { closePages(); navigate(tab); };
 
   return (
     <>
@@ -90,6 +99,15 @@ export function Sidebar({
             <MessageCircle size={17} strokeWidth={1.65} />
             {!collapsed && <span>Chat</span>}
           </button>
+          {shortcuts.map(({ id, label, Icon }) => (
+            <button key={id} type="button" title={label} aria-label={label}
+              aria-current={activeShortcut === id ? "page" : undefined}
+              onPointerEnter={event => { if (event.pointerType === "mouse") onPrefetchPage?.(id); }}
+              onFocus={() => onPrefetchPage?.(id)} onClick={() => selectTab(id)}>
+              <Icon size={17} strokeWidth={1.65} />
+              {!collapsed && <span>{label}</span>}
+            </button>
+          ))}
           <button
             type="button"
             className="sidebar-pages-toggle"
@@ -123,7 +141,7 @@ export function Sidebar({
         </div>
       </aside>
       {pagesOpen && <PageBrowser activeTab={activeTab} workspaces={workspaces}
-        onSelect={selectTab} onClose={() => setPagesOpen(false)} />}
+        onSelect={navigate} onPrefetch={onPrefetchPage} onClose={closePages} />}
     </>
   );
 }

@@ -53,6 +53,8 @@
   .page-browser-overlay::before, .page-browser { opacity: 0; }
   .page-browser { transform: translateY(-7px) scale(.985); }
 }
+.page-browser-overlay.is-closing { pointer-events: none; }
+
 .page-browser-overlay.is-closing::before {
   opacity: 0;
   transition-duration: 145ms;

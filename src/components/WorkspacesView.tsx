@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { lazy, Suspense, useState, useEffect } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import {
   ArrowLeft,
@@ -46,8 +46,6 @@ import {
 } from "../utils/workspaces";
 import { getLocalDateString } from "../utils/habitStreaks";
 import { DialogBackdrop } from "./workspace/DialogBackdrop";
-import { AcademicWorkspace } from "./academic/AcademicWorkspace";
-import { HealthWorkspace } from "./health/HealthWorkspace";
 import type { TaskActions } from "./academic/TasksPanel";
 import { studyOf } from "../utils/study";
 import { deleteDocumentTexts } from "../services/studyDocuments";
@@ -56,14 +54,17 @@ import { ApplicationOverview, ResumeDownload } from "./career/ApplicationOvervie
 import { ApplicationActions } from "./career/ApplicationActions";
 import { filterApplications, type ApplicationSort } from "../utils/careerApplications";
 import { resumeVersionLabel, withApplicationResume } from "../utils/resumes";
-import { NotesWorkspace } from "./NotesWorkspace";
 import { folderOfWorkspace } from "../utils/noteFolders";
 import type { KnowledgeItem, NoteFolder } from "../types";
 import type { UnlinkedMentionHit } from "../utils/noteLinks";
 import type { PreparedImage } from "../utils/imageInput";
 import "../workspaces.css";
 import "../career.css";
+import { PageLoading } from "./AppSkeleton";
 
+const NotesWorkspace = lazy(() => import("./NotesWorkspace").then(module => ({ default: module.NotesWorkspace })));
+const HealthWorkspace = lazy(() => import("./health/HealthWorkspace").then(module => ({ default: module.HealthWorkspace })));
+const AcademicWorkspace = lazy(() => import("./academic/AcademicWorkspace").then(module => ({ default: module.AcademicWorkspace })));
 type Update = (update: (state: BrainState) => BrainState) => void;
 interface Props {
   state: BrainState;
@@ -472,16 +473,20 @@ export function WorkspacesView({
             aria-labelledby={`ws-tab-${panel}`}
           >
             {panel === "overview" && workspace.template === "academic" && (
-              <AcademicWorkspace
-                state={state}
-                workspace={workspace}
-                onChange={onChange}
-                onAsk={onAsk}
-                taskActions={taskActions}
-              />
+              <Suspense fallback={<PageLoading label="Loading academic workspace…" />}>
+                <AcademicWorkspace
+                  state={state}
+                  workspace={workspace}
+                  onChange={onChange}
+                  onAsk={onAsk}
+                  taskActions={taskActions}
+                />
+              </Suspense>
             )}
             {panel === "overview" && workspace.template === "health" && (
-              <HealthWorkspace state={state} workspace={workspace} onChange={onChange} onAsk={onAsk} />
+              <Suspense fallback={<PageLoading label="Loading health workspace…" />}>
+                <HealthWorkspace state={state} workspace={workspace} onChange={onChange} onAsk={onAsk} />
+              </Suspense>
             )}
             {panel === "overview" &&
               workspace.template !== "academic" &&
@@ -1255,23 +1260,25 @@ function WorkspaceNotes({ state, workspace, actions }: { state: BrainState; work
   if (!folder) return <div className="ws-panel page-loading" role="status" aria-label="Preparing notes" style={{ minHeight: 240 }} />;
   return (
     <div className="ws-notes-browser">
-      <NotesWorkspace
-        key={folder.id}
-        rootFolderId={folder.id}
-        items={state.knowledgeItems}
-        folders={state.noteFolders || []}
-        workspaces={state.workspaces || []}
-        brainState={state}
-        onSaveNote={actions.onSaveNote}
-        onDeleteNote={actions.onDeleteNote}
-        onSaveFolder={actions.onSaveFolder}
-        onDeleteFolder={actions.onDeleteFolder}
-        onLinkUnlinkedMention={actions.onLinkUnlinkedMention}
-        onGenerateTasks={actions.onGenerateTasks}
-        onOpenInNotes={actions.onOpenFolder}
-        openRouterKey={state.openRouterKey}
-        selectedModel={state.selectedModel}
-      />
+      <Suspense fallback={<PageLoading label="Loading notes…" />}>
+        <NotesWorkspace
+          key={folder.id}
+          rootFolderId={folder.id}
+          items={state.knowledgeItems}
+          folders={state.noteFolders || []}
+          workspaces={state.workspaces || []}
+          brainState={state}
+          onSaveNote={actions.onSaveNote}
+          onDeleteNote={actions.onDeleteNote}
+          onSaveFolder={actions.onSaveFolder}
+          onDeleteFolder={actions.onDeleteFolder}
+          onLinkUnlinkedMention={actions.onLinkUnlinkedMention}
+          onGenerateTasks={actions.onGenerateTasks}
+          onOpenInNotes={actions.onOpenFolder}
+          openRouterKey={state.openRouterKey}
+          selectedModel={state.selectedModel}
+        />
+      </Suspense>
     </div>
   );
 }

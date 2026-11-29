@@ -1,11 +1,10 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUpRight, ChevronRight, Clock, Copy, FileText, Folder, FolderInput, FolderPlus, Home, LayoutGrid,
   Link2, List as ListIcon, Mic, Network, Palette, PanelLeft, Pencil, Pin, PinOff, Plus, Search, Trash2, X,
 } from "lucide-react";
 import type { BrainState, KnowledgeItem, NoteFolder, Workspace } from "../types";
 import { NoteEditor } from "./NoteEditor";
-import { KnowledgeGraphView } from "./KnowledgeGraphView";
 import { useLectureRecorder } from "../hooks/useLectureRecorder";
 import { FolderModal } from "./FolderModal";
 import { FolderTree, RenameInput, WorkspaceGlyph, type DropBinding } from "./notes/FolderTree";
@@ -13,8 +12,10 @@ import { Menu, MenuDivider, MenuItem, MoveToList, byName } from "./notes/Menu";
 import { folderMoveBlocked, folderPath, subtreeIds } from "../utils/noteFolders";
 import "../notes.css";
 import { stripNoteImages } from "../utils/noteImages";
-import { extractLinksFromText, type UnlinkedMentionHit } from "../utils/noteLinks";
+import { extractNoteLinks, type UnlinkedMentionHit } from "../utils/noteLinks";
+import { PageLoading } from "./AppSkeleton";
 
+const KnowledgeGraphView = lazy(() => import("./KnowledgeGraphView").then(module => ({ default: module.KnowledgeGraphView })));
 interface NotesWorkspaceProps {
   items: KnowledgeItem[];
   folders: NoteFolder[];
@@ -346,10 +347,13 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   );
 
   // Outgoing + incoming link count per note, so connected notes show a quiet link counter
+  const linkedNotes = brainState?.knowledgeItems;
   const linkCounts = useMemo(() => {
+    // Only note destinations affect these counts.
+    const linkState = linkedNotes ? { knowledgeItems: linkedNotes } : undefined;
     const map = new Map<string, number>();
     for (const n of items) {
-      const links = extractLinksFromText(n.content, brainState);
+      const links = extractNoteLinks(n, linkState);
       if (links.length) map.set(n.id, (map.get(n.id) || 0) + links.length);
       for (const link of links) {
         if (link.type === "knowledge" && link.id && link.id !== n.id) {
@@ -358,7 +362,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
       }
     }
     return map;
-  }, [items, brainState]);
+  }, [items, linkedNotes]);
 
   const openNoteById = (id: string) => {
     const found = itemsRef.current.find(n => n.id === id);
@@ -653,11 +657,13 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
         </header>
 
         {view.kind === "graph" && !query && brainState ? (
-          <KnowledgeGraphView
-            state={brainState}
-            initialFocusNodeId={graphFocusId}
-            onOpenNoteById={openNoteById}
-          />
+          <Suspense fallback={<PageLoading label="Loading knowledge graph…" />}>
+            <KnowledgeGraphView
+              state={brainState}
+              initialFocusNodeId={graphFocusId}
+              onOpenNoteById={openNoteById}
+            />
+          </Suspense>
         ) : <>
         <div className="nx-toolbar">
           <span className="nx-hint">{drag ? "Drop on a folder to move it there" : "Drag notes and folders onto a folder to move them"}</span>

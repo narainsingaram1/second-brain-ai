@@ -219,6 +219,20 @@ test('backlinks, unlinked mentions, trigger detection, related context and knowl
   assert.ok(graph.edges.some(e => e.kind === 'structure' && e.source === 'course:c-1' && e.target === 'task:t-1'));
 });
 
+test('cached note links resolve against the latest titles and IDs after rename or deletion', async () => {
+  const { extractNoteLinks } = await server.ssrLoadModule('/src/utils/noteLinks.ts');
+  const source = { id: 'source', title: 'Source', content: '[[Target|Alias]] and @[Saved](synapse://knowledge/destination) and `[[ignored]]`.' };
+  const target = { id: 'destination', title: 'Target' };
+  const state = { knowledgeItems: [source, target] };
+  assert.deepEqual(extractNoteLinks(source, state).map(link => link.id), ['destination', 'destination']);
+
+  const renamed = { knowledgeItems: [source, { ...target, title: 'Renamed' }] };
+  const [wiki, mention] = extractNoteLinks(source, renamed);
+  assert.equal(wiki.id, null);
+  assert.equal(wiki.label, 'Alias');
+  assert.equal(mention.label, 'Renamed');
+  assert.equal(extractNoteLinks(source, { knowledgeItems: [source] })[1].unresolved, true);
+});
 test('embedded whiteboards round-trip in Markdown, compact strokes, hit-test cleanly, and stay out of AI payloads', async () => {
   const {
     parseWhiteboardAlt,

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { REFERENCE_TYPES } from "../utils/chatPresentation";
 import { LINKABLE_TYPES, resolveWikiTarget, type LinkTargetType } from "../utils/noteLinks";
@@ -6,6 +6,7 @@ import type { BrainState } from "../types";
 
 interface MarkdownViewProps {
   content: string;
+  incremental?: boolean;
   renderReference?: (type: string, id: string, before: string) => React.ReactNode;
   brainState?: BrainState | null;
   onNavigateRecord?: (type: LinkTargetType, id: string | null, label: string) => void;
@@ -119,18 +120,38 @@ function tokenizeInline(text: string): InlineToken[] {
   return tokens;
 }
 
-function parseMarkdownBlocks(content: string): MarkdownBlock[] {
-  const lines = content.split("\n");
-  const blocks: MarkdownBlock[] = [];
+interface MarkdownPrefix {
+  text: string;
+  lineCount: number;
+  fenceCount: number;
+  blocks: MarkdownBlock[];
+}
+
+export function parseMarkdownBlocks(content: string, cache?: { prefix?: MarkdownPrefix }): MarkdownBlock[] {
+  const prefix = cache?.prefix && content.startsWith(cache.prefix.text) ? cache.prefix : undefined;
+  const start = prefix?.text.length ?? 0;
+  const lines = content.slice(start).split("\n");
+  const blocks = prefix ? [...prefix.blocks] : [];
+  const lineOffsets = [start];
+  if (cache) {
+    for (let i = 0; i < lines.length; i++) lineOffsets.push(lineOffsets[i] + lines[i].length + 1);
+  }
+  let stable = { offset: start, lineCount: prefix?.lineCount ?? 0, fenceCount: prefix?.fenceCount ?? 0, blockCount: blocks.length };
 
   let inCodeBlock = false;
   let codeBlockLanguage = "";
   let codeBlockLines: string[] = [];
   let codeBlockStartIdx = 0;
-  let fenceCount = 0;
+  let fenceCount = prefix?.fenceCount ?? 0;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
+    const lineIndex = (prefix?.lineCount ?? 0) + i;
+    // Leave the last two lines open for incomplete text and table-header lookahead.
+    // The loop skips whole tables, so a snapshot never starts in a table or an open fence.
+    if (cache && !inCodeBlock && i <= lines.length - 2) {
+      stable = { offset: lineOffsets[i], lineCount: lineIndex, fenceCount, blockCount: blocks.length };
+    }
 
     if (line.trim().startsWith("```")) {
       if (inCodeBlock) {
@@ -150,7 +171,7 @@ function parseMarkdownBlocks(content: string): MarkdownBlock[] {
         inCodeBlock = true;
         codeBlockLanguage = line.trim().slice(3).trim();
         codeBlockLines = [];
-        codeBlockStartIdx = i;
+        codeBlockStartIdx = lineIndex;
       }
       continue;
     }
@@ -173,7 +194,7 @@ function parseMarkdownBlocks(content: string): MarkdownBlock[] {
         const alignments = separators.map(sep => (sep.startsWith(":") && sep.endsWith(":") ? "center" : sep.endsWith(":") ? "right" : "left") as "left" | "center" | "right");
         blocks.push({
           kind: "table",
-          key: `table-${i}`,
+          key: `table-${lineIndex}`,
           headers: headers.map(tokenizeInline),
           rows: rows.map(row => headers.map((_, index) => tokenizeInline(row[index] || ""))),
           alignments,
@@ -183,33 +204,33 @@ function parseMarkdownBlocks(content: string): MarkdownBlock[] {
       }
     }
 
-    if (!trimmed) { blocks.push({ kind: "empty", key: `empty-${i}` }); continue; }
-    if (trimmed === "---" || trimmed === "***" || trimmed === "___") { blocks.push({ kind: "hr", key: `hr-${i}` }); continue; }
-    if (line.startsWith("# ")) { blocks.push({ kind: "heading", key: `h1-${i}`, level: 1, tokens: tokenizeInline(line.slice(2)) }); continue; }
-    if (line.startsWith("## ")) { blocks.push({ kind: "heading", key: `h2-${i}`, level: 2, tokens: tokenizeInline(line.slice(3)) }); continue; }
-    if (line.startsWith("### ")) { blocks.push({ kind: "heading", key: `h3-${i}`, level: 3, tokens: tokenizeInline(line.slice(4)) }); continue; }
-    if (line.startsWith("#### ")) { blocks.push({ kind: "heading", key: `h4-${i}`, level: 4, tokens: tokenizeInline(line.slice(5)) }); continue; }
-    if (line.startsWith("> ")) { blocks.push({ kind: "quote", key: `quote-${i}`, tokens: tokenizeInline(line.slice(2)) }); continue; }
+    if (!trimmed) { blocks.push({ kind: "empty", key: `empty-${lineIndex}` }); continue; }
+    if (trimmed === "---" || trimmed === "***" || trimmed === "___") { blocks.push({ kind: "hr", key: `hr-${lineIndex}` }); continue; }
+    if (line.startsWith("# ")) { blocks.push({ kind: "heading", key: `h1-${lineIndex}`, level: 1, tokens: tokenizeInline(line.slice(2)) }); continue; }
+    if (line.startsWith("## ")) { blocks.push({ kind: "heading", key: `h2-${lineIndex}`, level: 2, tokens: tokenizeInline(line.slice(3)) }); continue; }
+    if (line.startsWith("### ")) { blocks.push({ kind: "heading", key: `h3-${lineIndex}`, level: 3, tokens: tokenizeInline(line.slice(4)) }); continue; }
+    if (line.startsWith("#### ")) { blocks.push({ kind: "heading", key: `h4-${lineIndex}`, level: 4, tokens: tokenizeInline(line.slice(5)) }); continue; }
+    if (line.startsWith("> ")) { blocks.push({ kind: "quote", key: `quote-${lineIndex}`, tokens: tokenizeInline(line.slice(2)) }); continue; }
 
     const taskMatch = line.match(/^(\s*)[-*]\s+\[([ xX])\]\s+(.*)$/);
     if (taskMatch) {
-      blocks.push({ kind: "task", key: `task-${i}`, lineNum: i, checked: taskMatch[2].toLowerCase() === "x", tokens: tokenizeInline(taskMatch[3]) });
+      blocks.push({ kind: "task", key: `task-${lineIndex}`, lineNum: lineIndex, checked: taskMatch[2].toLowerCase() === "x", tokens: tokenizeInline(taskMatch[3]) });
       continue;
     }
 
     const listMatch = line.match(/^(\s*)[-*]\s+(.*)$/);
     if (listMatch) {
-      blocks.push({ kind: "bullet", key: `bullet-${i}`, tokens: tokenizeInline(listMatch[2]) });
+      blocks.push({ kind: "bullet", key: `bullet-${lineIndex}`, tokens: tokenizeInline(listMatch[2]) });
       continue;
     }
 
     const numMatch = line.match(/^(\s*)(\d+)\.\s+(.*)$/);
     if (numMatch) {
-      blocks.push({ kind: "numbered", key: `num-${i}`, number: numMatch[2], tokens: tokenizeInline(numMatch[3]) });
+      blocks.push({ kind: "numbered", key: `num-${lineIndex}`, number: numMatch[2], tokens: tokenizeInline(numMatch[3]) });
       continue;
     }
 
-    blocks.push({ kind: "paragraph", key: `p-${i}`, tokens: tokenizeInline(line) });
+    blocks.push({ kind: "paragraph", key: `p-${lineIndex}`, tokens: tokenizeInline(line) });
   }
 
   if (inCodeBlock) {
@@ -224,11 +245,20 @@ function parseMarkdownBlocks(content: string): MarkdownBlock[] {
     });
   }
 
+  if (cache) {
+    cache.prefix = {
+      text: content.slice(0, stable.offset),
+      lineCount: stable.lineCount,
+      fenceCount: stable.fenceCount,
+      blocks: blocks.slice(0, stable.blockCount),
+    };
+  }
   return blocks;
 }
 
 const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
   content,
+  incremental = false,
   className = "",
   onToggleCheckbox,
   renderReference,
@@ -237,7 +267,11 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
   renderFence,
 }) => {
   const [copiedBlock, setCopiedBlock] = useState<number | null>(null);
-  const blocks = useMemo(() => parseMarkdownBlocks(content), [content]);
+  const cache = useRef<{ prefix?: MarkdownPrefix }>({});
+  const blocks = useMemo(() => {
+    if (!incremental) cache.current.prefix = undefined;
+    return parseMarkdownBlocks(content, incremental ? cache.current : undefined);
+  }, [content, incremental]);
 
   const handleCopyCode = (code: string, idx: number) => {
     navigator.clipboard.writeText(code);

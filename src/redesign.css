@@ -1050,3 +1050,5 @@ kbd {
     opacity: 1 !important;
   }
 }
+
+.workspace-loading { margin: 16px 0; color: var(--workspace-muted); font-size: 14px; }

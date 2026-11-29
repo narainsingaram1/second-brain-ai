@@ -339,10 +339,31 @@ export function searchLinkCandidates(
   return ranked;
 }
 
+type LinkState = Partial<BrainState>;
+
+const noteIndexes = new WeakMap<KnowledgeItem[], { byId: Map<string, KnowledgeItem>; byTitle: Map<string, KnowledgeItem> }>();
+
+function noteIndex(notes: KnowledgeItem[] | undefined) {
+  if (!notes) return undefined;
+  let index = noteIndexes.get(notes);
+  if (!index) {
+    const byId = new Map<string, KnowledgeItem>();
+    const byTitle = new Map<string, KnowledgeItem>();
+    for (const note of notes) {
+      const title = normalizeLinkTitle(noteTitleOf(note));
+      if (!byTitle.has(title)) byTitle.set(title, note);
+      if (!byId.has(note.id)) byId.set(note.id, note);
+    }
+    index = { byId, byTitle };
+    noteIndexes.set(notes, index);
+  }
+  return index;
+}
+
 /** Resolves a `[[Wiki-Link]]` string (`Title`, `Title|Alias`, or `type:id|Label`) against live state. */
 export function resolveWikiTarget(
   rawInner: string,
-  state: BrainState | null | undefined,
+  state: LinkState | null | undefined,
 ): { type: LinkTargetType; id: string | null; label: string; unresolved: boolean } {
   const trimmed = rawInner.trim();
   const typed = /^([a-z]+):([^|\s]+)\|(.+)$/.exec(trimmed);
@@ -359,7 +380,7 @@ export function resolveWikiTarget(
   const displayLabel = (pipeIdx >= 0 ? trimmed.slice(pipeIdx + 1) : targetName).trim() || targetName;
   const norm = normalizeLinkTitle(targetName);
 
-  const noteMatch = (state?.knowledgeItems || []).find(n => normalizeLinkTitle(noteTitleOf(n)) === norm);
+  const noteMatch = noteIndex(state?.knowledgeItems)?.byTitle.get(norm);
   if (noteMatch) {
     return { type: "knowledge", id: noteMatch.id, label: displayLabel, unresolved: false };
   }
@@ -376,7 +397,7 @@ export function resolveWikiTarget(
 }
 
 export function resolveRecordByTypeAndId(
-  state: BrainState | null | undefined,
+  state: LinkState | null | undefined,
   type: LinkTargetType | string,
   id: string | null | undefined,
 ): { title: string; subtitle?: string } | null {
@@ -384,7 +405,7 @@ export function resolveRecordByTypeAndId(
   const study = studyOf(state);
   switch (type) {
     case "knowledge": {
-      const n = state.knowledgeItems?.find(k => k.id === id);
+      const n = noteIndex(state.knowledgeItems)?.byId.get(id);
       return n ? { title: noteTitleOf(n), subtitle: n.updatedAt?.slice(0, 10) || n.startDate } : null;
     }
     case "task": {
@@ -426,53 +447,52 @@ export function resolveRecordByTypeAndId(
   }
 }
 
-/** Extracts all `[[wiki]]` and `@[label](synapse://type/id)` links from Markdown/text outside code spans. */
-export function extractLinksFromText(
-  text: string | undefined,
-  state?: BrainState | null,
-): ExtractedLink[] {
-  if (!text) return [];
-  const cleanText = text;
-  const blocked = codeRanges(cleanText);
-  const links: ExtractedLink[] = [];
+type ParsedLink = { raw: string; start: number; end: number; label: string; target?: { type: LinkTargetType; id: string } };
+
+function parseLinks(text: string | undefined): ParsedLink[] {
+  if (!text || (!text.includes("[[") && !text.includes("synapse://"))) return [];
+  const blocked = codeRanges(text);
+  const links: ParsedLink[] = [];
   const pattern = /@\[([^\]\n]+)\]\(synapse:\/\/([a-z]+)\/([^\s)]+)\)|\[\[([^\[\]\n]+?)\]\]/g;
-  let match: RegExpExecArray | null;
-
-  while ((match = pattern.exec(cleanText)) !== null) {
+  for (const match of text.matchAll(pattern)) {
     const start = match.index;
-    const end = start + match[0].length;
+    const raw = match[0];
+    const end = start + raw.length;
     if (insideRanges(start, end, blocked)) continue;
-
-    if (match[1] && match[2] && match[3]) {
+    if (match[4]) {
+      links.push({ raw, start, end, label: match[4] });
+    } else {
       const type = match[2] as LinkTargetType;
-      if (!LINKABLE_TYPES.includes(type)) continue;
-      const id = match[3].trim();
-      const resolved = resolveRecordByTypeAndId(state, type, id);
-      links.push({
-        raw: match[0],
-        syntax: "mention",
-        type,
-        id,
-        label: resolved?.title || match[1].trim(),
-        unresolved: state ? !resolved : false,
-        start,
-        end,
-      });
-    } else if (match[4]) {
-      const resolved = resolveWikiTarget(match[4], state);
-      links.push({
-        raw: match[0],
-        syntax: "wiki",
-        type: resolved.type,
-        id: resolved.id,
-        label: resolved.label,
-        unresolved: resolved.unresolved,
-        start,
-        end,
-      });
+      if (LINKABLE_TYPES.includes(type)) {
+        links.push({ raw, start, end, label: match[1].trim(), target: { type, id: match[3].trim() } });
+      }
     }
   }
   return links;
+}
+
+function resolveLinks(links: ParsedLink[], state?: LinkState | null): ExtractedLink[] {
+  return links.map(({ raw, start, end, label, target }) => {
+    if (!target) return { raw, start, end, syntax: "wiki", ...resolveWikiTarget(label, state) };
+    const record = resolveRecordByTypeAndId(state, target.type, target.id);
+    return { raw, start, end, syntax: "mention", ...target, label: record?.title || label, unresolved: !!state && !record };
+  });
+}
+
+/** Extracts wiki links and record mentions outside code spans. */
+export function extractLinksFromText(text: string | undefined, state?: LinkState | null): ExtractedLink[] {
+  return resolveLinks(parseLinks(text), state);
+}
+
+const parsedNoteLinks = new WeakMap<KnowledgeItem, ParsedLink[]>();
+
+export function extractNoteLinks(note: KnowledgeItem, state?: LinkState | null): ExtractedLink[] {
+  let links = parsedNoteLinks.get(note);
+  if (!links) {
+    links = parseLinks(note.content);
+    parsedNoteLinks.set(note, links);
+  }
+  return resolveLinks(links, state);
 }
 
 /** Formats a chosen autocomplete candidate into clean Markdown syntax. */
@@ -539,6 +559,7 @@ export function findBacklinksAndMentions(
     field: "content" | "description" | "notes";
     text: string;
     canUnlinkScan: boolean;
+    note?: KnowledgeItem;
   };
 
   const sources: SourceText[] = [];
@@ -549,6 +570,7 @@ export function findBacklinksAndMentions(
     sources.push({
       sourceType: "knowledge",
       sourceId: n.id,
+      note: n,
       sourceTitle: noteTitleOf(n),
       sourceMeta: "Note",
       sourceDate: (n.updatedAt || n.startDate || "").slice(0, 10),
@@ -624,8 +646,7 @@ export function findBacklinksAndMentions(
     : null;
 
   for (const src of sources) {
-    const extracted = extractLinksFromText(src.text, state);
-    const linkedRanges: Array<[number, number]> = extracted.map(l => [l.start, l.end]);
+    const extracted = src.note ? extractNoteLinks(src.note, state) : extractLinksFromText(src.text, state);
 
     for (const link of extracted) {
       if (linkPointsToTarget(link, target.type, target.id, targetTitleNorm)) {
@@ -645,9 +666,11 @@ export function findBacklinksAndMentions(
     }
 
     if (!titleRegex || !src.canUnlinkScan) continue;
+    titleRegex.lastIndex = 0;
+    if (!titleRegex.test(src.text)) continue;
 
     // Exclude markdown image syntax, markdown link destinations, headings, and existing code/link spans
-    const blocked: Array<[number, number]> = [...codeRanges(src.text), ...linkedRanges];
+    const blocked: Array<[number, number]> = [...codeRanges(src.text), ...extracted.map(link => [link.start, link.end] as [number, number])];
     const extraMask = /!\[[^\]]*\]\([^)]*\)|\[[^\]]+\]\([^)]*\)|^#{1,6}\s+[^\n]+/gm;
     let m: RegExpExecArray | null;
     while ((m = extraMask.exec(src.text)) !== null) {

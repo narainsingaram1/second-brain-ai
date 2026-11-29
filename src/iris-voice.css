@@ -546,3 +546,13 @@
     transition: none;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .iris-voice-orb[data-phase="idle"]:not([data-paused]) .iris-orb-halo {
+    animation: iris-idle-glow 5s ease-in-out infinite alternate;
+  }
+}
+@keyframes iris-idle-glow {
+  from { opacity: .62; transform: scale(.98); }
+  to { opacity: .93; transform: scale(1.05); }
+}
