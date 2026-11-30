@@ -1,9 +1,10 @@
 import { queryOpenRouter } from "../services/openrouter";
+import { DEFAULT_PROVIDER_BASE, providerBase } from "../services/providerTransport";
 import React, { useState, useEffect, useRef, lazy, Suspense, useLayoutEffect, useCallback, useMemo, startTransition } from "react";
 import { BrainState, KnowledgeItem, NoteFolder, WhiteboardScene } from "../types";
 import { folderPath } from "../utils/noteFolders";
 import { createPortal, flushSync } from "react-dom";
-import type { NoteRichTextHandle } from "./NoteRichText";
+import type { NoteAutocompleteStatus, NoteRichTextHandle } from "./NoteRichText";
 import { hideNoteImages, restoreNoteImages, stripNoteImages } from "../utils/noteImages";
 import { clipboardMathText, convertMathFormat, normalizeMathMarkdown, replaceTextareaSelection, type MathDelimiterStyle } from "../utils/math";
 import { extractWhiteboardIds } from "../utils/whiteboard";
@@ -45,6 +46,7 @@ import {
   Mic,
   Network,
   Sigma,
+  Sparkles,
 } from "lucide-react";
 
 interface NoteEditorProps {
@@ -66,6 +68,20 @@ interface NoteEditorProps {
 }
 
 type EditorMode = "write" | "source" | "preview";
+const AUTOCOMPLETE_STATUS: Record<NoteAutocompleteStatus, string> = {
+  idle: "Autocomplete on",
+  loading: "Suggesting…",
+  ready: "Tab to accept",
+  empty: "No suggestion",
+  auth: "Check your OpenRouter key in Settings",
+  "rate-limited": "OpenRouter free rate limit reached",
+  "account-limit": "Check your OpenRouter account limits",
+  busy: "OpenRouter is temporarily busy",
+  timeout: "Suggestion timed out",
+  network: "Couldn't connect to OpenRouter",
+  unavailable: "Free model unavailable",
+  error: "OpenRouter rejected the request",
+};
 
 export const NoteEditor: React.FC<NoteEditorProps> = ({
   note,
@@ -107,6 +123,23 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [isAILoading, setIsAILoading] = useState(false);
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const autocompletePreference = `synapse.noteAutocomplete:${brainState?.userId || "local"}`;
+  const [autocompleteAccount, setAutocompleteAccount] = useState(() => {
+    try { return localStorage.getItem(autocompletePreference) === "1" ? autocompletePreference : null; }
+    catch { return null; }
+  });
+  const autocompleteEnabled = autocompleteAccount === autocompletePreference;
+  const autocompleteKey = providerBase() === DEFAULT_PROVIDER_BASE ? openRouterKey?.trim() : undefined;
+  const [autocompleteStatus, setAutocompleteStatus] = useState<NoteAutocompleteStatus>("idle");
+  const autocompleteLabel = !autocompleteKey ? "Autocomplete needs OpenRouter"
+    : !autocompleteEnabled ? "Autocomplete off" : AUTOCOMPLETE_STATUS[autocompleteStatus];
+  const toggleAutocomplete = () => {
+    const enabled = !autocompleteEnabled;
+    setAutocompleteAccount(enabled ? autocompletePreference : null);
+    setAutocompleteStatus("idle");
+    try { localStorage.setItem(autocompletePreference, enabled ? "1" : "0"); } catch { /* Device preference. */ }
+    setAiMenuOpen(false);
+  };
   const [contextOpen, setContextOpen] = useState(() => {
     try { const saved = localStorage.getItem("synapse.noteContextOpen"); return saved ? saved === "1" : typeof window !== "undefined" ? window.innerWidth >= 1180 : false; } catch { return false; }
   });
@@ -174,7 +207,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     editorRootRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") { event.preventDefault(); setIsFullscreen(false); }
-      if (event.key === "Tab") {
+      if (event.key === "Tab" && !event.defaultPrevented) {
         const controls = Array.from(editorRootRef.current?.querySelectorAll<HTMLElement>(
           'button:not(:disabled), input, select, textarea, [contenteditable="true"], [tabindex="0"]'
         ) || []).filter(el => el.getClientRects().length > 0);
@@ -648,6 +681,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             <button
               onClick={() => setAiMenuOpen(!aiMenuOpen)}
               disabled={isAILoading}
+              aria-expanded={aiMenuOpen}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-raised hover:bg-slate-100 dark:bg-raised dark:hover:bg-slate-800 text-muted dark:text-slate-400 text-xs font-bold transition-colors shadow-xs"
             >
               {isAILoading ? (
@@ -660,6 +694,21 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
             {aiMenuOpen && (
               <div className="absolute right-0 mt-2 w-56 max-w-[calc(100vw-32px)] bg-panel rounded-2xl border border-line shadow-xl p-1.5 z-40 flex flex-col gap-1 text-xs font-semibold animate-fade-in">
+                <button
+                  type="button"
+                  onClick={toggleAutocomplete}
+                  disabled={!autocompleteKey && !autocompleteEnabled}
+                  aria-pressed={autocompleteEnabled}
+                  className="flex items-start gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors disabled:opacity-60"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-muted shrink-0" />
+                  <span>
+                    Autocomplete{autocompleteEnabled ? " · On" : " · Off"}
+                    <span className="block mt-1 font-normal text-muted">
+                      {autocompleteKey ? "Uses Gemma 4 on OpenRouter’s free tier. Sends relevant excerpts as you write. Tab accepts a suggestion." : "Configure OpenRouter in AI Settings."}
+                    </span>
+                  </span>
+                </button>
                 <button
                   onClick={() => runAIAssistant("summarize")}
                   className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors"
@@ -882,7 +931,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             <TranscriptView transcript={note.transcript!} durationSec={note.recording?.durationSec} generating={generating} onRegenerate={regenerate} onDelete={deleteTranscript} />
           ) : <>
           <div className="note-reading-controls">
-            <span>{mode === "write" ? "Live editing" : mode === "source" ? "Markdown source" : "Reading view"}</span>
+            {mode === "write" && !generating ? <span role="status">{autocompleteLabel}</span>
+              : <span>{mode === "source" ? "Markdown source" : mode === "preview" ? "Reading view" : "Generating notes…"}</span>}
             <label>Text size
               <select aria-label="Note text size" value={textSize} onChange={e => setTextSize(Number(e.target.value))}>
                 <option value="16">16</option><option value="18">18</option><option value="20">20</option><option value="22">22</option>
@@ -920,6 +970,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 readOnly={mode === "preview" || generating}
                 brainState={brainState}
                 noteId={note.id}
+                autocomplete={autocompleteEnabled && autocompleteKey ? {
+                  apiKey: autocompleteKey, title, tags, onStatus: setAutocompleteStatus,
+                } : undefined}
                 whiteboards={whiteboards}
                 onSaveWhiteboard={handleSaveWhiteboard}
                 onOpenRecordLink={handleOpenRecordLink}

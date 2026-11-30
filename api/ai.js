@@ -957,12 +957,17 @@ function aiHandlers(deps = productionDeps, upstream = (...args) => fetch(...args
 			},
 			...endpoint === "models" ? {} : { body: JSON.stringify(body) }
 		});
+		const headers = new Headers({
+			"Content-Type": response.headers.get("content-type") || "application/json",
+			"Cache-Control": "no-store"
+		});
+		for (const name of ["Retry-After", "X-RateLimit-Reset"]) {
+			const value = response.headers.get(name);
+			if (value) headers.set(name, value);
+		}
 		return new Response(response.body, {
 			status: response.status,
-			headers: {
-				"Content-Type": response.headers.get("content-type") || "application/json",
-				"Cache-Control": "no-store"
-			}
+			headers
 		});
 	}) };
 }

@@ -8,8 +8,93 @@ import { owner, other } from './helpers/supabaseDb.mjs';
 const server = await createServer({ cacheDir: '/private/tmp/synapse-notes-tests', configFile: false, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
 after(() => server.close());
 const { noteExtensions } = await server.ssrLoadModule('/src/components/noteExtensions.ts');
+const { completeNote, parseNoteCompletion, NOTE_AUTOCOMPLETE_MODEL } = await server.ssrLoadModule('/src/services/noteAutocomplete.ts');
 const manager = new MarkdownManager({ extensions: noteExtensions() });
 const allNodes = node => [node, ...(node.content || []).flatMap(allNodes)];
+
+test('autocomplete preserves cursor spacing and skips invalid and repeated output', () => {
+  const completion = (text, before, after = '') => parseNoteCompletion(JSON.stringify({ text }), { before, after });
+  assert.equal(completion(' review the draft.', 'We should'), ' review the draft.');
+  assert.equal(completion('iew the draft.', 'We should rev'), 'iew the draft.');
+  assert.equal(completion(' review', 'We should ', 'the draft'), 'review ');
+  assert.equal(completion(' review the draft.', 'We should', '.'), ' review the draft');
+  assert.equal(completion(' review the draft', 'We should', ' review the draft before launch'), '');
+  assert.equal(completion('We should', 'We should'), '');
+  assert.equal(completion(' first line\nsecond line', 'We should'), '');
+  assert.equal(parseNoteCompletion('No response received.', { before: 'We should', after: '' }), '');
+  assert.equal(parseNoteCompletion('review the draft.', { before: 'We should', after: '' }), ' review the draft.');
+  assert.equal(parseNoteCompletion("Here is a continuation: review the draft.", { before: 'We should', after: '' }), '');
+  assert.equal(parseNoteCompletion('{"text":', { before: 'We should', after: '' }), '');
+});
+
+test('autocomplete sends bounded context to the dedicated free model with reasoning disabled', async () => {
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url, init) => {
+    requests.push({ url, ...JSON.parse(init.body) });
+    return Response.json({ choices: [{ message: { content: '{"text":" compare the FIFO baseline."}' } }] });
+  };
+  const date = '2026-11-01T00:00:00.000Z';
+  const note = { id: 'draft', title: 'Intersection MPC', tags: ['MPC'] };
+  const cursor = { before: 'For the intersection MPC experiment, we should', after: '\nThen review the results.', opening: '', blockType: 'paragraph' };
+  const memory = (id, topic, content) => ({ id, topic, content, category: 'preference', sources: [], pinned: false, createdAt: date, updatedAt: date });
+  const agentMemory = { version: 1, enabled: true, automaticLearning: false, suppressed: [], entries: [
+    memory('relevant', 'MPC baseline', 'Use FIFO as the baseline for the intersection MPC experiment.'),
+    memory('unrelated', 'Dinner', 'Prefers pizza on Fridays.'),
+    memory('sensitive', 'MPC meeting', 'Discussed a medical diagnosis after the MPC meeting.'),
+  ] };
+  const state = { userId: 'autocomplete-test', agentMemory, tasks: [], journalEntries: [], knowledgeItems: [
+    { id: 'draft', title: 'Intersection MPC', content: 'Old draft of the current note.', tags: ['MPC'] },
+    { id: 'baseline', title: 'MPC baselines', content: 'Use the same arrival traces in each trial.', tags: ['MPC'] },
+  ] };
+  const signal = new AbortController().signal;
+  try {
+    assert.equal(await completeNote(cursor, note, state, 'fixture-key', signal), ' compare the FIFO baseline.');
+    const request = requests[0];
+    const context = JSON.parse(request.messages.at(-1).content);
+    assert.equal(request.url, 'https://openrouter.ai/api/v1/chat/completions');
+    assert.equal(request.model, NOTE_AUTOCOMPLETE_MODEL);
+    assert.match(request.model, /:free$/);
+    assert.equal(request.max_tokens, 48);
+    assert.deepEqual(request.reasoning, { enabled: false });
+    assert.equal(context.before, cursor.before);
+    assert.equal(context.after, cursor.after);
+    assert.deepEqual(context.related.map(item => item.title), ['MPC baselines']);
+    assert.deepEqual(context.memories, [agentMemory.entries[0].content]);
+    await completeNote(cursor, note, { ...state, agentMemory: { ...agentMemory, enabled: false } }, 'fixture-key', signal);
+    assert.deepEqual(JSON.parse(requests[1].messages.at(-1).content).memories, []);
+    const credential = { ...cursor, before: 'api_key=fixture-secret-value' };
+    assert.equal(await completeNote(credential, note, state, 'fixture-key', signal), '');
+    assert.equal(requests.length, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('autocomplete distinguishes provider failures and backs off on free-tier rate limits', async () => {
+  const originalFetch = globalThis.fetch;
+  const note = { id: 'gpu', title: 'GPUs', tags: [] };
+  const cursor = { before: 'A GPU is a device that', after: '', opening: '', blockType: 'paragraph' };
+  const signal = new AbortController().signal;
+  try {
+    for (const [status, reason] of [[401, 'auth'], [402, 'account-limit'], [404, 'unavailable'], [503, 'busy'], [504, 'timeout']]) {
+      globalThis.fetch = async () => Response.json({ error: { code: status } }, { status });
+      await assert.rejects(completeNote(cursor, note, null, 'fixture-key', signal), { reason });
+    }
+    globalThis.fetch = async () => Response.json({ choices: [{ error: { code: 503 } }] });
+    await assert.rejects(completeNote(cursor, note, null, 'fixture-key', signal), { reason: 'busy' });
+    let requests = 0;
+    globalThis.fetch = async () => {
+      requests++;
+      return Response.json({ error: { code: 429 } }, { status: 429, headers: { 'Retry-After': '60' } });
+    };
+    await assert.rejects(completeNote(cursor, note, null, 'fixture-key', signal), { reason: 'rate-limited' });
+    await assert.rejects(completeNote(cursor, note, null, 'fixture-key', signal), { reason: 'rate-limited' });
+    assert.equal(requests, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 test('rich notes round-trip formatting, links, nested lists, checkboxes, code, tables and images', () => {
   const markdown = '# Heading\n\n**bold** *italic* ~~strike~~ ==highlight== `inline` [link](https://example.com)\n\n- first\n  - nested\n\n1. ordered\n2. second\n\n- [ ] unchecked\n- [x] checked\n\n> quote\n\n```js\nconst value = 1;\n```\n\n---\n\n| A | B |\n| --- | --- |\n| one | two |\n\n![picture](https://example.com/image.png)';

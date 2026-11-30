@@ -2,6 +2,8 @@ import { forwardRef, lazy, memo, Suspense, useEffect, useImperativeHandle, useMe
 import type { EditorView } from "@tiptap/pm/view";
 import { EditorContent, useEditor, useEditorState, type Editor } from "@tiptap/react";
 import { noteExtensions } from "./noteExtensions";
+import { noteAutocomplete, noteAutocompleteKey } from "./noteAutocomplete";
+import { completeNote, NoteCompletionError, type NoteCompletionFailure } from "../services/noteAutocomplete";
 import { ANNOTATE_EVENT, type AnnotateDetail } from "./noteImage";
 import { OPEN_WHITEBOARD_EVENT, type OpenWhiteboardDetail } from "./noteWhiteboard";
 import { imageFilesFrom } from "../utils/imageInput";
@@ -61,6 +63,12 @@ interface Props {
   readOnly?: boolean;
   brainState?: BrainState | null;
   noteId?: string;
+  autocomplete?: {
+    apiKey: string;
+    title: string;
+    tags: string[];
+    onStatus: (status: NoteAutocompleteStatus) => void;
+  };
   whiteboards?: Record<string, WhiteboardScene>;
   onSaveWhiteboard?: (boardId: string, scene: WhiteboardScene) => void;
   onOpenRecordLink?: (link: { type: LinkTargetType; id: string | null; label: string; syntax: "wiki" | "mention" }) => void;
@@ -71,11 +79,36 @@ export interface NoteRichTextHandle {
   insertRecordLink: (candidate: Pick<LinkCandidate, "type" | "id" | "label" | "syntax">) => void;
 }
 
+export type NoteAutocompleteStatus = "idle" | "loading" | "ready" | "empty" | NoteCompletionFailure;
+
 export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function NoteRichText(
-  { content, onChange, readOnly = false, brainState, noteId, whiteboards, onSaveWhiteboard, onOpenRecordLink },
+  { content, onChange, readOnly = false, brainState, noteId, autocomplete, whiteboards, onSaveWhiteboard, onOpenRecordLink },
   ref,
 ) {
-  const extensions = useMemo(noteExtensions, []);
+  const autocompleteRef = useRef({ autocomplete, brainState, noteId, readOnly });
+  autocompleteRef.current = { autocomplete, brainState, noteId, readOnly };
+  const extensions = useMemo(() => [...noteExtensions(), noteAutocomplete(
+    () => Boolean(autocompleteRef.current.autocomplete && !autocompleteRef.current.readOnly),
+    async (cursor, signal) => {
+      const { autocomplete: config, brainState: state, noteId: id } = autocompleteRef.current;
+      if (!config) return "";
+      const reset = () => config.onStatus("idle");
+      signal.addEventListener("abort", reset, { once: true });
+      config.onStatus("loading");
+      try {
+        const text = await completeNote(cursor, { id: id || "", title: config.title, tags: config.tags },
+          state, config.apiKey, signal);
+        if (!signal.aborted && !text) config.onStatus("empty");
+        return text;
+      } catch (error) {
+        if (!signal.aborted) config.onStatus(error instanceof NoteCompletionError ? error.reason : "error");
+        return "";
+      } finally {
+        signal.removeEventListener("abort", reset);
+      }
+    },
+    visible => autocompleteRef.current.autocomplete?.onStatus(visible ? "ready" : "idle"),
+  )], []);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const publishedRef = useRef(content);
@@ -260,6 +293,9 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
   }), [editor]);
   useEffect(() => () => clearTimers(), []);
   useEffect(() => { if (editor && editor.isEditable === readOnly) editor.setEditable(!readOnly); }, [editor, readOnly]);
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(noteAutocompleteKey, null));
+  }, [editor, readOnly, noteId, autocomplete?.apiKey, brainState?.userId]);
   useEffect(() => {
     const dom = editor?.view.dom;
     if (!dom) return;
