@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { REFERENCE_TYPES } from "../utils/chatPresentation";
 import { LINKABLE_TYPES, resolveWikiTarget, type LinkTargetType } from "../utils/noteLinks";
@@ -373,11 +373,11 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
     return parseMarkdownBlocks(content, incremental ? cache.current : undefined);
   }, [content, incremental]);
 
-  const handleCopyCode = (code: string, idx: number) => {
+  const handleCopyCode = useCallback((code: string, idx: number) => {
     navigator.clipboard.writeText(code);
     setCopiedBlock(idx);
     setTimeout(() => setCopiedBlock(null), 2000);
-  };
+  }, []);
 
   const handleCopySelection = (event: React.ClipboardEvent<HTMLDivElement>) => {
     const selection = typeof window === "undefined" ? null : window.getSelection();
@@ -396,7 +396,7 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
     event.clipboardData.setData("text/plain", text);
   };
 
-  const renderInline = (tokens: InlineToken[]): React.ReactNode[] =>
+  const renderInline = useCallback((tokens: InlineToken[]): React.ReactNode[] =>
     tokens.map((tok, i) => {
       switch (tok.kind) {
         case "text": return tok.value;
@@ -436,32 +436,19 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
           </React.Fragment>
         );
       }
-    });
+    }), [brainState, onNavigateRecord, renderReference]);
 
-  const renderedElements: React.ReactNode[] = [];
-  for (const block of blocks) {
+  const renderBlock = useCallback((block: MarkdownBlock): React.ReactNode => {
     switch (block.kind) {
       case "code": {
+        if (!block.complete && !block.code) return null;
         const custom = renderFence?.(block.language, block.code, block.complete, block.fenceIndex);
-        if (custom !== undefined) {
-          renderedElements.push(<React.Fragment key={block.key}>{custom}</React.Fragment>);
-          break;
-        }
-        if (!block.complete) {
-          if (block.code.length > 0) {
-            renderedElements.push(
-              <div key="code-unclosed" className="relative my-4 rounded-2xl bg-slate-900 border border-slate-800 p-4 font-mono text-xs text-slate-200 overflow-x-auto">
-                <pre><code>{block.code}</code></pre>
-              </div>
-            );
-          }
-          break;
-        }
-        renderedElements.push(
-          <div key={block.key} className="relative my-4 rounded-2xl bg-slate-900 border border-slate-800 dark:border-slate-800 shadow-md overflow-hidden text-xs">
-            <div className="flex items-center justify-between px-4 py-2 bg-slate-950/80 border-b border-slate-800/80 text-[11px] text-slate-400 font-mono">
+        if (custom !== undefined) return <React.Fragment key={block.key}>{custom}</React.Fragment>;
+        return (
+          <div key={block.key} className="markdown-code-block relative my-4 rounded-2xl bg-slate-900 border border-slate-800 dark:border-slate-800 shadow-md overflow-hidden text-xs">
+            <div className="markdown-code-header flex items-center justify-between px-4 py-2 bg-slate-950/80 border-b border-slate-800/80 text-[11px] text-slate-400 font-mono">
               <span>{block.language || "code"}</span>
-              <button type="button" onClick={() => handleCopyCode(block.code, block.blockId)} className="flex items-center gap-1 hover:text-white transition-colors">
+              {block.complete && <button type="button" onClick={() => handleCopyCode(block.code, block.blockId)} className="flex items-center gap-1 hover:text-white transition-colors">
                 {copiedBlock === block.blockId ? (
                   <>
                     <Check className="w-3.5 h-3.5 text-emerald-400" />
@@ -473,20 +460,18 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
                     <span>Copy</span>
                   </>
                 )}
-              </button>
+              </button>}
             </div>
             <pre className="p-4 text-slate-200 overflow-x-auto font-mono text-[11px] leading-relaxed">
               <code>{block.code}</code>
             </pre>
           </div>
         );
-        break;
       }
       case "math":
-        renderedElements.push(<MathFormula key={block.key} latex={block.latex} display />);
-        break;
+        return (<MathFormula key={block.key} latex={block.latex} display />);
       case "table":
-        renderedElements.push(
+        return (
           <div key={block.key} className="chat-table-container">
             <table className="chat-table">
               <thead>
@@ -500,29 +485,24 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
             </table>
           </div>
         );
-        break;
       case "empty":
-        renderedElements.push(<div key={block.key} className="h-2.5" />);
-        break;
+        return (<div key={block.key} className="h-2.5" />);
       case "hr":
-        renderedElements.push(<hr key={block.key} className="my-6 border-line" />);
-        break;
+        return (<hr key={block.key} className="my-6 border-line" />);
       case "heading":
-        if (block.level === 1) renderedElements.push(<h1 key={block.key} className="text-2xl font-black text-ink mt-6 mb-3 tracking-tight">{renderInline(block.tokens)}</h1>);
-        else if (block.level === 2) renderedElements.push(<h2 key={block.key} className="text-xl font-extrabold text-ink mt-5 mb-2.5 tracking-tight">{renderInline(block.tokens)}</h2>);
-        else if (block.level === 3) renderedElements.push(<h3 key={block.key} className="text-base font-bold text-slate-800 dark:text-slate-100 mt-4 mb-2 tracking-tight">{renderInline(block.tokens)}</h3>);
-        else renderedElements.push(<h4 key={block.key} className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-3 mb-1.5">{renderInline(block.tokens)}</h4>);
-        break;
+        if (block.level === 1) return (<h1 key={block.key} className="text-2xl font-black text-ink mt-6 mb-3 tracking-tight">{renderInline(block.tokens)}</h1>);
+        if (block.level === 2) return (<h2 key={block.key} className="text-xl font-extrabold text-ink mt-5 mb-2.5 tracking-tight">{renderInline(block.tokens)}</h2>);
+        if (block.level === 3) return (<h3 key={block.key} className="text-base font-bold text-slate-800 dark:text-slate-100 mt-4 mb-2 tracking-tight">{renderInline(block.tokens)}</h3>);
+        return (<h4 key={block.key} className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-3 mb-1.5">{renderInline(block.tokens)}</h4>);
       case "quote":
-        renderedElements.push(
+        return (
           <blockquote key={block.key} className="border-l-4 border-line pl-4 py-2 my-3 text-slate-700 dark:text-slate-300 italic bg-raised rounded-r-2xl font-medium">
             {renderInline(block.tokens)}
           </blockquote>
         );
-        break;
       case "task":
-        renderedElements.push(
-          <div key={block.key} className="flex items-start gap-2.5 my-1.5 group select-none cursor-pointer" onClick={() => onToggleCheckbox?.(block.lineNum, !block.checked)}>
+        return (
+          <div key={block.key} className="markdown-task-line flex items-start gap-2.5 my-1.5 group select-none cursor-pointer" onClick={() => onToggleCheckbox?.(block.lineNum, !block.checked)}>
             <div className={`mt-0.5 w-4 h-4 rounded-md border flex items-center justify-center transition-colors shrink-0 ${
               block.checked ? "bg-blue-600 border-blue-600 text-white" : "border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 group-hover:border-line"
             }`}>
@@ -533,32 +513,38 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
             </span>
           </div>
         );
-        break;
       case "bullet":
-        renderedElements.push(
+        return (
           <div key={block.key} className="markdown-list-line flex items-start gap-2 my-1 text-xs">
             <span className="text-muted font-bold select-none">•</span>
             <span className="text-slate-800 dark:text-slate-200 leading-relaxed">{renderInline(block.tokens)}</span>
           </div>
         );
-        break;
       case "numbered":
-        renderedElements.push(
+        return (
           <div key={block.key} className="markdown-list-line flex items-start gap-2 my-1 text-xs">
             <span className="text-slate-400 dark:text-slate-500 font-mono font-bold select-none min-w-[1.2rem]">{block.number}.</span>
             <span className="text-slate-800 dark:text-slate-200 leading-relaxed">{renderInline(block.tokens)}</span>
           </div>
         );
-        break;
       case "paragraph":
-        renderedElements.push(
+        return (
           <p key={block.key} className="my-2 text-xs sm:text-[13px] leading-relaxed text-slate-800 dark:text-slate-200">
             {renderInline(block.tokens)}
           </p>
         );
-        break;
     }
-  }
+  }, [renderFence, renderInline, copiedBlock, handleCopyCode, onToggleCheckbox]);
+
+  // The parser reuses completed blocks while streaming. Reuse their React elements too.
+  const renderedBlocks = useMemo(() => new WeakMap<MarkdownBlock, React.ReactNode>(), [renderBlock]);
+  const renderedElements = blocks.map(block => {
+    if (!incremental) return renderBlock(block);
+    if (renderedBlocks.has(block)) return renderedBlocks.get(block);
+    const element = renderBlock(block);
+    renderedBlocks.set(block, element);
+    return element;
+  });
 
   return <div ref={rootRef} onCopy={handleCopySelection} className={`prose-container min-w-0 max-w-full space-y-1 ${className}`}>{renderedElements}</div>;
 };

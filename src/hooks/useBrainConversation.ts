@@ -412,25 +412,35 @@ export function useBrainConversation(
     // Only the mounted live reply subscribes to draft and step updates.
     const assistantId = crypto.randomUUID();
     let streamedText = "";
-    let textTimer: ReturnType<typeof setTimeout> | undefined;
-    let stepTimer: ReturnType<typeof setTimeout> | undefined;
+    let replyTimer: ReturnType<typeof setTimeout> | undefined;
+    let activityChanged = false;
     const steps = new Map<string, AgentStep>();
+    const queueReplyUpdate = () => {
+      if (replyTimer !== undefined) return;
+      replyTimer = setTimeout(() => {
+        replyTimer = undefined;
+        if (!isCurrent() || !live()) return;
+        const previous = liveReplies.get(runId);
+        const textChanged = streamedText !== (previous.draft?.content ?? "");
+        if (!textChanged && !activityChanged) return;
+        liveReplies.update(runId, {
+          ...(textChanged ? { draft: streamedText ? { id: assistantId, content: streamedText } : null } : {}),
+          ...(activityChanged ? { activity: [...steps.values()] } : {}),
+        });
+        activityChanged = false;
+      }, 24);
+    };
     const onStep = (step: AgentStep) => {
       if (!isCurrent()) return;
       steps.set(step.id, step);
-      if (stepTimer === undefined) stepTimer = setTimeout(() => {
-        stepTimer = undefined;
-        if (isCurrent() && live()) liveReplies.update(runId, { activity: [...steps.values()] });
-      }, 40);
+      activityChanged = true;
+      queueReplyUpdate();
     };
     const onText = (text: string) => {
       options.onText?.(text);
-      if (!isCurrent()) return;
+      if (!isCurrent() || text === streamedText) return;
       streamedText = text;
-      if (textTimer === undefined) textTimer = setTimeout(() => {
-        textTimer = undefined;
-        if (isCurrent() && live()) liveReplies.update(runId, { draft: streamedText ? { id: assistantId, content: streamedText } : null });
-      }, 40);
+      queueReplyUpdate();
     };
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     // Strip heavy client-only metadata (`activity`, `usage`, `cardState`) so long chats fit in `/api/agent` requests.
@@ -825,8 +835,7 @@ export function useBrainConversation(
       }
       return result;
     } finally {
-      clearTimeout(textTimer);
-      clearTimeout(stepTimer);
+      clearTimeout(replyTimer);
       if (live()) {
         controllers.current.delete(runId);
         confirmResolvers.current.delete(runId);

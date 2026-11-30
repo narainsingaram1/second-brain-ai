@@ -1,8 +1,7 @@
 import "../memory.css";
-import React, { FormEvent, KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ArrowUpRight, Briefcase, CalendarDays, CheckSquare, ChevronDown, Flame, GraduationCap, Lightbulb, Mail, Mic, MicOff, Paperclip, Quote, RefreshCw, Square, type LucideIcon } from "lucide-react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowUpRight, Briefcase, CalendarDays, CheckSquare, Flame, GraduationCap, Lightbulb, Mail, Quote, RefreshCw, type LucideIcon } from "lucide-react";
 import { googleStatus, serverFeatures } from "../services/serverApi";
-import { OPENROUTER_MODELS, resolveModel } from "../services/openrouter";
 import { AIMessage, BrainState, KnowledgeItem } from "../types";
 import type { BrainConversation } from "../hooks/useBrainConversation";
 import { useLiveReply } from "../hooks/useLiveReply";
@@ -10,12 +9,10 @@ import { BrowserConfirmCard } from "./BrowserConfirmCard";
 import { AskUserCard } from "./AskUserCard";
 import { AgentToasts } from "./AgentToasts";
 import { isNearBottom } from "../utils/chatPresentation";
-import { ConversationMessage } from "./ConversationMessage";
+import { ConversationMessage, type ConversationMessageProps } from "./ConversationMessage";
 import { useConversationStarters } from "../hooks/useConversationStarters";
 import type { StarterKind } from "../services/chatSuggestions";
-import { AttachmentTray, useImageAttachments } from "./ImageAttachments";
-import { withQuote } from "../utils/chatFiles";
-import { clipboardMathText, replaceTextareaSelection } from "../utils/math";
+import { ChatComposer, type ChatComposerHandle } from "./ChatComposer";
 import { IrisOrb } from "./IrisOrb";
 
 interface ChatWorkspaceProps {
@@ -30,30 +27,30 @@ interface ChatWorkspaceProps {
 }
 const MESSAGE_PAGE_SIZE = 40;
 const STARTER_ICONS: Record<StarterKind, LucideIcon> = { task: CheckSquare, class: GraduationCap, career: Briefcase, habit: Flame, calendar: CalendarDays, email: Mail, idea: Lightbulb };
-const SUPPORTS_FIELD_SIZING = typeof window !== "undefined" && Boolean(window.CSS?.supports?.("field-sizing", "content"));
 export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpenSettings, voiceOpen, onOpenVoice, externalError }: ChatWorkspaceProps) {
-  const [input, setInput] = useState("");
   const [error, setError] = useState("");
   useEffect(() => { setError(externalError || ""); }, [externalError]);
   const [showJump, setShowJump] = useState(false);
   const showJumpRef = useRef(false);
   showJumpRef.current = showJump;
-  const [recording, setRecording] = useState(false);
-  const attachments = useImageAttachments(setError, { documents: true });
   const [selectionQuote, setSelectionQuote] = useState<{ text: string; top: number; left: number } | null>(null);
   const region = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  const textarea = useRef<HTMLTextAreaElement>(null);
+  const composer = useRef<ChatComposerHandle>(null);
   const pinned = useRef(true);
   const scrollingToBottom = useRef(false);
   const scrollAnchor = useRef<{ message: HTMLElement; top: number } | null>(null);
   const [historyStart, setHistoryStart] = useState<{ conversationId: string; messageId: string }>();
   const previousMessage = useRef<string | undefined>(undefined);
-  const speech = useRef<{ stop: () => void; abort: () => void } | null>(null);
   const active = messages.some(m => m.role === "user");
   const visible = useMemo(() => (active ? messages.filter(m => m.role !== "system") : []), [active, messages]);
   const conversationId = conversation.openId || state?.conversationId || "";
+  const [composerThread, setComposerThread] = useState({ id: conversationId, key: conversationId });
+  if (composerThread.id !== conversationId) {
+    // The first send can assign an ID to a previously unsaved chat. Keep the focused composer.
+    setComposerThread({ id: conversationId, key: !composerThread.id && active ? composerThread.key : conversationId });
+  }
   const savedStart = useMemo(() => historyStart?.conversationId === conversationId
     ? visible.findIndex(message => message.id === historyStart.messageId) : -1,
   [historyStart, conversationId, visible]);
@@ -84,8 +81,6 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
 
   const firstUserIndex = useMemo(() => visible.findIndex(m => m.role === "user"), [visible]);
   const last = visible[visible.length - 1];
-  const activeModelId = resolveModel(state?.selectedModel);
-  const activeModelLabel = OPENROUTER_MODELS.find(m => m.id === activeModelId)?.name || activeModelId.split("/").pop() || activeModelId;
   // A reply the reader watched stream in should not jump back to its beginning when it completes.
   const streamedId = useRef<string | undefined>(undefined);
   const markStreamed = useCallback((id: string) => { streamedId.current = id; }, []);
@@ -115,7 +110,6 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
     pinned.current = true;
     previousMessage.current = undefined;
     setShowJump(false);
-    setInput("");
     setError("");
     if (active) bottom();
     else viewport.current?.scrollTo({ top: 0 });
@@ -144,38 +138,14 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
     observer.observe(content.current);
     return () => observer.disconnect();
   }, [active]);
-  useLayoutEffect(() => {
-    const element = textarea.current;
-    if (element && !SUPPORTS_FIELD_SIZING) { element.style.height = "0px"; element.style.height = `${Math.min(element.scrollHeight, 160)}px`; }
-  }, [input]);
-  useEffect(() => () => speech.current?.abort(), []);
-  useEffect(() => {
-    if (voiceOpen && speech.current) {
-      const recognition = speech.current;
-      speech.current = null;
-      recognition.abort();
-      setRecording(false);
-    }
-  }, [voiceOpen]);
-  const submit = async (event?: FormEvent) => {
-    event?.preventDefault();
-    const prompt = input.trim();
-    const { images, files } = attachments;
-    if ((!prompt && !images.length && !files.length) || conversation.busy || attachments.processing) return;
-    setError("");
-    setInput("");
-    attachments.clear();
+  const pinToLatest = useCallback(() => {
     pinned.current = true;
-    try { await conversation.run(prompt, images.length || files.length ? { ...(images.length ? { images } : {}), ...(files.length ? { files } : {}) } : undefined); }
-    catch (err) { setError(err instanceof Error ? err.message : "The request failed. Try again."); setInput(prompt); attachments.restore(images, files); }
-  };
-  /** Adds a Markdown quote to the composer and puts the cursor under it. */
+  }, []);
   const quoteIntoComposer = useCallback((text: string) => {
     if (!text.trim()) return;
-    setInput(previous => withQuote(previous, text));
+    composer.current?.quote(text);
     setSelectionQuote(null);
     window.getSelection()?.removeAllRanges();
-    requestAnimationFrame(() => { const element = textarea.current; if (element) { element.focus(); element.setSelectionRange(element.value.length, element.value.length); } });
   }, []);
   const conversationRef = useRef(conversation);
   conversationRef.current = conversation;
@@ -193,9 +163,12 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
     if (current.busy) return;
     setError("");
     pinned.current = true;
+    const currentComposer = composer.current;
+    currentComposer?.focus();
     void current.run(text).catch(err => {
+      if (currentComposer !== composer.current) return;
       setError(err instanceof Error ? err.message : "The request failed. Try again.");
-      setInput(text);
+      currentComposer?.restoreText(text);
     });
   }, []);
   const handleCardAddTasks = useCallback((messageId: string, block: number, spec: any, indexes: number[]) =>
@@ -237,149 +210,45 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
     document.addEventListener("selectionchange", update);
     return () => { cancelAnimationFrame(frame); document.removeEventListener("selectionchange", update); };
   }, [active]);
-  /** Sends a tapped starter or suggested reply as if it had been typed. */
-  const send = async (text: string) => {
-    if (conversation.busy) return;
-    setError("");
-    pinned.current = true;
-    textarea.current?.focus({ preventScroll: true });
-    try { await conversation.run(text); }
-    catch (err) { setError(err instanceof Error ? err.message : "The request failed. Try again."); setInput(text); }
-  };
-  const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); void submit(); }
-  };
-  const dictate = () => {
-    if (recording) { speech.current?.stop(); setRecording(false); return; }
-    const Recognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!Recognition) { setError("Voice input isn’t available in this browser. You can type your message below."); return; }
-    const recognition = new Recognition();
-    recognition.lang = navigator.language || "en-US";
-    recognition.interimResults = false;
-    recognition.onresult = (event: any) => {
-      if (speech.current === recognition) setInput(previous => `${previous}${previous ? " " : ""}${event.results[0][0].transcript}`);
-    };
-    recognition.onend = () => {
-      if (speech.current !== recognition) return;
-      speech.current = null;
-      setRecording(false);
-    };
-    recognition.onerror = () => {
-      if (speech.current !== recognition) return;
-      setRecording(false);
-      setError("Voice input stopped. Check microphone access or type your message.");
-    };
-    speech.current = recognition;
-    try { recognition.start(); setRecording(true); } catch { speech.current = null; setError("Could not start voice input."); }
-  };
   const continuedMessageId = streamedId.current;
-  const { busy, temporary, followUps } = conversation;
+  const { busy, followUps, liveReplies, openId } = conversation;
+  const temporary = Boolean(conversation.temporary);
   const canResubmit = Boolean(conversation.resubmit);
   const canFeedback = Boolean(conversation.setMessageFeedback);
-  const transcript = useMemo(() => (
-    visible.slice(visibleStart).map((message, index) => (
-      <ConversationMessage key={message.id} message={message} continued={message.id === continuedMessageId}
-        state={state} onSaveNote={onSaveNote} actions={{
-          busy,
-          canBranch: !temporary,
-          hasLater: index + visibleStart < visible.length - 1,
-          onQuote: quoteIntoComposer,
+  const transcript = useMemo(() => {
+    const rows = visible.slice(visibleStart).map((message, localIndex) => {
+      const index = localIndex + visibleStart;
+      const previous = visible[index - 1];
+      const props: ConversationMessageProps = {
+        message,
+        continued: message.id === continuedMessageId,
+        state,
+        onSaveNote,
+        actions: {
+          busy, canBranch: !temporary, hasLater: index < visible.length - 1, onQuote: quoteIntoComposer,
           ...(canResubmit ? message.role === "user"
             ? { onEdit: (text: string, branch: boolean) => resubmit(message.id, text, branch) }
-            : firstUserIndex >= 0 && index + visibleStart > firstUserIndex ? { onRegenerate: () => void resubmit(message.id) } : {} : {}),
-        }}
-        onDecide={message.approvals?.length ? (approvalId, decision) => handleDecideApproval(message.id, approvalId, decision) : undefined}
-        onFeedback={canFeedback ? handleFeedback : undefined}
-        followUps={message.id === last?.id && !busy && followUps?.messageId === message.id ? followUps : undefined}
-        onFollowUp={handleSendFollowUp} cards={cardsHandlers} />
-    ))
-  ), [visible, visibleStart, state, onSaveNote, busy, temporary, canResubmit, canFeedback, followUps, last?.id,
-    continuedMessageId, quoteIntoComposer, firstUserIndex, resubmit, handleDecideApproval, handleFeedback, handleSendFollowUp, cardsHandlers]);
+            : firstUserIndex >= 0 && index > firstUserIndex ? { onRegenerate: () => void resubmit(message.id) } : {} : {}),
+        },
+        onDecide: message.approvals?.length ? (approvalId, decision) => handleDecideApproval(message.id, approvalId, decision) : undefined,
+        onFeedback: canFeedback ? handleFeedback : undefined,
+        followUps: message.id === last?.id && !busy && followUps?.messageId === message.id ? followUps : undefined,
+        onFollowUp: handleSendFollowUp,
+        cards: cardsHandlers,
+      };
+      return message.role === "assistant" && previous?.role === "user"
+        ? <ChatReply key={`reply-${previous.id}`} state={state} finished={props} />
+        : <ConversationMessage key={message.id} {...props} />;
+    });
+    // Keep the reply's DOM and disclosures mounted when the saved answer replaces the stream.
+    if (busy && last?.role === "user") {
+      rows.push(<ChatReply key={`reply-${last.id}`} state={state} liveReplies={liveReplies} openId={openId} onDraft={markStreamed} />);
+    }
+    return rows;
+  }, [visible, visibleStart, state, onSaveNote, busy, temporary, canResubmit, canFeedback, followUps, last,
+    continuedMessageId, quoteIntoComposer, firstUserIndex, resubmit, handleDecideApproval, handleFeedback, handleSendFollowUp,
+    cardsHandlers, liveReplies, openId, markStreamed]);
 
-  const handleComposerPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    attachments.onPaste(event);
-    if (event.defaultPrevented) return;
-    const extracted = clipboardMathText(event.clipboardData);
-    if (!extracted) return;
-    event.preventDefault();
-    const field = event.currentTarget;
-    const { value, cursor } = replaceTextareaSelection(field.value, field.selectionStart, field.selectionEnd, extracted);
-    setInput(value);
-    requestAnimationFrame(() => { field.setSelectionRange(cursor, cursor); });
-  };
-
-  const composer = (
-    <div className="chat-composer-dock">
-      <div className="chat-composer-width">
-        {conversation.temporary && <p className="chat-composer-hint" title="Saved memory is off and this transcript is not saved">Temporary chat</p>}
-        {error && <p role="alert" className="chat-error">{error}</p>}
-        <form onSubmit={submit} className={`chat-composer ${attachments.dragging ? "is-dragging" : ""}`} {...attachments.dropProps}>
-          {attachments.picker}
-          <AttachmentTray images={attachments.images} files={attachments.files} processing={attachments.processing} onRemove={attachments.remove} />
-          <div className="chat-compose-row">
-            <textarea ref={textarea} rows={1} value={input} onChange={event => setInput(event.target.value)} onKeyDown={keyDown} onPaste={handleComposerPaste} aria-label="Message Iris" placeholder={attachments.files.length ? "Ask about the file, or send to get a summary…" : attachments.images.length ? "Ask about the image, or send to analyze / add as tasks…" : active ? "Ask a follow-up…" : "Ask about your tasks, notes or courses"} />
-            <div className="chat-composer-toolbar">
-              <div className="chat-composer-left flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
-                <button
-                  type="button"
-                  className="chat-icon-button"
-                  onClick={attachments.openPicker}
-                  disabled={conversation.busy}
-                  aria-label="Attach file"
-                  title="Attach a PDF, Word, Excel, PowerPoint, CSV, text file or image"
-                >
-                  <Paperclip size={17} strokeWidth={1.8} />
-                </button>
-                <button
-                  type="button"
-                  className="chat-model-pill"
-                  onClick={onOpenSettings}
-                  title={activeModelId}
-                >
-                  <span className="chat-model-name truncate">
-                    {activeModelLabel}
-                  </span>
-                  <ChevronDown size={12} className="shrink-0" />
-                </button>
-              </div>
-              <div className="chat-composer-actions">
-                {active && showJump && (
-                  <button type="button" className="chat-icon-button chat-jump-button" title="Jump to latest message"
-                    aria-label="Jump to latest message" onClick={() => bottom(true)}>
-                    <ArrowDown size={16} strokeWidth={1.8} />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={dictate}
-                  className={`chat-icon-button ${recording ? "text-red-500" : ""}`}
-                  aria-label={recording ? "Stop dictation" : "Dictate message"}
-                  title={recording ? "Stop dictation" : "Dictate message"}
-                  aria-pressed={recording}
-                >
-                  {recording ? <MicOff size={17} strokeWidth={1.8} /> : <Mic size={17} strokeWidth={1.8} />}
-                </button>
-                {conversation.busy ? (
-                  <button type="button" onClick={conversation.stop} className="chat-send is-stop" aria-label="Stop response">
-                    <Square size={13} fill="currentColor" />
-                  </button>
-                ) : (
-                  <button
-                    type="submit"
-                    className="chat-send"
-                    disabled={(!input.trim() && !attachments.images.length && !attachments.files.length) || attachments.processing}
-                    aria-label="Send message"
-                  >
-                    <ArrowUp size={18} strokeWidth={2.4} />
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-        </form>
-      </div>
-    </div>
-  );
   return <section className={`chat-workspace ${active ? "is-conversation" : "is-welcome"}`} aria-label="AI conversation">
     <div className="chat-main">
     <div ref={region} className="chat-message-region">
@@ -394,9 +263,6 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
               </button>
             )}
             {transcript}
-            {/* The reply in progress: live steps first, then its text as it streams in. One stable element for the whole turn. */}
-            {conversation.busy && last?.role === "user" &&
-              <LiveConversationReply key={conversation.openId} conversation={conversation} state={state} onDraft={markStreamed} />}
             {conversation.busy && conversation.browserConfirm && conversation.answerBrowserConfirm &&
               <BrowserConfirmCard request={conversation.browserConfirm} onAnswer={conversation.answerBrowserConfirm} />}
             {conversation.busy && conversation.userQuestion && conversation.answerUserQuestion &&
@@ -411,7 +277,7 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
             <section className="chat-starters" aria-label="Conversation starters">
               <div className="chat-suggestions" key={starters.map(s => s.title).join("|")}>{starters.map((starter, index) => {
                 const Icon = STARTER_ICONS[starter.kind];
-                return <button type="button" key={starter.title} title={starter.detail} disabled={conversation.busy} style={{ animationDelay: `${index * 40}ms` }} onClick={() => void send(starter.prompt)} className="chat-suggestion">
+                return <button type="button" key={starter.title} title={starter.detail} disabled={conversation.busy} style={{ animationDelay: `${index * 40}ms` }} onClick={() => handleSendFollowUp(starter.prompt)} className="chat-suggestion">
                   <span className="chat-suggestion-icon"><Icon size={15} aria-hidden="true" /></span>
                   <strong>{starter.title}</strong>
                   <ArrowUpRight size={14} className="chat-suggestion-arrow" aria-hidden="true" />
@@ -435,22 +301,42 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
       )}
 
     </div>
-    {composer}
+    <div className="chat-composer-dock">
+      <div className="chat-composer-width">
+        {active && showJump && (
+          <button type="button" className="chat-jump-button" title="Jump to latest message"
+            aria-label="Jump to latest message" onClick={() => bottom(true)}>
+            <ArrowDown size={16} strokeWidth={1.8} />
+          </button>
+        )}
+        <ChatComposer key={composerThread.key} ref={composer} active={active} temporary={temporary} busy={busy}
+          run={conversation.run} stop={conversation.stop} selectedModel={state?.selectedModel} onOpenSettings={onOpenSettings}
+          error={error} onError={setError} voiceOpen={voiceOpen} onSubmit={pinToLatest} />
+      </div>
+    </div>
     </div>
   </section>;
 });
 
-function LiveConversationReply({ conversation, state, onDraft }: {
-  conversation: BrainConversation;
+function ChatReply({ state, finished, liveReplies, openId, onDraft }: {
   state?: BrainState | null;
-  onDraft: (id: string) => void;
+  finished?: ConversationMessageProps;
+  liveReplies?: BrainConversation["liveReplies"];
+  openId?: string;
+  onDraft?: (id: string) => void;
 }) {
-  const { draft, activity } = useLiveReply(conversation.liveReplies, conversation.openId);
+  const { draft, activity } = useLiveReply(liveReplies, openId);
+  const liveId = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    if (draft?.id) onDraft(draft.id);
+    if (draft?.id) {
+      liveId.current = draft.id;
+      onDraft?.(draft.id);
+    }
   }, [draft?.id, onDraft]);
   const message = useMemo<AIMessage>(() => ({
     id: draft?.id || "live-turn", role: "assistant", content: draft?.content || "", timestamp: "", activity,
   }), [draft, activity]);
-  return <ConversationMessage state={state} streaming message={message} />;
+  return finished
+    ? <ConversationMessage {...finished} continued={finished.continued || finished.message.id === liveId.current} />
+    : <ConversationMessage state={state} streaming message={message} />;
 }

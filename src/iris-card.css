@@ -1,34 +1,43 @@
 /* Interactive cards Iris places inside a reply. Quiet chrome; color is reserved for results and the current week. */
-.iris-card { margin: 16px 0; overflow: hidden; border: 1px solid var(--workspace-line); border-radius: 12px; background: var(--workspace-panel); container-type: inline-size; animation: iris-card-in 240ms var(--ease) both; }
-.chat-prose .iris-card h3 { margin: 0; font-size: 14px; font-weight: 500; line-height: 20px; color: var(--workspace-ink); }
+.iris-card {
+  --iris-card-surface: var(--chat-reading-surface, var(--workspace-panel));
+  --iris-card-line: var(--chat-border, var(--workspace-line));
+  margin: 14px 0;
+  overflow: hidden;
+  border: 1px solid var(--iris-card-line);
+  border-radius: 14px;
+  background: var(--iris-card-surface);
+  container-type: inline-size;
+}
+.chat-prose .iris-card h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--workspace-ink); }
 .chat-prose .iris-card p { margin: 0; }
-.iris-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 12px 16px; }
-.iris-card-head > span { flex-shrink: 0; font-size: 12px; line-height: 16px; color: var(--workspace-muted); }
+.iris-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 11px 14px; background: var(--iris-pane, transparent); }
+.iris-card-head > span { max-width: 42%; text-align: right; overflow-wrap: anywhere; font-size: 12px; line-height: 16px; color: var(--workspace-muted); }
 .iris-tabular { font-variant-numeric: tabular-nums; }
 
-.iris-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--workspace-line); }
+.iris-rows { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--iris-card-line); }
 .iris-rows li { margin: 0; }
-.iris-rows li + li { border-top: 1px solid var(--workspace-line); }
-.iris-row { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 8px 16px; font-size: 14px; line-height: 20px; text-align: left; color: var(--workspace-ink); cursor: pointer; transition: background-color 150ms var(--ease); }
+.iris-rows li + li { border-top: 1px solid var(--iris-card-line); }
+.iris-row { position: relative; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 9px 14px; font-size: 14px; line-height: 20px; text-align: left; color: var(--workspace-ink); cursor: pointer; transition: background-color 150ms var(--ease); }
 .iris-row:hover { background: var(--workspace-hover); }
 .iris-row:has(.iris-input:disabled) { cursor: default; background: transparent; }
 .iris-row-title { flex: 1; min-width: 0; }
-.iris-row-meta { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; font-size: 12px; line-height: 16px; color: var(--workspace-muted); font-variant-numeric: tabular-nums; }
+.iris-row-meta { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; max-width: 42%; text-align: right; font-size: 12px; line-height: 16px; color: var(--workspace-muted); font-variant-numeric: tabular-nums; }
 .iris-row.is-added .iris-row-title { color: var(--workspace-secondary); }
 .iris-input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: inherit; }
 .iris-tick { display: grid; place-items: center; flex-shrink: 0; width: 18px; height: 18px; border: 1px solid var(--workspace-line-strong); border-radius: 6px; color: var(--workspace-panel); transition: background-color 150ms var(--ease), border-color 150ms var(--ease); }
-.iris-tick.is-on { border-color: var(--workspace-ink); background: var(--workspace-ink); }
+.iris-tick.is-on { border-color: var(--iris-action-fill, var(--workspace-ink)); background: var(--iris-action-fill, var(--workspace-ink)); color: var(--iris-action-ink, var(--workspace-panel)); }
 .iris-row.is-added .iris-tick.is-on { border-color: var(--workspace-success); background: var(--workspace-success); }
 .iris-input:focus-visible + .iris-tick { outline: 2px solid var(--workspace-accent); outline-offset: 2px; }
 
-.iris-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 8px 8px 16px; border-top: 1px solid var(--workspace-line); }
+.iris-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 8px 8px 8px 16px; border-top: 1px solid var(--iris-card-line); }
 .iris-card-foot:has(.iris-done) { padding-right: 16px; }
 .chat-prose .iris-count, .chat-prose .iris-done, .chat-prose .iris-error { font-size: 13px; line-height: 20px; color: var(--workspace-muted); font-variant-numeric: tabular-nums; }
 .chat-prose .iris-done { display: inline-flex; align-items: center; gap: 6px; color: var(--workspace-success); }
 .chat-prose .iris-error { color: var(--workspace-danger); }
 
 .iris-primary, .iris-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0; height: 32px; padding: 0 12px; border-radius: 8px; font-size: 13px; font-weight: 500; line-height: 20px; transition: background-color 150ms var(--ease), border-color 150ms var(--ease), opacity 150ms var(--ease), transform 150ms var(--ease); }
-.iris-primary { color: var(--workspace-panel); background: var(--workspace-ink); }
+.iris-primary { color: var(--iris-action-ink, var(--workspace-panel)); background: var(--iris-action-fill, var(--workspace-ink)); }
 .iris-primary:hover:not(:disabled) { opacity: 0.86; }
 .iris-secondary { color: var(--workspace-ink); border: 1px solid var(--workspace-line-strong); }
 .iris-secondary:hover:not(:disabled) { background: var(--workspace-hover); }
@@ -36,10 +45,10 @@
 .iris-primary:disabled, .iris-secondary:disabled { opacity: 0.4; cursor: default; }
 .iris-card :is(button):focus-visible, .iris-choices button:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: -2px; }
 
-.iris-choices { margin: 16px 0; animation: iris-card-in 240ms var(--ease) both; }
+.iris-choices { margin: 14px 0; }
 .chat-prose .iris-choices p { margin: 0 0 8px; font-size: 14px; line-height: 20px; color: var(--workspace-secondary); }
 .iris-choices > div { display: flex; flex-wrap: wrap; gap: 8px; }
-.iris-choices button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 8px 12px; border: 1px solid var(--workspace-line-strong); border-radius: 10px; font-size: 14px; line-height: 20px; text-align: left; color: var(--workspace-ink); transition: background-color 150ms var(--ease), border-color 150ms var(--ease), opacity 150ms var(--ease); }
+.iris-choices button { background: var(--iris-pane, transparent); display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 8px 12px; border: 1px solid var(--workspace-line-strong); border-radius: 10px; font-size: 14px; line-height: 20px; text-align: left; color: var(--workspace-ink); transition: background-color 150ms var(--ease), border-color 150ms var(--ease), opacity 150ms var(--ease); }
 .iris-choices button:hover:not(:disabled) { background: var(--workspace-hover); }
 .iris-choices button:disabled { cursor: default; opacity: 0.45; }
 .iris-choices button.is-picked { opacity: 1; border-color: var(--workspace-ink); }
@@ -78,22 +87,24 @@
 .iris-bar.is-current small { color: var(--workspace-ink); }
 @container (max-width: 440px) { .iris-bar:nth-child(even):not(.is-current) small { visibility: hidden; } }
 
-.iris-skeleton { display: grid; gap: 12px; margin: 16px 0; padding: 16px; border: 1px solid var(--workspace-line); border-radius: 12px; }
-.iris-skeleton span { height: 12px; border-radius: 4px; background: var(--workspace-raised); animation: chat-follow-up-pulse 1.3s ease-in-out infinite; }
-.iris-skeleton span:nth-child(1) { width: 40%; }
-.iris-skeleton span:nth-child(2) { width: 88%; }
-.iris-skeleton span:nth-child(3) { width: 64%; }
+.iris-skeleton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  margin: 10px 0;
+  color: var(--workspace-muted);
+  font-size: 12px;
+}
+.iris-skeleton svg { color: var(--workspace-accent); animation: chat-breathe 1.6s ease-in-out infinite; }
 .chat-prose .iris-unavailable { margin: 12px 0; font-size: 13px; line-height: 20px; color: var(--workspace-muted); }
-
-.chat-prose.is-revealing > .iris-card:last-child::after, .chat-prose.is-revealing > .iris-skeleton:last-child::after, .chat-prose.is-revealing > .iris-choices:last-child::after { display: none; }
-.chat-assistant-message.is-continued .iris-card, .chat-assistant-message.is-continued .iris-choices { animation: none; }
-@keyframes iris-card-in { from { opacity: 0; transform: translateY(4px); } }
-@media (prefers-reduced-motion: reduce) { .iris-card, .iris-choices, .iris-skeleton span { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .iris-skeleton svg { animation: none; } }
 
 /* Rows that hold their own controls: live records, schedules and steps. */
 .iris-rows.is-flush { border-top: 0; }
 .iris-row.is-static { cursor: default; }
 .iris-row.is-static:hover { background: transparent; }
+.iris-record-row:has(button:not(:disabled):hover, button:focus-visible) { background: var(--workspace-hover); }
 .iris-row.is-top { align-items: flex-start; }
 .iris-row.is-top > .iris-tick-button, .iris-row.is-top > .iris-lead { margin-top: 1px; }
 .iris-row-main { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; padding: 0; text-align: left; color: inherit; background: none; border: 0; font: inherit; }
@@ -101,8 +112,8 @@ button.iris-row-main { cursor: pointer; }
 button.iris-row-main:hover .iris-row-title { text-decoration: underline; text-decoration-color: var(--workspace-line-strong); text-underline-offset: 3px; }
 .iris-row-note { font-size: 13px; line-height: 20px; color: var(--workspace-muted); }
 .iris-row.is-done .iris-row-title { color: var(--workspace-muted); text-decoration: line-through; text-decoration-color: var(--workspace-line-strong); }
-.iris-lead { display: grid; place-items: center; flex-shrink: 0; width: 18px; height: 20px; color: var(--workspace-muted); }
-.iris-tick-button { display: grid; place-items: center; flex-shrink: 0; margin: -6px; padding: 6px; border-radius: 8px; }
+.iris-lead { display: grid; place-items: center; flex-shrink: 0; width: 22px; height: 24px; color: var(--workspace-accent); }
+.iris-tick-button { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; margin: -6px -8px; border-radius: 8px; }
 .iris-tick-button:hover:not(:disabled) .iris-tick:not(.is-on) { border-color: var(--workspace-ink); }
 .iris-tick-button:disabled { cursor: default; }
 .iris-tick-button:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: -2px; }
@@ -116,14 +127,14 @@ button.iris-row-main:hover .iris-row-title { text-decoration: underline; text-de
 .iris-row.is-done .iris-step-number { border-color: var(--workspace-ink); background: var(--workspace-ink); color: var(--workspace-panel); }
 .iris-row:disabled { cursor: default; }
 
-.chat-prose .iris-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 1px; margin: 0; background: var(--workspace-line); }
+.chat-prose .iris-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 1px; margin: 0; background: var(--iris-card-line); }
 .iris-stats > div { padding: 16px; background: var(--workspace-panel); }
 .chat-prose .iris-stats dt { font-size: 12px; line-height: 16px; color: var(--workspace-muted); }
 .chat-prose .iris-stats dd { margin: 0; }
 .chat-prose .iris-stat-value { margin-top: 4px; font-size: 24px; font-weight: 500; line-height: 32px; color: var(--workspace-ink); }
 .chat-prose .iris-stat-detail { font-size: 12px; line-height: 16px; color: var(--workspace-secondary); }
 
-.iris-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1px; border-top: 1px solid var(--workspace-line); background: var(--workspace-line); }
+.iris-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1px; border-top: 1px solid var(--iris-card-line); background: var(--iris-card-line); }
 .iris-compare.is-flush { border-top: 0; }
 .iris-compare-option { display: flex; flex-direction: column; gap: 8px; padding: 16px; background: var(--workspace-panel); }
 .iris-compare-option.is-recommended { background: var(--workspace-tint); }
@@ -144,3 +155,10 @@ button.iris-row-main:hover .iris-row-title { text-decoration: underline; text-de
 .iris-exhibit { min-width: 0; margin: 4px 0 10px; font-size: 14px; }
 .iris-exhibit > * { margin: 0; }
 .iris-exhibit .chat-table-container { margin: 0; }
+
+@container (max-width: 440px) {
+  .iris-record-row { display: grid; grid-template-columns: 24px minmax(0, 1fr); row-gap: 3px; align-items: start; }
+  .iris-record-row .iris-row-meta { grid-column: 2; max-width: none; text-align: left; }
+  .iris-card-foot { flex-wrap: wrap; }
+  .iris-quiz-after { flex-wrap: wrap; }
+}

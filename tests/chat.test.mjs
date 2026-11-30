@@ -152,6 +152,7 @@ test('streamed text never shows half-written markdown', () => {
   assert.equal(closeMarkdown('See [the docs](https://exa'), 'See the docs');
   assert.equal(closeMarkdown('Start with [task:ab'), 'Start with ');
   assert.equal(closeMarkdown('```js\nconst x'), '```js\nconst x\n```');
+  assert.equal(closeMarkdown('```iris-ui\n{"type":"records"}', true), '```iris-ui\n{"type":"records"}');
   assert.equal(closeMarkdown('- item one\n* item two'), '- item one\n* item two');
   assert.equal(closeMarkdown('Done **bold** and *it'), 'Done **bold** and *it*');
 });
@@ -185,12 +186,12 @@ test('activity renders a live status while working and an expandable summary whe
   const now = Date.now();
   const live = renderToStaticMarkup(React.createElement(AgentActivity, { live: true, steps: [
     { id: 'a', kind: 'think', label: 'Thinking', detail: 'Checking the notes first.', status: 'running', startedAt: now }] }));
-  assert.match(live, /agent-shimmer/); assert.match(live, /agent-loader is-think/); assert.match(live, /Checking the notes first/);
+  assert.match(live, /agent-loader is-think/); assert.match(live, /Checking the notes first/);
   const done = renderToStaticMarkup(React.createElement(AgentActivity, { steps: [
     { id: 'a', kind: 'think', label: 'Thought for 2s', detail: 'Plan', status: 'done', startedAt: now - 9000, endedAt: now - 7000 },
     { id: 'b', kind: 'web', label: 'Searched the web for “x”', items: ['Wiki|https://w.org'], status: 'done', startedAt: now - 7000, endedAt: now },
     { id: 'c', kind: 'think', label: 'Thinking', status: 'done', startedAt: now, endedAt: now, hidden: true }] }));
-  assert.match(done, /Worked for 9s/); assert.match(done, /1 step</); assert.match(done, /href="https:\/\/w.org"/);
+  assert.match(done, /Worked for 9s/); assert.match(done, /1 step</); assert.match(done, /aria-expanded="false"/); assert.doesNotMatch(done, /https:\/\/w.org/);
   assert.equal(renderToStaticMarkup(React.createElement(AgentActivity, { steps: [] })), '');
   const tracker = new ActivityTracker();
   const id = tracker.start('think', 'Thinking'); tracker.hide(id);

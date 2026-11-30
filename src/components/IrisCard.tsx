@@ -1,6 +1,6 @@
 import "../iris-card.css";
 import { useState, type ReactNode } from "react";
-import { ArrowRight, ArrowUpRight, Check, Minus, Plus, RotateCcw, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, LayoutList, Minus, Plus, RotateCcw, X } from "lucide-react";
 import type { BrainState, CalendarEvent, Habit, Task } from "../types";
 import type { CardChange } from "../services/irisCards";
 import { findRecord, referenceTitle } from "../utils/chatPresentation";
@@ -199,10 +199,16 @@ function Records({ spec, state, actions }: { spec: Spec<"records">; state?: Brai
         const event = record as CalendarEvent;
         meta = dueLabel(event.date, event.startTime);
       }
-      return <li key={key}><div className={`iris-row is-static ${done ? "is-done" : ""}`}>
+      // Generated notes sometimes lead with the record title. Keep any context after it.
+      const startsWithTitle = note?.slice(0, title.length).toLowerCase() === title.toLowerCase();
+      const afterTitle = startsWithTitle ? note.slice(title.length) : null;
+      const detail = afterTitle === "" || (afterTitle && /^\s*[-–—:]/.test(afterTitle))
+        ? afterTitle.replace(/^\s*[-–—:]\s*/, "").trim()
+        : note;
+      return <li key={key}><div className={`iris-row iris-record-row is-static ${done ? "is-done" : ""}`}>
         {lead}
         <button type="button" className="iris-row-main" onClick={() => actions.onOpenRecord?.(ref.type, ref.id, title)}>
-          <span className="iris-row-title">{title}</span>{note && <span className="iris-row-note">{note}</span>}
+          <span className="iris-row-title">{title}</span>{detail && <span className="iris-row-note">{detail}</span>}
         </button>
         {meta && <span className="iris-row-meta">{meta}</span>}
       </div></li>;
@@ -277,7 +283,7 @@ const Unavailable = () => <p className="iris-unavailable">This card couldn’t b
 
 /** Renders one card from the model's description, using only the components defined here. */
 export function IrisCard({ code, complete, state, saved, actions }: { code: string; complete: boolean; state?: BrainState | null; saved?: IrisCardState; actions: IrisCardActions }) {
-  if (!complete) return <div className="iris-skeleton" role="status" aria-label="Preparing a card"><span /><span /><span /></div>;
+  if (!complete) return <div className="iris-skeleton" role="status"><LayoutList size={15} aria-hidden="true" />Preparing card…</div>;
   const spec = parseIrisUi(code);
   if (!spec) return <Unavailable />;
   const cardProps = { saved: saved || {}, actions };

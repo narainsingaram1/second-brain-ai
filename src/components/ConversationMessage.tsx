@@ -229,7 +229,7 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
   const humanContent = () => readableMessage(message, stateRef.current);
   // Older replies may hold tool calls the model wrote as text; show them as cards, never as raw markup.
   const content = useMemo(() => message.role === "assistant" ? repairLeakedToolCalls(message.content) : message.content, [message.role, message.content]);
-  const shown = useMemo(() => streaming ? closeMarkdown(content) : content, [content, streaming]);
+  const shown = useMemo(() => streaming ? closeMarkdown(content, true) : content, [content, streaming]);
   const cardsBusy = !!cards?.busy;
   const cardsAddTasks = cards?.addTasks;
   const cardsSetState = cards?.setState;
@@ -324,8 +324,8 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
       </div>
     </header>
     <div className="chat-answer min-w-0">
-      {(streaming || message.activity?.length) && <AgentActivity steps={message.activity || []} live={streaming} writing={!!message.content} continued={continued} />}
-      {shown && <MarkdownView className={`chat-prose ${streaming ? "is-revealing" : ""}`} content={shown} incremental={streaming} renderFence={renderFence} renderReference={renderReference} />}
+      {(streaming || message.activity?.length) && <AgentActivity steps={message.activity || []} live={streaming} writing={!!message.content} />}
+      {shown && <MarkdownView className={`chat-prose ${streaming ? "is-revealing" : ""}`} content={shown} incremental={streaming || continued} renderFence={renderFence} renderReference={renderReference} />}
       {!streaming && message.external?.length ? <ul className="chat-external">{message.external.map((item, i) => <li key={i}>
         <Check size={13} aria-hidden="true" />{item.link ? <a href={item.link} target="_blank" rel="noreferrer">{item.summary}<ArrowUpRight size={12} aria-hidden="true" /></a> : item.summary}
       </li>)}</ul> : null}

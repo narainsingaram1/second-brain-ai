@@ -94,25 +94,24 @@ function useElapsed(live: boolean, since: number) {
  * What the assistant is doing, as it happens: a live status line that names the current step, and a
  * timeline of every step (with its reasoning and what it found) behind a disclosure arrow.
  */
-export function AgentActivity({ steps, live = false, writing = false, continued = false }: { steps: AgentStep[]; live?: boolean; writing?: boolean; continued?: boolean }) {
+export const AgentActivity = React.memo(function AgentActivity({ steps, live = false, writing = false }: { steps: AgentStep[]; live?: boolean; writing?: boolean }) {
   const all = steps.filter(s => !s.hidden);
   // The plan is shown on its own, always open; the timeline holds the work itself.
   const plan = [...all].reverse().find(s => s.kind === "plan" && s.plan?.length)?.plan;
   const visible = all.filter(s => s.kind !== "plan");
-  // A finished reply keeps the steps open if the reader opened them while it was working.
-  const [open, setOpenState] = useState(() => live ? (liveOpen.value = false) : continued && liveOpen.value);
-  const setOpen = (value: boolean) => { if (live) liveOpen.value = value; setOpenState(value); };
+  const [timeline, setTimeline] = useState<"unopened" | "open" | "closed">("unopened");
+  const open = timeline === "open";
   const mounted = useRef(Date.now());
   const since = visible.length ? Math.min(...visible.map(s => s.startedAt)) : mounted.current;
-  const elapsed = useElapsed(live, since);
   const current = [...visible].reverse().find(s => s.status === "running");
   const thinking = !current || current.kind === "think" || current.kind === "write";
   // Once the answer is streaming and nothing else is running, the text itself shows progress: settle the line.
   const settled = !live || (writing && thinking);
+  const elapsed = useElapsed(!settled, since);
   const phraseSince = current?.startedAt ?? since;
   const phrases = visible.some(s => s.kind !== "think" && s.kind !== "plan") ? FOLLOW_UP_PHRASES : IDLE_PHRASES;
   const idle = phrases[Math.min(phrases.length - 1, Math.floor(Math.max(0, Date.now() - phraseSince) / PHRASE_MS))];
-  const headline = thoughtHeadline(current?.kind === "think" ? current.detail || "" : "");
+  const headline = !settled && current?.kind === "think" ? thoughtHeadline(current.detail || "") : "";
   const liveStatus = useSteady(!thinking ? current!.label : current?.kind === "write" ? current.label : headline || idle, 1400);
   if (!live && !visible.length && !plan) return null;
 
@@ -121,23 +120,23 @@ export function AgentActivity({ steps, live = false, writing = false, continued 
   const others = visible.filter(s => s.kind !== "think").length;
 
   return <div className={`agent-activity ${live ? "is-live" : ""} ${settled ? "is-settled" : ""} ${open ? "is-open" : ""}`}>
-    <button type="button" className="agent-activity-toggle" onClick={() => setOpen(!open)} aria-expanded={open} disabled={!visible.length}
+    <button type="button" className="agent-activity-toggle" onClick={() => setTimeline(open ? "closed" : "open")} aria-expanded={open} disabled={!visible.length}
       aria-label={`${status}. ${open ? "Hide" : "Show"} steps`}>
       {settled ? <Brain size={14} aria-hidden="true" /> : <AgentLoader phase={phase} />}
-      <span key={status} className={`agent-status ${settled ? "" : "agent-shimmer"}`}>{status}</span>
+      <span key={status} className="agent-status">{status}</span>
       {!settled && duration(elapsed) && <span className="agent-elapsed">{duration(elapsed)}</span>}
       {settled && others > 0 && <span className="agent-count">{others} step{others === 1 ? "" : "s"}</span>}
       {visible.length > 0 && <ChevronDown size={14} className="agent-chevron" aria-hidden="true" />}
     </button>
     {plan && <AgentPlan items={plan} live={live} />}
-    <div className="agent-steps-wrap" aria-hidden={!open}>
+    {timeline !== "unopened" && <div className="agent-steps-wrap" hidden={!open}>
       <ol className="agent-steps" aria-live={live && open ? "polite" : undefined}>
         {visible.map(step => <ActivityStep key={step.id} step={step} />)}
       </ol>
-    </div>
+    </div>}
     <span className="sr-only" role="status">{live ? status : ""}</span>
   </div>;
-}
+});
 
 const PLAN_ICONS = { pending: Circle, in_progress: CircleDashed, done: Check, skipped: Ban, blocked: AlertCircle } as const;
 const PLAN_STATUS = { pending: "Not started", in_progress: "In progress", done: "Done", skipped: "Skipped", blocked: "Blocked" } as const;
@@ -187,14 +186,12 @@ function StepTiming({ timing }: { timing: NonNullable<AgentStep["timing"]> }) {
   </details>;
 }
 
-const liveOpen = { value: false };
-
 /**
  * Text cut off mid-stream can end inside markdown ("**Short ans", "[task:ab"). Close what is open and drop
  * a half-written link or citation, so the reader sees formatted words instead of raw symbols.
  */
-export function closeMarkdown(text: string): string {
-  if ((text.match(/```/g) || []).length % 2) return `${text}\n\`\`\``;
+export function closeMarkdown(text: string, keepOpenFence = false): string {
+  if ((text.match(/^\s*```/gm) || []).length % 2) return keepOpenFence ? text : `${text}\n\`\`\``;
   const openDoubleDollar = (text.match(/(?<!\\)\$\$/g) || []).length % 2 === 1;
   if (openDoubleDollar) return `${text}\n$$`;
   const lastBracketOpen = text.lastIndexOf("\\[");
