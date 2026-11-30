@@ -1,0 +1,59 @@
+/* The projected points sit over a static gradient and an outer pulse ring. */
+.iris-voice-orb {
+  --orb-size: clamp(140px, 29dvh, 260px);
+  width: var(--orb-size);
+  height: var(--orb-size);
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  position: relative;
+  isolation: isolate;
+  border-radius: 50%;
+  transition: transform 180ms var(--ease);
+}
+.iris-voice-orb:active:not(:disabled) { transform: scale(.97); }
+.iris-voice-orb:disabled { cursor: default; }
+.iris-voice-orb canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
+.iris-orb-halo, .iris-orb-ripple { position: absolute; pointer-events: none; }
+.iris-orb-halo {
+  inset: -28%;
+  background:
+    radial-gradient(ellipse 39% 34% at 40% 40%, var(--iris-orb-light), transparent),
+    radial-gradient(ellipse 39% 38% at 60% 56%, color-mix(in srgb, var(--iris-orb-light) 64%, transparent), transparent);
+  opacity: .78;
+  transition: opacity 250ms ease, transform 350ms var(--ease);
+  z-index: -1;
+}
+.iris-voice-orb:hover:not(:disabled) .iris-orb-halo,
+.iris-voice-orb[data-phase="speaking"] .iris-orb-halo,
+.iris-voice-orb[data-phase="listening"] .iris-orb-halo { opacity: 1; transform: scale(1.1); }
+.iris-orb-ripple {
+  inset: 8%;
+  border-radius: 50%;
+  border: 1px solid color-mix(in srgb, var(--workspace-accent) 48%, transparent);
+  opacity: 0;
+}
+@keyframes iris-orb-pulse-ring {
+  0% { transform: scale(0.96); opacity: 0.6; }
+  100% { transform: scale(1.26); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .iris-voice-orb[data-visible]:not([data-paused]):is([data-phase="listening"], [data-phase="speaking"]) .iris-orb-ripple {
+    animation: iris-orb-pulse-ring 2.4s var(--ease) infinite;
+  }
+  .iris-voice-orb[data-visible][data-phase="idle"]:not([data-paused]) .iris-orb-halo {
+    animation: iris-idle-glow 5s ease-in-out infinite alternate;
+  }
+}
+@keyframes iris-idle-glow {
+  from { opacity: .62; transform: scale(.98); }
+  to { opacity: .93; transform: scale(1.05); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iris-voice-orb, .iris-orb-halo, .iris-orb-ripple {
+    animation: none;
+    transition: none;
+  }
+}

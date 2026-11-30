@@ -76,10 +76,13 @@ async fn load_brain_data() -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-fn save_openrouter_api_key(api_key: String) -> Result<bool, String> {
-    let path = get_storage_dir().join("openrouter.key");
-    fs::write(&path, api_key.trim()).map_err(|e| format!("Failed to save API key: {}", e))?;
-    Ok(true)
+async fn save_openrouter_api_key(api_key: String) -> Result<bool, String> {
+    off_main(move || {
+        let path = get_storage_dir().join("openrouter.key");
+        fs::write(&path, api_key.trim()).map_err(|e| format!("Failed to save API key: {}", e))?;
+        Ok(true)
+    })
+    .await
 }
 
 #[tauri::command]

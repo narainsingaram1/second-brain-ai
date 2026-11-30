@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import type { BodyWeightPoint } from "../../utils/bodyProgress";
-import { daysBetween, fmtWeight, toUnit, type WeightUnit } from "../../utils/training";
+import { daysBetween, fmtWeight, toUnit, type WeightUnit } from "../../utils/trainingBase";
 
 export interface ChartPoint { date: string; value?: number }
 interface Props {

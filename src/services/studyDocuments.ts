@@ -67,24 +67,70 @@ export async function deleteDocumentTexts(userId: string, ids: string[]): Promis
   }
 }
 
+async function idbGetMany(keys: string[]): Promise<Map<string, string>> {
+  const found = new Map<string, string>();
+  if (!keys.length) return found;
+  try {
+    const database = await db();
+    await new Promise<void>((resolve, reject) => {
+      const tx = database.transaction("texts", "readonly");
+      const store = tx.objectStore("texts");
+      for (const key of keys) {
+        const req = store.get(key) as IDBRequest<string | undefined>;
+        req.onsuccess = () => { if (typeof req.result === "string") found.set(key, req.result); };
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } catch { /* Unavailable IndexedDB falls back to cloud/on-demand load. */ }
+  return found;
+}
+async function idbPutMany(entries: Array<[string, string]>): Promise<void> {
+  if (!entries.length) return;
+  try {
+    const database = await db();
+    await new Promise<void>((resolve, reject) => {
+      const tx = database.transaction("texts", "readwrite");
+      const store = tx.objectStore("texts");
+      for (const [key, value] of entries) store.put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } catch { /* In-memory copy remains populated for this session. */ }
+}
+
 /** Loads every listed document's text into memory: IndexedDB first, then the cloud for anything missing. */
 export async function hydrateDocumentTexts(userId: string, ids: string[]): Promise<void> {
+  const uncached = ids.filter(id => !memory.has(id));
+  if (!uncached.length) return;
+  const local = await idbGetMany(uncached.map(id => slot(userId, id)));
   const missing: string[] = [];
-  for (const id of ids) {
-    if (memory.has(id)) continue;
-    const text = await idb<string>("readonly", (store) => store.get(slot(userId, id)) as IDBRequest<string>);
-    if (typeof text === "string") memory.set(id, text);
+  for (const id of uncached) {
+    const text = local.get(slot(userId, id));
+    if (text !== undefined) memory.set(id, text);
     else missing.push(id);
   }
   if (missing.length && managedAuthEnabled) {
-    for (let i = 0; i < missing.length; i += 20) {
-      const { data, error } = await getSupabase().from("study_documents").select("id,content").eq("user_id", userId).in("id", missing.slice(i, i + 20));
-      if (error) break;
-      for (const row of data || []) {
-        memory.set(row.id, row.content);
-        await idb("readwrite", (store) => store.put(row.content, slot(userId, row.id)));
+    const batches: string[][] = [];
+    for (let i = 0; i < missing.length; i += 20) batches.push(missing.slice(i, i + 20));
+    const fetched: Array<[string, string]> = [];
+    for (let i = 0; i < batches.length; i += 3) {
+      const results = await Promise.all(
+        batches.slice(i, i + 3).map(batch =>
+          getSupabase().from("study_documents").select("id,content").eq("user_id", userId).in("id", batch),
+        ),
+      );
+      for (const { data, error } of results) {
+        if (error) continue;
+        for (const row of data || []) {
+          memory.set(row.id, row.content);
+          fetched.push([slot(userId, row.id), row.content]);
+        }
       }
     }
+    await idbPutMany(fetched);
   }
   changed();
 }

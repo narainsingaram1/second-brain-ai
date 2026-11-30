@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock, Pause, Pencil, Play, Plus, Repeat, RefreshCw, X } from "lucide-react";
 import type { BrainState, Routine, RoutineCondition, RoutineFrequency } from "../types";
-import { routineFields } from "../services/brainTools";
 import { routineRuns, runRoutineNow, serverFeatures, type RoutineRun } from "../services/serverApi";
 import { REMOTE_CHANGE_EVENT } from "../services/cloudSync";
-import { CONDITION_LABELS, defaultTimeZone, describeSchedule, MAX_ROUTINES, nextRun, ROUTINE_CONDITIONS, ROUTINE_INSTRUCTIONS_MAX } from "../utils/routines";
+import { CONDITION_LABELS, defaultTimeZone, describeSchedule, MAX_ROUTINES, nextRun, ROUTINE_CONDITIONS, ROUTINE_INSTRUCTIONS_MAX, routineFields } from "../utils/routines";
 import { formatTime } from "../utils/events";
 import { getLocalDateString } from "../utils/habitStreaks";
 import { PageHeading } from "./workspace/PageHeading";

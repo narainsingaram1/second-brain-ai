@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, useEffect } from "react";
+import { lazy, Suspense, useState, useEffect, useMemo } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import {
   ArrowLeft,
@@ -189,16 +189,55 @@ export function WorkspacesView({
   const [board, setBoard] = useState(false);
   const [locationFilter, setLocationFilter] = useState("all");
   const [applicationSort, setApplicationSort] = useState<ApplicationSort>("applied-newest");
-  const items = workspace
-    ? workspaceItems(state.trackerItems || [], workspace.id)
-    : [];
-  const problems = items.filter((item) => item.kind === "leetcode");
-  const applications = items.filter((item) => item.kind === "job_application");
-  const today = getLocalDateString();
-  const solvedCount = problems.filter(solved).length;
-  const activeApplications = applications.filter((item) =>
-    ["applied", "screening", "onsite"].includes(item.status),
+  const items = useMemo(
+    () => (workspace ? workspaceItems(state.trackerItems || [], workspace.id) : []),
+    [state.trackerItems, workspace],
   );
+  const { problems, applications, solvedCount, activeApplications, onsiteCount, offerCount, reviewCount, difficultyStats, stageCounts } = useMemo(() => {
+    const probs: TrackerItem[] = [];
+    const apps: TrackerItem[] = [];
+    let solvedTotal = 0;
+    let reviewTotal = 0;
+    let activeApps = 0;
+    let onsites = 0;
+    let offers = 0;
+    const diffAll: Record<string, number> = {};
+    const diffDone: Record<string, number> = {};
+    const stages: Record<string, number> = {};
+    for (const item of items) {
+      if (item.kind === "leetcode") {
+        probs.push(item);
+        const isSolved = solved(item);
+        if (isSolved) solvedTotal++;
+        if (item.status === "review") reviewTotal++;
+        const diff = field(item, "difficulty");
+        if (diff) {
+          diffAll[diff] = (diffAll[diff] || 0) + 1;
+          if (isSolved) diffDone[diff] = (diffDone[diff] || 0) + 1;
+        }
+      } else if (item.kind === "job_application") {
+        apps.push(item);
+        if (item.status === "applied" || item.status === "screening" || item.status === "onsite") activeApps++;
+        if (item.status === "onsite") onsites++;
+        if (item.status === "offer") offers++;
+        stages[item.status] = (stages[item.status] || 0) + 1;
+      }
+    }
+    return {
+      problems: probs,
+      applications: apps,
+      solvedCount: solvedTotal,
+      activeApplicationsCount: activeApps,
+      activeApplications: apps.filter(item => ["applied", "screening", "onsite"].includes(item.status)),
+      onsiteCount: onsites,
+      offerCount: offers,
+      reviewCount: reviewTotal,
+      difficultyStats: { all: diffAll, done: diffDone },
+      stageCounts: stages,
+    };
+  }, [items]);
+  const today = getLocalDateString();
+  const streak = useMemo(() => practiceStreak(problems), [problems]);
   const switchPanel = (next: Panel) => {
     setPanel(next);
     setSearch("");
@@ -289,7 +328,7 @@ export function WorkspacesView({
     setWorkspaceEditor(null);
     if (createInitially) onNavigate("workspaces");
   };
-  const due = items
+  const due = useMemo(() => items
     .filter((item) => {
       if (
         item.kind === "job_application" &&
@@ -309,18 +348,38 @@ export function WorkspacesView({
       ).localeCompare(
         field(b, b.kind === "leetcode" ? "nextReview" : "followUpDate"),
       ),
+    ), [items, today]);
+  const filteredItems = useMemo(() => {
+    if (panel === "job_application") {
+      return filterApplications(applications, search, statusFilter, locationFilter, applicationSort);
+    }
+    const q = search.toLowerCase();
+    return items.filter(
+      (item) =>
+        item.kind === panel &&
+        (statusFilter === "all" || item.status === statusFilter) &&
+        (difficulty === "all" || field(item, "difficulty") === difficulty) &&
+        `${item.title} ${item.subject} ${field(item, "topic")} ${field(item, "location")} ${item.notes || ""}`
+          .toLowerCase()
+          .includes(q),
     );
-  const filteredItems = panel === "job_application" ? filterApplications(applications, search, statusFilter, locationFilter, applicationSort) : items.filter(
-    (item) =>
-      item.kind === panel &&
-      (statusFilter === "all" || item.status === statusFilter) &&
-      (difficulty === "all" || field(item, "difficulty") === difficulty) &&
-      `${item.title} ${item.subject} ${field(item, "topic")} ${field(item, "location")} ${item.notes || ""}`
-        .toLowerCase()
-        .includes(search.toLowerCase()),
-  );
-  const activity = practiceDays(problems);
-  const totalPractice = activity.reduce((sum, day) => sum + day.count, 0);
+  }, [panel, applications, items, search, statusFilter, difficulty, locationFilter, applicationSort]);
+  const activity = useMemo(() => practiceDays(problems), [problems]);
+  const totalPractice = useMemo(() => activity.reduce((sum, day) => sum + day.count, 0), [activity]);
+  const coursesByWorkspace = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of studyOf(state).courses) {
+      if (c.workspaceId) map.set(c.workspaceId, (map.get(c.workspaceId) || 0) + 1);
+    }
+    return map;
+  }, [state]);
+  const entryCountsByWorkspace = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const space of workspaces) {
+      map.set(space.id, workspaceItems(state.trackerItems || [], space.id).length);
+    }
+    return map;
+  }, [workspaces, state.trackerItems]);
 
   return (
     <div className={`ws-root ${panel === "job_application" ? "career-application-page" : ""}`}>
@@ -340,10 +399,7 @@ export function WorkspacesView({
           </div>
           <div className="ws-directory">
             {workspaces.map((space) => {
-              const entries = workspaceItems(
-                state.trackerItems || [],
-                space.id,
-              );
+              const entryCount = entryCountsByWorkspace.get(space.id) || 0;
               return (
                 <button
                   className={`ws-workspace-card ws-color-${space.color}`}
@@ -362,10 +418,10 @@ export function WorkspacesView({
                     </span>
                     <span>
                       {space.template === "academic"
-                        ? `${studyOf(state).courses.filter((c) => c.workspaceId === space.id).length} courses`
+                        ? `${coursesByWorkspace.get(space.id) || 0} courses`
                         : space.template === "health"
                           ? `${(state.healthDays || []).length} days of data`
-                          : `${entries.length} ${entries.length === 1 ? "entry" : "entries"}`}
+                          : `${entryCount} ${entryCount === 1 ? "entry" : "entries"}`}
                     </span>
                   </div>
                 </button>
@@ -504,7 +560,7 @@ export function WorkspacesView({
                       },
                       {
                         label: "Practice streak",
-                        value: practiceStreak(problems),
+                        value: streak,
                         detail: "consecutive days",
                         icon: Flame,
                         color: "amber",
@@ -518,10 +574,8 @@ export function WorkspacesView({
                       },
                       {
                         label: "Interviews",
-                        value: applications.filter(
-                          (item) => item.status === "onsite",
-                        ).length,
-                        detail: `${applications.filter((item) => item.status === "offer").length} offers received`,
+                        value: onsiteCount,
+                        detail: `${offerCount} offers received`,
                         icon: Target,
                         color: "green",
                       },
@@ -570,10 +624,8 @@ export function WorkspacesView({
                         </div>
                         <div className="ws-difficulty-bars">
                           {DIFFICULTIES.map((level) => {
-                            const all = problems.filter(
-                              (item) => field(item, "difficulty") === level,
-                            );
-                            const done = all.filter(solved).length;
+                            const total = difficultyStats.all[level] || 0;
+                            const done = difficultyStats.done[level] || 0;
                             return (
                               <div key={level}>
                                 <div>
@@ -584,7 +636,7 @@ export function WorkspacesView({
                                   </span>
                                   <small>
                                     {done}
-                                    <span> / {all.length}</span>
+                                    <span> / {total}</span>
                                   </small>
                                 </div>
                                 <div
@@ -592,7 +644,7 @@ export function WorkspacesView({
                                 >
                                   <i
                                     style={{
-                                      width: `${all.length ? (done / all.length) * 100 : 0}%`,
+                                      width: `${total ? (done / total) * 100 : 0}%`,
                                     }}
                                   />
                                 </div>
@@ -662,11 +714,7 @@ export function WorkspacesView({
                             />
                             <span>{stage.label}</span>
                             <strong>
-                              {
-                                applications.filter(
-                                  (item) => item.status === stage.id,
-                                ).length
-                              }
+                              {stageCounts[stage.id] || 0}
                             </strong>
                             <ChevronRight size={14} />
                           </button>
@@ -775,7 +823,7 @@ export function WorkspacesView({
                     </h2>
                     <p>
                       {panel === "leetcode"
-                        ? `${solvedCount} solved · ${problems.filter((item) => item.status === "review").length} marked to revisit`
+                        ? `${solvedCount} solved · ${reviewCount} marked to revisit`
                         : "Track your applications, interviews and follow-ups."}
                     </p>
                   </div>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { CheckSquare, ChevronRight, FileText, FolderOpen, Layers, MessageCircle, PanelLeftClose, PanelLeftOpen, Plus, Settings2, X } from "lucide-react";
 import type { Workspace } from "../types";
 import { PageBrowser } from "./PageBrowser";
@@ -24,7 +24,7 @@ const shortcuts = [
   { id: "workspaces", label: "Workspaces", Icon: FolderOpen },
 ];
 
-export function Sidebar({
+export const Sidebar = React.memo(function Sidebar({
   activeTab, setActiveTab, collapsed, onToggleCollapse, onOpenSettings, onPrefetchPage, onNewChat,
   chatBusy = false, history, workspaces = [], mobileOpen = false, onCloseMobile,
 }: SidebarProps) {
@@ -144,4 +144,4 @@ export function Sidebar({
         onSelect={navigate} onPrefetch={onPrefetchPage} onClose={closePages} />}
     </>
   );
-}
+});

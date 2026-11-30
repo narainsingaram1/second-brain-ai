@@ -9,7 +9,7 @@ import {
   type TdeeActivity,
   type TdeeGoal,
 } from "../../../utils/nutrition";
-import { fromUnit, toUnit, type WeightUnit } from "../../../utils/training";
+import { fromUnit, toUnit, type WeightUnit } from "../../../utils/trainingBase";
 import { fromLengthUnit, toLengthUnit, type LengthUnit } from "../../../utils/bodyProgress";
 import { DialogBackdrop } from "../../workspace/DialogBackdrop";
 

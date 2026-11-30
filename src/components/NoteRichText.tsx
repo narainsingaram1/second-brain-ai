@@ -8,9 +8,10 @@ import { imageFilesFrom } from "../utils/imageInput";
 import { prepareNoteImage } from "../utils/noteImages";
 import { storeNoteImage } from "../services/noteImageStore";
 import { createEmptyWhiteboardScene, createWhiteboardId, WHITEBOARD_BLANK_SRC } from "../utils/whiteboard";
-import { ImagePlus, PenTool, Bold, Italic, Strikethrough, Highlighter, Code, List, ListOrdered, CheckSquare, Quote, Minus, Undo2, Redo2, Link2, Unlink, RemoveFormatting, AtSign } from "lucide-react";
+import { ImagePlus, PenTool, Bold, Italic, Strikethrough, Highlighter, Code, List, ListOrdered, CheckSquare, Quote, Minus, Undo2, Redo2, Link2, Unlink, RemoveFormatting, AtSign, Sigma } from "lucide-react";
 import type { BrainState, WhiteboardScene } from "../types";
 import { detectMentionTrigger, type LinkCandidate, type LinkTargetType } from "../utils/noteLinks";
+import { containsMath, extractMarkdownFromClipboardHtml, normalizeMathMarkdown } from "../utils/math";
 import { RecordMentionMenu } from "./RecordMentionMenu";
 
 const PAUSE_MS = 600, MAX_UNSAVED_MS = 5000;
@@ -108,6 +109,10 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
   const [linkOpen, setLinkOpen] = useState(false);
   const [linkUrl, setLinkUrl] = useState("");
   const [linkError, setLinkError] = useState("");
+  const [mathOpen, setMathOpen] = useState(false);
+  const [mathLatex, setMathLatex] = useState("");
+  const [mathDisplay, setMathDisplay] = useState(false);
+  const editorRef = useRef<Editor | null>(null);
   const [annotating, setAnnotating] = useState<AnnotateDetail | null>(null);
   const [activeBoard, setActiveBoard] = useState<OpenWhiteboardDetail | null>(null);
   const [imageError, setImageError] = useState("");
@@ -154,12 +159,33 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
     editable: !readOnly,
     editorProps: {
       attributes: { class: "note-prose", role: "textbox", "aria-label": "Note content", "aria-multiline": "true" },
-      // Screenshots and copied images arrive as files; plain HTML/text pastes go through ProseMirror untouched.
       handlePaste: (view, event) => {
+        if (!view.editable) return false;
         const files = imageFilesFrom(event.clipboardData);
-        if (!files.length || !view.editable) return false;
+        if (files.length) {
+          event.preventDefault();
+          void insertImages(view, files, m => errorRef.current(m));
+          return true;
+        }
+        const activeEditor = editorRef.current;
+        const clipboard = event.clipboardData;
+        if (!activeEditor || !clipboard) return false;
+        // Preserve raw literal syntax when pasting inside a code block or inline code.
+        if (activeEditor.isActive("codeBlock") || activeEditor.isActive("code")) return false;
+
+        const html = clipboard.getData("text/html");
+        const plain = clipboard.getData("text/plain");
+        const extractedHtml = html ? extractMarkdownFromClipboardHtml(html) : null;
+        const markdownToInsert = extractedHtml || (plain && containsMath(plain) ? normalizeMathMarkdown(plain) : null);
+        if (!markdownToInsert || !activeEditor.markdown) return false;
+
+        const parsed = activeEditor.markdown.parse(markdownToInsert);
+        if (!parsed?.content?.length) return false;
         event.preventDefault();
-        void insertImages(view, files, m => errorRef.current(m));
+        const nodes = parsed.content.length === 1 && parsed.content[0].type === "paragraph" && parsed.content[0].content?.length
+          ? parsed.content[0].content
+          : parsed.content;
+        activeEditor.chain().focus().insertContent(nodes).run();
         return true;
       },
       handleDrop: (view, event, _slice, moved) => {
@@ -211,6 +237,7 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
       if (!maxTimer.current) maxTimer.current = setTimeout(() => publishWhenIdle(editor), MAX_UNSAVED_MS);
     },
   });
+  editorRef.current = editor;
   const insertRecordLink = (candidate: Pick<LinkCandidate, "type" | "id" | "label" | "syntax">, replaceRange?: { from: number; to: number }) => {
     if (!editor) return;
     const nodeAttrs = {
@@ -311,6 +338,14 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
         {tool("Divider", Minus, () => { editor.chain().focus().setHorizontalRule().run(); })}
         {tool("Insert image (or paste / drop one)", ImagePlus, () => fileInput.current?.click())}
         {tool("Insert whiteboard (Apple Pencil / drawing)", PenTool, insertWhiteboard)}
+        {tool("Insert LaTeX math equation ($...$ / $$...$$)", Sigma, () => {
+          const { from, to, empty } = editor.state.selection;
+          const selected = empty ? "" : editor.state.doc.textBetween(from, to, "\n").trim();
+          setLinkOpen(false);
+          setMathLatex(selected);
+          setMathDisplay(selected.includes("\n"));
+          setMathOpen(!mathOpen);
+        }, mathOpen)}
         {tool("Link a note or mention record (@ / [[)", AtSign, () => {
           const { selection } = editor.state;
           const textBefore = selection.$from.parent.textBetween(0, selection.$from.parentOffset, "\n", "\0");
@@ -318,7 +353,7 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
           editor.chain().focus().insertContent(needSpace ? " @" : "@").run();
         })}
         {divider}
-        {tool("Add or edit link", Link2, () => { setLinkUrl(editor.getAttributes("link").href || ""); setLinkError(""); setLinkOpen(!linkOpen); }, state?.link)}
+        {tool("Add or edit link", Link2, () => { setMathOpen(false); setLinkUrl(editor.getAttributes("link").href || ""); setLinkError(""); setLinkOpen(!linkOpen); }, state?.link)}
         {state?.link && tool("Remove link", Unlink, () => { editor.chain().focus().extendMarkRange("link").unsetLink().run(); })}
         {tool("Clear formatting", RemoveFormatting, () => { editor.chain().focus().unsetAllMarks().clearNodes().run(); })}
         {divider}
@@ -340,6 +375,21 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
         <input autoFocus aria-label="Link URL" placeholder="https://example.com" value={linkUrl} onChange={e => setLinkUrl(e.target.value)} />
         <button type="submit">Apply link</button><button type="button" onClick={() => { setLinkOpen(false); editor.commands.focus(); }}>Cancel</button>
         {linkError && <span role="alert">{linkError}</span>}
+      </form>}
+      {mathOpen && <form className="note-link-form" onSubmit={e => {
+        e.preventDefault();
+        const tex = normalizeMathMarkdown(mathLatex.trim()).replace(/^\$\$|\$\$$/g, "").replace(/^\$|\$$/g, "").trim();
+        if (!tex) { setMathOpen(false); editor.commands.focus(); return; }
+        editor.chain().focus().insertContent({ type: mathDisplay ? "blockMath" : "inlineMath", attrs: { latex: tex } }).run();
+        setMathLatex("");
+        setMathOpen(false);
+      }}>
+        <input autoFocus aria-label="LaTeX equation" placeholder="e.g. \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}" value={mathLatex} onChange={e => setMathLatex(e.target.value)} className="font-mono" />
+        <label className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300 px-1.5 select-none">
+          <input type="checkbox" checked={mathDisplay} onChange={e => setMathDisplay(e.target.checked)} />
+          <span>Block</span>
+        </label>
+        <button type="submit">Insert math</button><button type="button" onClick={() => { setMathOpen(false); editor.commands.focus(); }}>Cancel</button>
       </form>}
     </>}
     <EditorContent editor={editor} />

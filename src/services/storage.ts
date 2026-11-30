@@ -1,7 +1,7 @@
 import { normalizeAgentMemory } from "./agentMemory";
 import { normalizeHealthDays } from "../utils/health";
 import { normalizeProgressPhotos } from "../utils/bodyProgress";
-import { normalizeWorkoutPlans, normalizeWorkouts } from "../utils/training";
+import { normalizeWorkoutPlans, normalizeWorkouts } from "../utils/trainingBase";
 import { normalizeCustomFoods, normalizeNutritionLogs } from "../utils/nutrition";
 import { normalizeTaskAppearance } from "../utils/taskAppearance";
 import { normalizeWorkspaces, normalizeTrackerItems } from "../utils/workspaces";

@@ -1,6 +1,6 @@
 import type { BodyMeasurements, HealthDay, HealthProfile, ProgressPhoto, ProgressPhotoPose } from "../types";
 import { cleanMetric, cleanTags, isHealthDate } from "./health";
-import { addDays, daysBetween, slope, toUnit, weekStart, type WeightUnit } from "./training";
+import { addDays, daysBetween, slope, toUnit, weekStart, type WeightUnit } from "./trainingBase";
 
 /**
  * Body composition, weight trend analytics, and progress photo check-in management.

@@ -1,3 +1,4 @@
+import React from "react";
 import { Moon, Sun, Bell, Menu, AudioLines } from "lucide-react";
 import { AuthSession } from "../types";
 interface TopHeaderProps {
@@ -20,7 +21,7 @@ const titles: Record<string, string> = {
   journal: "Journal",
   settings: "Settings",
 };
-export function TopHeader({
+export const TopHeader = React.memo(function TopHeader({
   onOpenVoice,
   theme,
   onToggleTheme,
@@ -105,4 +106,4 @@ export function TopHeader({
       </div>
     </header>
   );
-}
+});

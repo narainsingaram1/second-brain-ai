@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { DialogBackdrop } from "./workspace/DialogBackdrop";
 import type { AIMessage, ConversationThread } from "../types";
@@ -38,16 +38,27 @@ interface HistoryItem {
 }
 
 /** Keep the sidebar short. The full archive stays searchable in a dialog. */
-export function ChatHistoryRail({ openId, openMessages, archives, runningIds, temporary, onOpen }: ChatHistoryRailProps) {
+export const ChatHistoryRail = React.memo(function ChatHistoryRail({ openId, openMessages, archives, runningIds, temporary, onOpen }: ChatHistoryRailProps) {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
-  const running = new Set(runningIds);
+  const running = useMemo(() => new Set(runningIds), [runningIds]);
   const items = useMemo<HistoryItem[]>(() => {
-    const archived = archives.filter(thread => thread.id !== openId)
-      .map(thread => ({ id: thread.id, title: thread.title, updatedAt: thread.updatedAt, current: false }));
-    if (!openId || temporary || !openMessages.some(message => message.role === "user")) return archived;
-    return [{ id: openId, title: conversationTitle(openMessages), current: true }, ...archived];
+    const hasOpenUserMessage = !temporary && !!openId && openMessages.some(message => message.role === "user");
+    const sorted = [...archives].sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+    let seenOpen = false;
+    const mapped = sorted.map(thread => {
+      const current = !temporary && thread.id === openId;
+      if (current) seenOpen = true;
+      return {
+        id: thread.id,
+        title: current && hasOpenUserMessage ? conversationTitle(openMessages) : thread.title,
+        updatedAt: thread.updatedAt,
+        current,
+      };
+    });
+    if (!hasOpenUserMessage || seenOpen) return mapped;
+    return [{ id: openId, title: conversationTitle(openMessages), current: true }, ...mapped];
   }, [archives, openId, openMessages, temporary]);
   const day = new Date().toDateString();
   const dates = useMemo(() => {
@@ -110,4 +121,4 @@ export function ChatHistoryRail({ openId, openMessages, archives, runningIds, te
       </div>
     </DialogBackdrop>}
   </section>;
-}
+});

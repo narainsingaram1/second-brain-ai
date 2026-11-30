@@ -5,6 +5,7 @@ import { folderPath } from "../utils/noteFolders";
 import { createPortal, flushSync } from "react-dom";
 import type { NoteRichTextHandle } from "./NoteRichText";
 import { hideNoteImages, restoreNoteImages, stripNoteImages } from "../utils/noteImages";
+import { clipboardMathText, convertMathFormat, normalizeMathMarkdown, replaceTextareaSelection, type MathDelimiterStyle } from "../utils/math";
 import { extractWhiteboardIds } from "../utils/whiteboard";
 import { IMAGE_REF, inlineImageRefs } from "../services/noteImageStore";
 import { lectureRecorder } from "../services/lectureRecorder";
@@ -43,6 +44,7 @@ import {
   Loader2,
   Mic,
   Network,
+  Sigma,
 } from "lucide-react";
 
 interface NoteEditorProps {
@@ -99,6 +101,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [mode, setMode] = useState<EditorMode>("write");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
+  const [mathMenuOpen, setMathMenuOpen] = useState(false);
 
   // AI assistant state
   const [isAILoading, setIsAILoading] = useState(false);
@@ -356,8 +359,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
   // Copy markdown
   // Markdown that leaves the app carries its images inline, since references only resolve in Synapse.
-  const handleCopy = () => {
-    const markdown = `# ${title}\n\n${currentContent()}`;
+  const copyNoteWithMathStyle = (style: MathDelimiterStyle) => {
+    const body = convertMathFormat(currentContent(), style);
+    const markdown = `# ${title}\n\n${body}`;
     if (!markdown.includes(IMAGE_REF) || typeof ClipboardItem === "undefined") void navigator.clipboard.writeText(markdown);
     else {
       // WebKit only allows clipboard writes started inside the click, so hand it a promise of the text.
@@ -365,12 +369,23 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       void navigator.clipboard.write([new ClipboardItem({ "text/plain": text })]).catch(() => navigator.clipboard.writeText(markdown));
     }
     setIsCopied(true);
+    setMathMenuOpen(false);
     setTimeout(() => setIsCopied(false), 2000);
+  };
+
+  const handleCopy = () => copyNoteWithMathStyle("dollar");
+
+  const convertNoteMathStyle = (style: MathDelimiterStyle) => {
+    const updated = convertMathFormat(currentContent(), style);
+    handleContentChange(updated);
+    if (style === "latex") setMode("source");
+    setMathMenuOpen(false);
   };
 
   // Export note as text
   const handleExport = async () => {
-    const blob = new Blob([`# ${title}\n\n${await inlineImageRefs(currentContent())}`], { type: "text/markdown" });
+    const normalized = normalizeMathMarkdown(currentContent());
+    const blob = new Blob([`# ${title}\n\n${await inlineImageRefs(normalized)}`], { type: "text/markdown" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -677,7 +692,58 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             )}
           </div>
 
-          {/* More Actions: Copy, Export, Fullscreen, Delete */}
+          {/* More Actions: Math format, Copy, Export, Fullscreen, Delete */}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMathMenuOpen(open => !open)}
+              className="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 text-xs font-semibold transition-colors"
+              title="Convert or copy LaTeX math format"
+              aria-label="Math LaTeX format options"
+              aria-expanded={mathMenuOpen}
+            >
+              <Sigma className="w-3.5 h-3.5" />
+              <span className="hidden lg:inline">LaTeX</span>
+            </button>
+            {mathMenuOpen && (
+              <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-32px)] bg-panel rounded-2xl border border-line shadow-xl p-1.5 z-40 flex flex-col gap-1 text-xs font-semibold animate-fade-in">
+                <button
+                  type="button"
+                  onClick={() => convertNoteMathStyle("dollar")}
+                  className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors"
+                >
+                  <span>Normalize to $...$ / $$...$$</span>
+                  <span className="text-[10px] font-mono text-muted">MD</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => convertNoteMathStyle("latex")}
+                  className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors"
+                >
+                  <span>Convert to \(...\) / \[...\]</span>
+                  <span className="text-[10px] font-mono text-muted">TeX</span>
+                </button>
+                <div className="my-0.5 border-t border-line" />
+                <button
+                  type="button"
+                  onClick={() => copyNoteWithMathStyle("dollar")}
+                  className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors"
+                >
+                  <span>Copy with $...$ / $$...$$</span>
+                  <Copy className="w-3 h-3 text-muted" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => copyNoteWithMathStyle("latex")}
+                  className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors"
+                >
+                  <span>Copy with \(...\) / \[...\]</span>
+                  <Copy className="w-3 h-3 text-muted" />
+                </button>
+              </div>
+            )}
+          </div>
+
           <button
             onClick={handleCopy}
             className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 transition-colors"
@@ -828,6 +894,20 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               aria-label="Markdown source"
               value={hideNoteImages(content)}
               onChange={e => handleContentChange(restoreNoteImages(e.target.value, content))}
+              onPaste={e => {
+                const extracted = clipboardMathText(e.clipboardData);
+                if (!extracted) return;
+                e.preventDefault();
+                const field = e.currentTarget;
+                const { value, cursor } = replaceTextareaSelection(
+                  field.value,
+                  field.selectionStart,
+                  field.selectionEnd,
+                  extracted,
+                );
+                handleContentChange(restoreNoteImages(value, content));
+                requestAnimationFrame(() => { field.setSelectionRange(cursor, cursor); });
+              }}
               placeholder="Write Markdown here…"
               readOnly={generating}
               className="note-source"

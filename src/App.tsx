@@ -3,17 +3,15 @@ import "./memory.css";
 import { renameTaskIcon } from "./utils/taskAppearance";
 import { followSubsectionRename } from "./utils/study";
 import { authSession as managedAuthSession, localManagedUser, managedAuthEnabled } from "./services/managedAuth";
-import { CloudControls } from "./components/CloudControls";
 import { cloudEnabled, cloudStatus, refreshCloud, REMOTE_CHANGE_EVENT } from "./services/cloudSync";
 import { useBrainConversation } from "./hooks/useBrainConversation";
-import React, { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from "react";
 import { BrainState, Task, Habit, JournalEntry, KnowledgeItem, AuthSession, AuditLogEntry, TaskStatus, NoteFolder, CalendarEvent } from "./types";
 import { loadCachedState, loadInitialState, persistLatestBrainState, writeEmergencySnapshot } from "./services/storage";
 import { rebaseEdits } from "./utils/rebaseEdits";
 import { initAuth } from "./services/auth";
 import { syncHabitStreaks, getLocalDateString } from "./utils/habitStreaks";
 import { normalizeTask, setTaskStatus, toggleTaskCompleted } from "./utils/taskState";
-import { synthesizeJournalWithAI, breakdownTaskWithAI } from "./services/openrouter";
 import { ChatWorkspace } from "./components/ChatWorkspace";
 import { Sidebar } from "./components/Sidebar";
 import { ChatHistoryRail } from "./components/ChatHistoryRail";
@@ -26,16 +24,7 @@ import "./career.css";
 import { hydrateDocumentTexts } from "./services/studyDocuments";
 import type { PreparedImage } from "./utils/imageInput";
 import type { SettingsSectionId } from "./components/SettingsView";
-import { TaskModal } from "./components/TaskModal";
-import { EventModal } from "./components/EventModal";
-import { HabitModal } from "./components/HabitModal";
-import { KnowledgeModal } from "./components/KnowledgeModal";
-import { ManagedAccountModal } from "./components/ManagedAccountModal";
-import { AuthModal } from "./components/AuthModal";
-import { UniversalQuickCapture } from "./components/UniversalQuickCapture";
-import { SemanticMemoryVaultModal } from "./components/SemanticMemoryVaultModal";
-import { AuditLogModal } from "./components/AuditLogModal";
-import { dropLegacyVault, vectorVault } from "./services/vectorVault";
+import { clearVectorVaultDB } from "./services/database";
 import { accessToken, finishGoogleConnect, getStoredKey, serverFeatures } from "./services/serverApi";
 import { isServerHeldKey, SERVER_HELD_KEY, setProviderProxyAuth } from "./services/providerTransport";
 import { Plus, CheckSquare, Flame, BookOpen, FolderPlus, X, Zap, FileText } from "lucide-react";
@@ -71,6 +60,16 @@ const EventsView = lazy(viewLoaders.events);
 const MemoryModal = lazy(viewLoaders.memory);
 const SettingsView = lazy(viewLoaders.settings);
 const IrisVoiceOverlay = lazy(() => import("./components/IrisVoiceOverlay").then(m => ({ default: m.IrisVoiceOverlay })));
+const CloudControls = lazy(() => import("./components/CloudControls").then(m => ({ default: m.CloudControls })));
+const TaskModal = lazy(() => import("./components/TaskModal").then(m => ({ default: m.TaskModal })));
+const EventModal = lazy(() => import("./components/EventModal").then(m => ({ default: m.EventModal })));
+const HabitModal = lazy(() => import("./components/HabitModal").then(m => ({ default: m.HabitModal })));
+const KnowledgeModal = lazy(() => import("./components/KnowledgeModal").then(m => ({ default: m.KnowledgeModal })));
+const ManagedAccountModal = lazy(() => import("./components/ManagedAccountModal").then(m => ({ default: m.ManagedAccountModal })));
+const AuthModal = lazy(() => import("./components/AuthModal").then(m => ({ default: m.AuthModal })));
+const UniversalQuickCapture = lazy(() => import("./components/UniversalQuickCapture").then(m => ({ default: m.UniversalQuickCapture })));
+const SemanticMemoryVaultModal = lazy(() => import("./components/SemanticMemoryVaultModal").then(m => ({ default: m.SemanticMemoryVaultModal })));
+const AuditLogModal = lazy(() => import("./components/AuditLogModal").then(m => ({ default: m.AuditLogModal })));
 const warmViews: Partial<Record<string, () => Promise<unknown>>> = {
   tasks: viewLoaders.tasks,
   habits: viewLoaders.habits,
@@ -79,6 +78,7 @@ const warmViews: Partial<Record<string, () => Promise<unknown>>> = {
   knowledge: viewLoaders.knowledge,
   workspace: viewLoaders.workspace,
 };
+const EMPTY_ARRAY: never[] = [];
 const prefetchPage = (tab: string) => {
   const destination = tab.startsWith("workspace") ? "workspace" : tab;
   void warmViews[destination]?.().catch(() => {});
@@ -346,7 +346,7 @@ export const App: React.FC = () => {
           }).catch(() => {});
         }
         // Embed new or edited passages in the background, so the first search is fast.
-        dropLegacyVault();
+        clearVectorVaultDB().catch(() => {});
         // Older notes still holding base64 images inline: move them to the image store while idle.
         const userId = loaded.userId;
         void migrateInlineNoteImages(loaded.knowledgeItems, {
@@ -363,7 +363,10 @@ export const App: React.FC = () => {
           }),
         }).catch(() => {});
         if (loaded.openRouterKey?.trim()) {
-          const warm = () => { if (!disposed) vectorVault.reindexBrain(loaded).catch(() => {}); };
+          const warm = () => {
+            if (disposed) return;
+            void import("./services/vectorVault").then(({ vectorVault }) => vectorVault.reindexBrain(loaded)).catch(() => {});
+          };
           if (typeof requestIdleCallback === "function") requestIdleCallback(warm, { timeout: 10000 }); else setTimeout(warm, 3000);
         }
       });
@@ -481,20 +484,21 @@ export const App: React.FC = () => {
   // Record State Mutation in Audit Log & Undo Stack.
   // State is updated immutably everywhere, so snapshots are kept by reference (structural sharing)
   // instead of deep-copying the whole workspace on every change.
-  const recordMutation = (
+  const recordMutation = useCallback((
     action: string,
     entityType: "task" | "habit" | "journal" | "knowledge" | "section" | "event",
     entityTitle: string,
     details?: string
   ) => {
-    if (!state) return;
+    const current = latestSaveState.current;
+    if (!current) return;
     // Repeated edits to the same record (e.g. note autosaves while typing) form one undo step and one audit entry.
     const key = `${action}|${entityType}|${entityTitle}`;
     const now = Date.now();
     const coalesce = action.startsWith("Updated") && lastMutation.current?.key === key && now - lastMutation.current.at < 120000;
     lastMutation.current = { key, at: now };
     if (coalesce) return;
-    historyPast.current = [...historyPast.current.slice(-29), state];
+    historyPast.current = [...historyPast.current.slice(-29), current];
     historyFuture.current = [];
 
     const entry: AuditLogEntry = {
@@ -512,7 +516,253 @@ export const App: React.FC = () => {
       ...prev,
       auditLog: [entry, ...(prev.auditLog || []).slice(0, 99)],
     } : null));
-  };
+  }, []);
+
+  const openVoice = useCallback(() => setIsVoiceOpen(true), []);
+  const openChatSettings = useCallback(() => openSettings("ai"), [openSettings]);
+  const openDefaultSettings = useCallback(() => openSettings(), [openSettings]);
+  const toggleSidebar = useCallback(() => setIsSidebarCollapsed(c => !c), []);
+  const openMobileNav = useCallback(() => setMobileNavOpen(true), []);
+  const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
+  const openAuditLog = useCallback(() => setIsAuditLogOpen(true), []);
+  const openAuth = useCallback(() => {
+    if (managedAuthEnabled) setIsAuthModalOpen(true);
+    else if (cloudEnabled) window.location.assign("/signout-with-chatgpt?return_to=/");
+    else setIsAuthModalOpen(true);
+  }, []);
+  const handleSetTheme = useCallback((newTheme: "light" | "dark") => {
+    document.documentElement.classList.toggle("dark", newTheme === "dark");
+    setState((prev) => (prev ? { ...prev, theme: newTheme } : null));
+  }, []);
+  const handleToggleTheme = useCallback(() => {
+    const current = latestSaveState.current;
+    if (current) handleSetTheme(current.theme === "dark" ? "light" : "dark");
+  }, [handleSetTheme]);
+  const handleSaveKnowledge = useCallback((item: KnowledgeItem) => {
+    const current = latestSaveState.current;
+    const normalizedItem: KnowledgeItem = {
+      ...item,
+      title: item.title || item.subject,
+      subject: item.title || item.subject,
+      content: item.content ?? item.summary ?? "", // An empty body stays empty (not filled with the summary).
+      summary:
+        item.summary ||
+        (item.content && item.content.length > 200
+          ? item.content.slice(0, 197) + "..."
+          : item.content || item.subject),
+      updatedAt: new Date().toISOString(),
+    };
+
+    const exists = current?.knowledgeItems.some((k) => k.id === normalizedItem.id);
+    recordMutation(exists ? "Updated Note" : "Created Note", "knowledge", normalizedItem.subject);
+
+    setState((prev) => {
+      if (!prev) return null;
+      const isExist = prev.knowledgeItems.some((k) => k.id === normalizedItem.id);
+      return {
+        ...prev,
+        knowledgeItems: isExist
+          ? prev.knowledgeItems.map((k) => (k.id === normalizedItem.id ? normalizedItem : k))
+          : [normalizedItem, ...prev.knowledgeItems],
+      };
+    });
+  }, [recordMutation]);
+  const handleDeleteKnowledge = useCallback((id: string) => {
+    const itemObj = latestSaveState.current?.knowledgeItems.find((k) => k.id === id);
+    if (itemObj) {
+      recordMutation("Deleted Note", "knowledge", itemObj.subject);
+    }
+    setState((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        knowledgeItems: prev.knowledgeItems.filter((k) => k.id !== id),
+      };
+    });
+  }, [recordMutation]);
+  const handleSaveFolder = useCallback((folder: NoteFolder) => {
+    const exists = (latestSaveState.current?.noteFolders || []).some((f) => f.id === folder.id);
+    recordMutation(exists ? "Updated Folder" : "Created Folder", "knowledge", folder.name);
+
+    setState((prev) => {
+      if (!prev) return null;
+      const currentFolders = prev.noteFolders || [];
+      const isExist = currentFolders.some((f) => f.id === folder.id);
+      return {
+        ...prev,
+        noteFolders: isExist
+          ? currentFolders.map((f) => (f.id === folder.id ? folder : f))
+          : [...currentFolders, folder],
+      };
+    });
+  }, [recordMutation]);
+  const handleDeleteFolder = useCallback((id: string) => {
+    const folderObj = (latestSaveState.current?.noteFolders || []).find((f) => f.id === id);
+    if (folderObj) {
+      recordMutation("Deleted Folder", "knowledge", folderObj.name);
+    }
+    if (folderObj?.workspaceId) return; // A workspace's folder goes away only with the workspace.
+    // Notes and subfolders inside move up a level; nothing is lost.
+    setState((prev) => (prev ? removeFolder(prev, id) : null));
+  }, [recordMutation]);
+  const handleSaveTask = useCallback((task: Task) => {
+    const normalized = normalizeTask(task);
+    const exists = latestSaveState.current?.tasks.some((t) => t.id === normalized.id);
+    recordMutation(exists ? "Updated Task" : "Created Task", "task", normalized.title);
+
+    setState((prev) => {
+      if (!prev) return null;
+      const isExist = prev.tasks.some((t) => t.id === normalized.id);
+      return {
+        ...prev,
+        tasks: isExist
+          ? prev.tasks.map((t) => (t.id === normalized.id ? normalized : t))
+          : [normalized, ...prev.tasks],
+      };
+    });
+  }, [recordMutation]);
+  const handleToggleTask = useCallback((taskId: string) => {
+    const taskObj = latestSaveState.current?.tasks.find((t) => t.id === taskId);
+    if (taskObj) {
+      recordMutation(taskObj.status === "completed" ? "Reopened Task" : "Completed Task", "task", taskObj.title);
+    }
+    setState((prev) => {
+      if (!prev) return null;
+      return {
+        ...prev,
+        tasks: prev.tasks.map((t) => (t.id === taskId ? toggleTaskCompleted(t) : t)),
+      };
+    });
+  }, [recordMutation]);
+  const openNewTask = useCallback((section?: string, subsection?: string, defaultDueDate?: string) => {
+    const current = latestSaveState.current;
+    const sec = section || current?.sections[0] || "Academic";
+    setTaskModalDefaultSection(sec);
+    setTaskModalDefaultSubsection(subsection || current?.subsections[sec]?.[0] || "General");
+    setTaskModalDefaultDueDate(defaultDueDate || getLocalDateString());
+    setActiveEditTask(null);
+    setIsTaskModalOpen(true);
+  }, []);
+  const openEditTask = useCallback((task: Task) => {
+    setActiveEditTask(task);
+    setIsTaskModalOpen(true);
+  }, []);
+  const handleGenerateTasks = useCallback((newTasks: { title: string; priority?: string }[]) => {
+    const current = latestSaveState.current;
+    if (!current) return;
+    const today = new Date().toISOString().split("T")[0];
+    newTasks.forEach((t) => {
+      const sec = current.sections[0] || "Academic";
+      const sub = current.subsections[sec]?.[0] || "General";
+      const task: Task = normalizeTask({
+        id: `task-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+        title: t.title,
+        dueDate: today,
+        priority: (t.priority as any) || "medium",
+        section: sec,
+        subsection: sub,
+        status: "not_started",
+        completed: false,
+      });
+      handleSaveTask(task);
+    });
+  }, [handleSaveTask]);
+  const handleLinkUnlinkedMention = useCallback((hit: UnlinkedMentionHit, target: { id: string; title: string }) => {
+    const linkTarget = { type: "knowledge" as const, id: target.id, label: target.title || "Untitled" };
+    recordMutation("Linked Mention", "knowledge", hit.sourceTitle);
+    setState((prev) => {
+      if (!prev) return null;
+      const now = new Date().toISOString();
+      if (hit.sourceType === "knowledge") {
+        return {
+          ...prev,
+          knowledgeItems: prev.knowledgeItems.map((n) =>
+            n.id === hit.sourceId && n.content
+              ? { ...n, content: linkMentionRange(n.content, hit.start, hit.end, linkTarget), updatedAt: now }
+              : n,
+          ),
+        };
+      }
+      if (hit.sourceType === "journal") {
+        return {
+          ...prev,
+          journalEntries: prev.journalEntries.map((j) =>
+            j.id === hit.sourceId && j.content
+              ? { ...j, content: linkMentionRange(j.content, hit.start, hit.end, linkTarget) }
+              : j,
+          ),
+        };
+      }
+      if (hit.sourceType === "task") {
+        return {
+          ...prev,
+          tasks: prev.tasks.map((t) =>
+            t.id === hit.sourceId && t.description
+              ? { ...t, description: linkMentionRange(t.description, hit.start, hit.end, linkTarget) }
+              : t,
+          ),
+        };
+      }
+      if (hit.sourceType === "event") {
+        return {
+          ...prev,
+          events: (prev.events || []).map((e) =>
+            e.id === hit.sourceId && e.notes
+              ? { ...e, notes: linkMentionRange(e.notes, hit.start, hit.end, linkTarget), updatedAt: now }
+              : e,
+          ),
+        };
+      }
+      if (hit.sourceType === "tracker") {
+        return {
+          ...prev,
+          trackerItems: (prev.trackerItems || []).map((tr) =>
+            tr.id === hit.sourceId && tr.notes
+              ? { ...tr, notes: linkMentionRange(tr.notes, hit.start, hit.end, linkTarget), updatedAt: now }
+              : tr,
+          ),
+        };
+      }
+      return prev;
+    });
+  }, [recordMutation]);
+  const openNotesFolder = useCallback((folderId: string) => { setNotesFolder(folderId); setActiveTab("knowledge"); }, []);
+  const noteActions = useMemo(() => ({
+    onSaveNote: handleSaveKnowledge,
+    onDeleteNote: handleDeleteKnowledge,
+    onSaveFolder: handleSaveFolder,
+    onDeleteFolder: handleDeleteFolder,
+    onLinkUnlinkedMention: handleLinkUnlinkedMention,
+    onGenerateTasks: handleGenerateTasks,
+    onOpenFolder: openNotesFolder,
+  }), [handleSaveKnowledge, handleDeleteKnowledge, handleSaveFolder, handleDeleteFolder, handleLinkUnlinkedMention, handleGenerateTasks, openNotesFolder]);
+  const taskActions = useMemo(() => ({ onToggle: handleToggleTask, onEdit: openEditTask, onNew: openNewTask }), [handleToggleTask, openEditTask, openNewTask]);
+  const openChatThread = useCallback((id: string) => {
+    const activeId = conversation.openId || latestSaveState.current?.conversationId;
+    if (id !== activeId) conversation.resume(id);
+    setActiveTab("home");
+    setMobileNavOpen(false);
+  }, [conversation.openId, conversation.resume]);
+  const chatMessagesForRail = conversation.messages || state?.chatHistory || EMPTY_ARRAY;
+  const openIdForRail = conversation.openId || state?.conversationId;
+  const archivesForRail = conversation.temporary ? EMPTY_ARRAY : state?.conversations || EMPTY_ARRAY;
+  const runningIdsForRail = conversation.runningIds || EMPTY_ARRAY;
+  const historyRail = useMemo(() => (
+    <ChatHistoryRail
+      openId={openIdForRail}
+      openMessages={chatMessagesForRail}
+      archives={archivesForRail}
+      runningIds={runningIdsForRail}
+      temporary={conversation.temporary}
+      onOpen={openChatThread}
+    />
+  ), [openIdForRail, chatMessagesForRail, archivesForRail, runningIdsForRail, conversation.temporary, openChatThread]);
+  const stableNewChat = useCallback(() => {
+    if (conversation.temporary && conversation.busy) return;
+    setChatLaunchError("");
+    conversation.startNew();
+    setActiveTab("home");
+  }, [conversation.temporary, conversation.busy, conversation.startNew]);
 
   // ⌘Z Undo Handler
   const handleUndo = () => {
@@ -595,29 +845,7 @@ export const App: React.FC = () => {
 
   if (!state) return <AppSkeleton />;
 
-  // Set / Toggle Theme
-  const handleSetTheme = (newTheme: "light" | "dark") => {
-    document.documentElement.classList.toggle("dark", newTheme === "dark");
-    setState((prev) => (prev ? { ...prev, theme: newTheme } : null));
-  };
-  const handleToggleTheme = () => {
-    handleSetTheme(state.theme === "dark" ? "light" : "dark");
-  };
-
-  // Task Handlers
-  const handleToggleTask = (taskId: string) => {
-    const taskObj = state?.tasks.find((t) => t.id === taskId);
-    if (taskObj) {
-      recordMutation(taskObj.status === "completed" ? "Reopened Task" : "Completed Task", "task", taskObj.title);
-    }
-    setState((prev) => {
-      if (!prev) return null;
-      return {
-        ...prev,
-        tasks: prev.tasks.map((t) => (t.id === taskId ? toggleTaskCompleted(t) : t)),
-      };
-    });
-  };
+  // Task Handlers (defined above via useCallback for stable references)
 
   const handleStatusChange = (taskId: string, status: TaskStatus) => {
     const taskObj = state?.tasks.find((t) => t.id === taskId);
@@ -631,37 +859,6 @@ export const App: React.FC = () => {
         tasks: prev.tasks.map((t) => (t.id === taskId ? setTaskStatus(t, status) : t)),
       };
     });
-  };
-
-  const handleSaveTask = (task: Task) => {
-    const normalized = normalizeTask(task);
-    const exists = state?.tasks.some((t) => t.id === normalized.id);
-    recordMutation(exists ? "Updated Task" : "Created Task", "task", normalized.title);
-
-    setState((prev) => {
-      if (!prev) return null;
-      const isExist = prev.tasks.some((t) => t.id === normalized.id);
-      return {
-        ...prev,
-        tasks: isExist
-          ? prev.tasks.map((t) => (t.id === normalized.id ? normalized : t))
-          : [normalized, ...prev.tasks],
-      };
-    });
-    // Auto-update Semantic Memory Vault
-  };
-
-  const openNewTask = (section?: string, subsection?: string, defaultDueDate?: string) => {
-    const sec = section || state?.sections[0] || "Academic";
-    setTaskModalDefaultSection(sec);
-    setTaskModalDefaultSubsection(subsection || state?.subsections[sec]?.[0] || "General");
-    setTaskModalDefaultDueDate(defaultDueDate || getLocalDateString());
-    setActiveEditTask(null);
-    setIsTaskModalOpen(true);
-  };
-  const openEditTask = (task: Task) => {
-    setActiveEditTask(task);
-    setIsTaskModalOpen(true);
   };
 
   const openNewEvent = (date?: string) => {
@@ -902,6 +1099,7 @@ export const App: React.FC = () => {
   };
 
   const handleSynthesizeAI = async (entry: JournalEntry) => {
+    const { synthesizeJournalWithAI } = await import("./services/openrouter");
     return synthesizeJournalWithAI(
       entry,
       state.tasks,
@@ -911,167 +1109,7 @@ export const App: React.FC = () => {
     );
   };
 
-  // Knowledge & Notes Handlers
-  const handleSaveKnowledge = (item: KnowledgeItem) => {
-    const normalizedItem: KnowledgeItem = {
-      ...item,
-      title: item.title || item.subject,
-      subject: item.title || item.subject,
-      content: item.content ?? item.summary ?? "", // An empty body stays empty (not filled with the summary).
-      summary:
-        item.summary ||
-        (item.content && item.content.length > 200
-          ? item.content.slice(0, 197) + "..."
-          : item.content || item.subject),
-      updatedAt: new Date().toISOString(),
-    };
-
-    const exists = state?.knowledgeItems.some((k) => k.id === normalizedItem.id);
-    recordMutation(exists ? "Updated Note" : "Created Note", "knowledge", normalizedItem.subject);
-
-    setState((prev) => {
-      if (!prev) return null;
-      const isExist = prev.knowledgeItems.some((k) => k.id === normalizedItem.id);
-      return {
-        ...prev,
-        knowledgeItems: isExist
-          ? prev.knowledgeItems.map((k) => (k.id === normalizedItem.id ? normalizedItem : k))
-          : [normalizedItem, ...prev.knowledgeItems],
-      };
-    });
-  };
-
-  const handleDeleteKnowledge = (id: string) => {
-    const itemObj = state?.knowledgeItems.find((k) => k.id === id);
-    if (itemObj) {
-      recordMutation("Deleted Note", "knowledge", itemObj.subject);
-    }
-    setState((prev) => {
-      if (!prev) return null;
-      return {
-        ...prev,
-        knowledgeItems: prev.knowledgeItems.filter((k) => k.id !== id),
-      };
-    });
-  };
-
-  // Folder Handlers
-  const handleSaveFolder = (folder: NoteFolder) => {
-    const exists = (state?.noteFolders || []).some((f) => f.id === folder.id);
-    recordMutation(exists ? "Updated Folder" : "Created Folder", "knowledge", folder.name);
-
-    setState((prev) => {
-      if (!prev) return null;
-      const currentFolders = prev.noteFolders || [];
-      const isExist = currentFolders.some((f) => f.id === folder.id);
-      return {
-        ...prev,
-        noteFolders: isExist
-          ? currentFolders.map((f) => (f.id === folder.id ? folder : f))
-          : [...currentFolders, folder],
-      };
-    });
-  };
-
-  const handleDeleteFolder = (id: string) => {
-    const folderObj = (state?.noteFolders || []).find((f) => f.id === id);
-    if (folderObj) {
-      recordMutation("Deleted Folder", "knowledge", folderObj.name);
-    }
-    if (folderObj?.workspaceId) return; // A workspace's folder goes away only with the workspace.
-    // Notes and subfolders inside move up a level; nothing is lost.
-    setState((prev) => (prev ? removeFolder(prev, id) : null));
-  };
-
-  const handleGenerateTasks = (newTasks: { title: string; priority?: string }[]) => {
-    if (!state) return;
-    const today = new Date().toISOString().split("T")[0];
-    newTasks.forEach((t) => {
-      const sec = state.sections[0] || "Academic";
-      const sub = state.subsections[sec]?.[0] || "General";
-      const task: Task = normalizeTask({
-        id: `task-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        title: t.title,
-        dueDate: today,
-        priority: (t.priority as any) || "medium",
-        section: sec,
-        subsection: sub,
-        status: "not_started",
-        completed: false,
-      });
-      handleSaveTask(task);
-    });
-  };
-
-  const handleLinkUnlinkedMention = (hit: UnlinkedMentionHit, target: { id: string; title: string }) => {
-    const linkTarget = { type: "knowledge" as const, id: target.id, label: target.title || "Untitled" };
-    recordMutation("Linked Mention", "knowledge", hit.sourceTitle);
-    setState((prev) => {
-      if (!prev) return null;
-      const now = new Date().toISOString();
-      if (hit.sourceType === "knowledge") {
-        return {
-          ...prev,
-          knowledgeItems: prev.knowledgeItems.map((n) =>
-            n.id === hit.sourceId && n.content
-              ? { ...n, content: linkMentionRange(n.content, hit.start, hit.end, linkTarget), updatedAt: now }
-              : n,
-          ),
-        };
-      }
-      if (hit.sourceType === "journal") {
-        return {
-          ...prev,
-          journalEntries: prev.journalEntries.map((j) =>
-            j.id === hit.sourceId && j.content
-              ? { ...j, content: linkMentionRange(j.content, hit.start, hit.end, linkTarget) }
-              : j,
-          ),
-        };
-      }
-      if (hit.sourceType === "task") {
-        return {
-          ...prev,
-          tasks: prev.tasks.map((t) =>
-            t.id === hit.sourceId && t.description
-              ? { ...t, description: linkMentionRange(t.description, hit.start, hit.end, linkTarget) }
-              : t,
-          ),
-        };
-      }
-      if (hit.sourceType === "event") {
-        return {
-          ...prev,
-          events: (prev.events || []).map((e) =>
-            e.id === hit.sourceId && e.notes
-              ? { ...e, notes: linkMentionRange(e.notes, hit.start, hit.end, linkTarget), updatedAt: now }
-              : e,
-          ),
-        };
-      }
-      if (hit.sourceType === "tracker") {
-        return {
-          ...prev,
-          trackerItems: (prev.trackerItems || []).map((tr) =>
-            tr.id === hit.sourceId && tr.notes
-              ? { ...tr, notes: linkMentionRange(tr.notes, hit.start, hit.end, linkTarget), updatedAt: now }
-              : tr,
-          ),
-        };
-      }
-      return prev;
-    });
-  };
-
-  const noteActions = {
-    onSaveNote: handleSaveKnowledge,
-    onDeleteNote: handleDeleteKnowledge,
-    onSaveFolder: handleSaveFolder,
-    onDeleteFolder: handleDeleteFolder,
-    onLinkUnlinkedMention: handleLinkUnlinkedMention,
-    onGenerateTasks: handleGenerateTasks,
-    onOpenFolder: (folderId: string) => { setNotesFolder(folderId); setActiveTab("knowledge"); },
-  };
+  // Knowledge, Folder & Mention Handlers (defined above via useCallback)
 
   // OpenRouter Key & Model
   const handleSaveOpenRouterKey = (key: string) => {
@@ -1110,6 +1148,7 @@ export const App: React.FC = () => {
       return;
     }
     try {
+      const { breakdownTaskWithAI } = await import("./services/openrouter");
       const subtasks = await breakdownTaskWithAI(task.title, state.openRouterKey, state.selectedModel);
       const newSubObjects = subtasks.map((t, idx) => ({
         id: `sub-${Date.now()}-${idx}`,
@@ -1147,26 +1186,15 @@ export const App: React.FC = () => {
         activeTab={activeTab}
         workspaces={state.workspaces}
         onPrefetchPage={prefetchPage}
-        history={<ChatHistoryRail
-          openId={conversation.openId || state.conversationId}
-          openMessages={chatMessages}
-          archives={conversation.temporary ? [] : state.conversations || []}
-          runningIds={conversation.runningIds || []}
-          temporary={conversation.temporary}
-          onOpen={id => {
-            if (id !== (conversation.openId || state.conversationId)) conversation.resume(id);
-            setActiveTab("home");
-            setMobileNavOpen(false);
-          }}
-        />}
-        onNewChat={handleNewChat}
+        history={historyRail}
+        onNewChat={stableNewChat}
         chatBusy={!!conversation.temporary && conversation.busy}
         setActiveTab={setActiveTab}
         collapsed={isNarrow ? false : isSidebarCollapsed}
-        onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
-        onOpenSettings={() => openSettings()}
+        onToggleCollapse={toggleSidebar}
+        onOpenSettings={openDefaultSettings}
         mobileOpen={mobileNavOpen}
-        onCloseMobile={() => setMobileNavOpen(false)}
+        onCloseMobile={closeMobileNav}
       />
 
       {/* Main View Area */}
@@ -1174,19 +1202,19 @@ export const App: React.FC = () => {
         <TopHeader
           activeTab={activeTab}
           pageTitle={workspaceTitle || chatTitle}
-          onOpenVoice={() => setIsVoiceOpen(true)}
+          onOpenVoice={openVoice}
           theme={state.theme}
           onToggleTheme={handleToggleTheme}
           session={session}
-          onOpenAuth={() => managedAuthEnabled ? setIsAuthModalOpen(true) : cloudEnabled ? window.location.assign("/signout-with-chatgpt?return_to=/") : setIsAuthModalOpen(true)}
-          onOpenNotifications={() => setIsAuditLogOpen(true)}
-          onOpenMobileNav={() => setMobileNavOpen(true)}
+          onOpenAuth={openAuth}
+          onOpenNotifications={openAuditLog}
+          onOpenMobileNav={openMobileNav}
         />
 
         {/* Main Content Viewport */}
         <main id="main-content" className={`workspace-main flex-1 min-h-0 w-full ${isChatTab ? "flex flex-col overflow-hidden" : "overflow-y-auto"}`}>
           {isChatTab ? (
-            <ChatWorkspace conversation={conversation} state={state} messages={chatMessages} onSaveNote={handleSaveKnowledge} onOpenSettings={() => openSettings("ai")} externalError={chatLaunchError} voiceOpen={isVoiceOpen} onOpenVoice={() => setIsVoiceOpen(true)} />
+            <ChatWorkspace conversation={conversation} state={state} messages={chatMessages} onSaveNote={handleSaveKnowledge} onOpenSettings={openChatSettings} externalError={chatLaunchError} voiceOpen={isVoiceOpen} onOpenVoice={openVoice} />
           ) : (
             <div key={activeTab} className={`workspace-page page-${activeTab} w-full mx-auto space-y-6`}>
               <Suspense fallback={<PageLoading />}>
@@ -1198,7 +1226,7 @@ export const App: React.FC = () => {
                 onNavigate={setActiveTab}
                 onAsk={(prompt, images) => { void askAssistant(prompt, images); }}
                 onChange={update => setState(prev => prev ? update(prev) : prev)}
-                taskActions={{ onToggle: handleToggleTask, onEdit: openEditTask, onNew: openNewTask }}
+                taskActions={taskActions}
                 noteActions={noteActions}
               />}
               {/* ========================================================= */}
@@ -1302,7 +1330,7 @@ export const App: React.FC = () => {
                   onAskBeforeChanges={value => setState(prev => prev ? { ...prev, preferences: { ...prev.preferences, askBeforeChanges: value } } : prev)}
                   onOpenMemory={() => { setSelectedMemoryId(undefined); setIsMemoryOpen(true); }}
                   onExportBackup={handleExportBackup}
-                  workspaceControls={cloudEnabled ? <CloudControls state={state} onImport={setState} /> : undefined}
+                  workspaceControls={cloudEnabled ? <Suspense fallback={null}><CloudControls state={state} onImport={setState} /></Suspense> : undefined}
                   session={session}
                   onOpenAuth={() => managedAuthEnabled ? setIsAuthModalOpen(true) : cloudEnabled ? window.location.assign("/signout-with-chatgpt?return_to=/") : setIsAuthModalOpen(true)}
                   initialSection={settingsSection}
@@ -1412,88 +1440,120 @@ export const App: React.FC = () => {
       )}
 
       {/* Modals */}
-      <UniversalQuickCapture
-        isOpen={isQuickCaptureOpen}
-        onClose={() => setIsQuickCaptureOpen(false)}
-        brainState={state}
-        onAddTask={handleSaveTask}
-        onAddJournal={handleSaveJournalEntry}
-        onAddKnowledge={handleSaveKnowledge}
-        onAddHabit={handleSaveHabit}
-        openRouterKey={state.openRouterKey}
-      />
+      {isQuickCaptureOpen && (
+        <Suspense fallback={null}>
+          <UniversalQuickCapture
+            isOpen={isQuickCaptureOpen}
+            onClose={() => setIsQuickCaptureOpen(false)}
+            brainState={state}
+            onAddTask={handleSaveTask}
+            onAddJournal={handleSaveJournalEntry}
+            onAddKnowledge={handleSaveKnowledge}
+            onAddHabit={handleSaveHabit}
+            openRouterKey={state.openRouterKey}
+          />
+        </Suspense>
+      )}
 
-      <SemanticMemoryVaultModal
-        isOpen={isVaultModalOpen}
-        onClose={() => setIsVaultModalOpen(false)}
-        brainState={state}
-        openRouterKey={state.openRouterKey}
-      />
+      {isVaultModalOpen && (
+        <Suspense fallback={null}>
+          <SemanticMemoryVaultModal
+            isOpen={isVaultModalOpen}
+            onClose={() => setIsVaultModalOpen(false)}
+            brainState={state}
+            openRouterKey={state.openRouterKey}
+          />
+        </Suspense>
+      )}
 
       {isMemoryOpen && <Suspense fallback={null}><MemoryModal key={state.userId} state={state} onClose={closeMemory} selectedId={selectedMemoryId} status={conversation.memoryStatus} onChange={conversation.changeMemory} onOpenSource={id => { if (id !== state.conversationId && id !== "current") conversation.resume(id); setActiveTab("home"); setIsMemoryOpen(false); }} /></Suspense>}
 
-      <TaskModal
-        isOpen={isTaskModalOpen}
-        onClose={() => {
-          setIsTaskModalOpen(false);
-          setActiveEditTask(null);
-        }}
-        task={activeEditTask}
-        sections={state.sections}
-        subsections={state.subsections}
-        defaultSection={taskModalDefaultSection}
-        defaultSubsection={taskModalDefaultSubsection}
-        defaultDueDate={taskModalDefaultDueDate}
-        onSave={handleSaveTask}
-        onDelete={handleDeleteTask}
-        onAddSubsection={handleAddSubsection}
-        openRouterKey={state.openRouterKey}
-        selectedModel={state.selectedModel}
-        onOpenSettings={() => {
-          setIsTaskModalOpen(false);
-          setActiveEditTask(null);
-          openSettings("ai");
-        }}
-      />
+      {isTaskModalOpen && (
+        <Suspense fallback={null}>
+          <TaskModal
+            isOpen={isTaskModalOpen}
+            onClose={() => {
+              setIsTaskModalOpen(false);
+              setActiveEditTask(null);
+            }}
+            task={activeEditTask}
+            sections={state.sections}
+            subsections={state.subsections}
+            defaultSection={taskModalDefaultSection}
+            defaultSubsection={taskModalDefaultSubsection}
+            defaultDueDate={taskModalDefaultDueDate}
+            onSave={handleSaveTask}
+            onDelete={handleDeleteTask}
+            onAddSubsection={handleAddSubsection}
+            openRouterKey={state.openRouterKey}
+            selectedModel={state.selectedModel}
+            onOpenSettings={() => {
+              setIsTaskModalOpen(false);
+              setActiveEditTask(null);
+              openSettings("ai");
+            }}
+          />
+        </Suspense>
+      )}
 
-      <EventModal
-        isOpen={isEventModalOpen}
-        onClose={() => setIsEventModalOpen(false)}
-        event={activeEditEvent}
-        defaultDate={eventModalDefaultDate}
-        onSave={handleSaveEvent}
-        onDelete={handleDeleteEvent}
-      />
+      {isEventModalOpen && (
+        <Suspense fallback={null}>
+          <EventModal
+            isOpen={isEventModalOpen}
+            onClose={() => setIsEventModalOpen(false)}
+            event={activeEditEvent}
+            defaultDate={eventModalDefaultDate}
+            onSave={handleSaveEvent}
+            onDelete={handleDeleteEvent}
+          />
+        </Suspense>
+      )}
 
-      <HabitModal
-        isOpen={isHabitModalOpen}
-        onClose={() => {
-          setIsHabitModalOpen(false);
-          setActiveEditHabit(null);
-        }}
-        habit={activeEditHabit}
-        onSave={handleSaveHabit}
-        onDelete={handleDeleteHabit}
-      />
+      {isHabitModalOpen && (
+        <Suspense fallback={null}>
+          <HabitModal
+            isOpen={isHabitModalOpen}
+            onClose={() => {
+              setIsHabitModalOpen(false);
+              setActiveEditHabit(null);
+            }}
+            habit={activeEditHabit}
+            onSave={handleSaveHabit}
+            onDelete={handleDeleteHabit}
+          />
+        </Suspense>
+      )}
 
-      <KnowledgeModal
-        isOpen={isKnowledgeModalOpen}
-        onClose={() => setIsKnowledgeModalOpen(false)}
-        item={activeEditKnowledge}
-        folders={state.noteFolders || []}
-        onSave={(savedNote) => {
-          handleSaveKnowledge(savedNote);
-          setActiveEditKnowledge(savedNote);
-        }}
-        onDelete={handleDeleteKnowledge}
-      />
+      {isKnowledgeModalOpen && (
+        <Suspense fallback={null}>
+          <KnowledgeModal
+            isOpen={isKnowledgeModalOpen}
+            onClose={() => setIsKnowledgeModalOpen(false)}
+            item={activeEditKnowledge}
+            folders={state.noteFolders || []}
+            onSave={(savedNote) => {
+              handleSaveKnowledge(savedNote);
+              setActiveEditKnowledge(savedNote);
+            }}
+            onDelete={handleDeleteKnowledge}
+          />
+        </Suspense>
+      )}
 
-      {managedAuthEnabled ? <ManagedAccountModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} session={session} /> : <AuthModal
-        isOpen={isAuthModalOpen}
-        onClose={() => setIsAuthModalOpen(false)}
-        session={session}
-        onSessionChange={handleSessionChange}
-      />}
+      {isAuthModalOpen && (
+        <Suspense fallback={null}>
+          {managedAuthEnabled ? (
+            <ManagedAccountModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} session={session} />
+          ) : (
+            <AuthModal
+              isOpen={isAuthModalOpen}
+              onClose={() => setIsAuthModalOpen(false)}
+              session={session}
+              onSessionChange={handleSessionChange}
+            />
+          )}
+        </Suspense>
+      )}
 
       {voiceOpen !== null && (
         <Suspense fallback={isVoiceOpen ? <div className="iris-voice-loading"><PageLoading label="Loading Iris voice…" /></div> : null}>
@@ -1509,16 +1569,20 @@ export const App: React.FC = () => {
         </Suspense>
       )}
 
-      <AuditLogModal
-        isOpen={isAuditLogOpen}
-        onClose={() => setIsAuditLogOpen(false)}
-        auditLog={state.auditLog || []}
-        onUndo={handleUndo}
-        canUndo={historyPast.current.length > 0}
-        onClearLog={() =>
-          setState((prev) => (prev ? { ...prev, auditLog: [] } : null))
-        }
-      />
+      {isAuditLogOpen && (
+        <Suspense fallback={null}>
+          <AuditLogModal
+            isOpen={isAuditLogOpen}
+            onClose={() => setIsAuditLogOpen(false)}
+            auditLog={state.auditLog || []}
+            onUndo={handleUndo}
+            canUndo={historyPast.current.length > 0}
+            onClearLog={() =>
+              setState((prev) => (prev ? { ...prev, auditLog: [] } : null))
+            }
+          />
+        </Suspense>
+      )}
 
       <RecordingPill
         titleOf={id => { const n = state.knowledgeItems.find(k => k.id === id); return n?.title || n?.subject || "Note"; }}

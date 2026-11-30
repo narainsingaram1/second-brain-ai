@@ -62,7 +62,7 @@ import {
   fromUnit,
   toUnit,
   type WeightUnit,
-} from "../../utils/training";
+} from "../../utils/trainingBase";
 import { DialogBackdrop } from "../workspace/DialogBackdrop";
 import {
   BodyWeightChart,

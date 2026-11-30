@@ -293,4 +293,39 @@ test('study records (course, document, deck, quiz) render as inline references a
   assert.match(html, /aria-label="Good response"[^>]*aria-pressed="true"/);
 });
 
+test('opening an archived chat highlights it in place instead of promoting it to the top of Recent chats', async () => {
+  const { ChatHistoryRail } = await server.ssrLoadModule('/src/components/ChatHistoryRail.tsx');
+  const archives = Array.from({ length: 10 }, (_, index) => {
+    const id = `chat-${index + 1}`;
+    const title = `Thread ${index + 1}`;
+    return {
+      id,
+      title,
+      updatedAt: new Date(Date.UTC(2026, 10, 20 - index)).toISOString(),
+      messages: [{ id: `u-${id}`, role: 'user', content: title, timestamp: '' }],
+    };
+  });
+
+  const openFifthHtml = renderToStaticMarkup(React.createElement(ChatHistoryRail, {
+    openId: 'chat-5',
+    openMessages: archives[4].messages,
+    archives,
+    runningIds: [],
+    onOpen() {},
+  }));
+  const titles = html => [...html.matchAll(/class="chat-history-title">([^<]+)<\/span>/g)].map(m => m[1]);
+  assert.deepEqual(titles(openFifthHtml), ['Thread 1', 'Thread 2', 'Thread 3', 'Thread 4', 'Thread 5', 'Thread 6', 'Thread 7', 'Thread 8']);
+  assert.match(openFifthHtml, /is-current" aria-current="page" title="Thread 5/);
+
+  const openTenthHtml = renderToStaticMarkup(React.createElement(ChatHistoryRail, {
+    openId: 'chat-10',
+    openMessages: archives[9].messages,
+    archives,
+    runningIds: [],
+    onOpen() {},
+  }));
+  assert.deepEqual(titles(openTenthHtml), ['Thread 1', 'Thread 2', 'Thread 3', 'Thread 4', 'Thread 5', 'Thread 6', 'Thread 7', 'Thread 8']);
+  assert.doesNotMatch(openTenthHtml, /aria-current="page"/);
+});
+
 

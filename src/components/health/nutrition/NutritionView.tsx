@@ -8,7 +8,7 @@ import type {
 import {
   dailyNutritionSummary, formatNutrientValue, MEAL_SLOTS, type NutrientGroup, nutritionTrends, type NutrientProgress,
 } from "../../../utils/nutrition";
-import { addDays, type WeightUnit } from "../../../utils/training";
+import { addDays, type WeightUnit } from "../../../utils/trainingBase";
 import type { LengthUnit } from "../../../utils/bodyProgress";
 import { TimeChart } from "../HealthCharts";
 import { FoodSearchModal } from "./FoodSearchModal";

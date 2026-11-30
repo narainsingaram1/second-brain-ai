@@ -194,9 +194,21 @@ const liveOpen = { value: false };
  * a half-written link or citation, so the reader sees formatted words instead of raw symbols.
  */
 export function closeMarkdown(text: string): string {
-  let out = text.replace(/\[([^\]\n]*)\]\([^)\n]*$/, "$1").replace(/\[[^\]\n]*$/, "").replace(/\*+$/, "");
-  if ((out.match(/```/g) || []).length % 2) return `${out}\n\`\`\``;
+  if ((text.match(/```/g) || []).length % 2) return `${text}\n\`\`\``;
+  const openDoubleDollar = (text.match(/(?<!\\)\$\$/g) || []).length % 2 === 1;
+  if (openDoubleDollar) return `${text}\n$$`;
+  const lastBracketOpen = text.lastIndexOf("\\[");
+  const lastBracketClose = text.lastIndexOf("\\]");
+  if (lastBracketOpen > lastBracketClose) return `${text}\n\\]`;
+
+  let out = text
+    .replace(/(^|[^\\])\[([^\]\n]*)\]\([^)\n]*$/, "$1$2")
+    .replace(/(^|[^\\])\[[^\]\n]*$/, "$1")
+    .replace(/\*+$/, "");
   const line = out.slice(out.lastIndexOf("\n") + 1);
+  const lastParenOpen = line.lastIndexOf("\\(");
+  const lastParenClose = line.lastIndexOf("\\)");
+  if (lastParenOpen > lastParenClose) return `${out}\\)`;
   if ((line.match(/`/g) || []).length % 2) out += "`";
   if ((line.match(/\*\*/g) || []).length % 2) out += "**";
   else if ((line.replace(/\*\*/g, "").match(/(^|[^*])\*(?!\s)/g) || []).length % 2 && !/^\s*\* /.test(line)) out += "*";

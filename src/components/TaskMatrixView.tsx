@@ -242,22 +242,22 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
     }
   };
 
-  // Counts for filter pills
-  const upcomingCount = useMemo(() => {
-    return tasks.filter((t) => {
-      const isComp = (t.status || (t.completed ? "completed" : "not_started")) === "completed";
-      if (isComp) return false;
-      return t.dueDate ? t.dueDate >= todayStr : true;
-    }).length;
+  // Counts for filter pills (single pass)
+  const { upcomingCount, inProgressCount, completedCount } = useMemo(() => {
+    let upcoming = 0;
+    let inProgress = 0;
+    let completed = 0;
+    for (const t of tasks) {
+      const status = t.status || (t.completed ? "completed" : "not_started");
+      if (status === "completed") {
+        completed++;
+      } else {
+        if (status === "in_progress") inProgress++;
+        if (!t.dueDate || t.dueDate >= todayStr) upcoming++;
+      }
+    }
+    return { upcomingCount: upcoming, inProgressCount: inProgress, completedCount: completed };
   }, [tasks, todayStr]);
-
-  const inProgressCount = useMemo(() => {
-    return tasks.filter((t) => (t.status || (t.completed ? "completed" : "not_started")) === "in_progress").length;
-  }, [tasks]);
-
-  const completedCount = useMemo(() => {
-    return tasks.filter((t) => (t.status || (t.completed ? "completed" : "not_started")) === "completed").length;
-  }, [tasks]);
 
   // Subtitle courses/categories count
   const totalSubsectionsCount = useMemo(() => {
@@ -272,36 +272,33 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
     ? totalSubsectionsCount === 1 ? "course" : "courses"
     : totalSubsectionsCount === 1 ? "section" : "sections";
 
-  // Function to filter & sort tasks for a subsection
-  const processTasks = useCallback((taskList: Task[]) => {
-    let filtered = taskList;
-
-    // Filter pill
-    if (activeFilter === "upcoming") {
-      filtered = filtered.filter((t) => {
-        const isComp = (t.status || (t.completed ? "completed" : "not_started")) === "completed";
-        if (isComp) return false;
-        return t.dueDate ? t.dueDate >= todayStr : true;
-      });
-    } else if (activeFilter === "in_progress") {
-      filtered = filtered.filter(
-        (t) => (t.status || (t.completed ? "completed" : "not_started")) === "in_progress"
-      );
-    } else if (activeFilter === "completed") {
-      filtered = filtered.filter(
-        (t) => (t.status || (t.completed ? "completed" : "not_started")) === "completed"
-      );
+  const { sectionCounts, rawBySub, displayedBySub } = useMemo(() => {
+    const secCounts = new Map<string, number>();
+    const raw = new Map<string, Task[]>();
+    const groupedDisplayed = new Map<string, Task[]>();
+    const shouldInclude = (t: Task) => {
+      const status = t.status || (t.completed ? "completed" : "not_started");
+      if (activeFilter === "upcoming") return status !== "completed" && (!t.dueDate || t.dueDate >= todayStr);
+      if (activeFilter === "in_progress") return status === "in_progress";
+      if (activeFilter === "completed") return status === "completed";
+      if (!showCompleted) return status !== "completed";
+      return true;
+    };
+    for (const task of tasks) {
+      const sec = task.section || "Academic";
+      const sub = task.subsection || "General";
+      const key = `${sec}::${sub}`;
+      secCounts.set(sec, (secCounts.get(sec) || 0) + 1);
+      const rawList = raw.get(key);
+      if (rawList) rawList.push(task);
+      else raw.set(key, [task]);
+      if (shouldInclude(task)) {
+        const dispList = groupedDisplayed.get(key);
+        if (dispList) dispList.push(task);
+        else groupedDisplayed.set(key, [task]);
+      }
     }
-
-    // Show completed toggle (applies when filter is "all")
-    if (activeFilter === "all" && !showCompleted) {
-      filtered = filtered.filter(
-        (t) => (t.status || (t.completed ? "completed" : "not_started")) !== "completed"
-      );
-    }
-
-    // Sorting
-    return [...filtered].sort((a, b) => {
+    const compare = (a: Task, b: Task) => {
       if (sortBy === "dueDate") {
         if (!a.dueDate && !b.dueDate) return 0;
         if (!a.dueDate) return 1;
@@ -316,12 +313,11 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
         const statusB = b.status || (b.completed ? "completed" : "not_started");
         return (STATUS_ORDER[statusA] || 2) - (STATUS_ORDER[statusB] || 2);
       }
-      if (sortBy === "title") {
-        return a.title.localeCompare(b.title);
-      }
-      return 0;
-    });
-  }, [activeFilter, showCompleted, sortBy, todayStr]);
+      return a.title.localeCompare(b.title);
+    };
+    for (const list of groupedDisplayed.values()) list.sort(compare);
+    return { sectionCounts: secCounts, rawBySub: raw, displayedBySub: groupedDisplayed };
+  }, [tasks, activeFilter, showCompleted, sortBy, todayStr]);
 
   const getBadgeClass = (accentId: string, name: string) => {
     switch (accentId) {
@@ -612,9 +608,7 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
           <div className="space-y-8">
             {sections.map((section) => {
               const sectionSubs = subsections[section] || ["General"];
-              const sectionTasks = tasks.filter(
-                (task) => (task.section || "Academic") === section,
-              );
+              const sectionTaskCount = sectionCounts.get(section) || 0;
               const isSectionCollapsed = collapsedSections[section];
 
               return (
@@ -662,7 +656,7 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
 
                       {/* Section Task Count */}
                       <span className="text-sm text-zinc-500 dark:text-zinc-400 font-normal">
-                        {sectionTasks.length} {sectionTasks.length === 1 ? "task" : "tasks"}
+                        {sectionTaskCount} {sectionTaskCount === 1 ? "task" : "tasks"}
                       </span>
                     </div>
 
@@ -739,11 +733,9 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
                           section,
                           sub,
                         );
-                        const subTasks = sectionTasks.filter(
-                          (task) => (task.subsection || "General") === sub,
-                        );
-                        const displayedTasks = processTasks(subTasks);
                         const subKey = `${section}::${sub}`;
+                        const subTasks = rawBySub.get(subKey) || [];
+                        const displayedTasks = displayedBySub.get(subKey) || [];
                         const isSubCollapsed = collapsedSubsections[subKey];
                         const isMenuOpen = openMenuSubKey === subKey;
                         const badgeStyleClass = getBadgeClass(localStyle.accent, sub);

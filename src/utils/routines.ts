@@ -1,4 +1,5 @@
 import type { CalendarEvent, Routine, RoutineCondition, RoutineFrequency, Task } from "../types";
+import { isValidTime } from "./events";
 
 /**
  * When routines run, and whether a run is worth its AI usage. Pure: the scheduler, the app and the tests share it.
@@ -122,4 +123,48 @@ This turn is a scheduled run of one of the user's routines. The user is not watc
 /** The message a run sends as the user's request. */
 export function routinePrompt(routine: Routine, date: string): string {
   return `Run my routine "${routine.name}" for ${date}.\n\n${routine.instructions}`;
+}
+
+function routineName(value: unknown): string {
+  if (typeof value !== "string" || !value.trim()) throw new Error("Routine name must be nonempty.");
+  const name = value.trim().replace(/\s+/g, " ");
+  if (name.length > 48) throw new Error("Routine name must be at most 48 characters.");
+  return name;
+}
+
+/** Applies and checks the schedule fields a routine tool supplied; fields left out keep their values. */
+export function routineFields(base: Routine, args: Record<string, any>): Routine {
+  const r: Routine = { ...base };
+  if (args.name !== undefined) r.name = routineName(args.name);
+  if (args.instructions !== undefined) {
+    const text = String(args.instructions).trim();
+    if (!text) throw new Error("Say what the routine should do.");
+    if (text.length > ROUTINE_INSTRUCTIONS_MAX) throw new Error(`Instructions can be at most ${ROUTINE_INSTRUCTIONS_MAX} characters.`);
+    r.instructions = text;
+  }
+  if (args.frequency !== undefined) {
+    if (!ROUTINE_FREQUENCIES.includes(args.frequency)) throw new Error("frequency must be daily, weekdays, weekly or monthly.");
+    r.frequency = args.frequency;
+  }
+  if (args.time !== undefined) { if (!isValidTime(args.time)) throw new Error("time must be 24-hour HH:MM."); r.time = args.time; }
+  if (args.days !== undefined) {
+    const days = [...new Set((args.days as number[]).map(Number))].sort();
+    if (days.some(d => !Number.isInteger(d) || d < 0 || d > 6)) throw new Error("days are 0 (Sunday) to 6 (Saturday).");
+    r.days = days;
+  }
+  if (args.dayOfMonth !== undefined) {
+    if (!Number.isInteger(args.dayOfMonth) || args.dayOfMonth < 1 || args.dayOfMonth > 31) throw new Error("dayOfMonth must be 1 to 31.");
+    r.dayOfMonth = args.dayOfMonth;
+  }
+  if (args.onlyIf !== undefined) { if (!ROUTINE_CONDITIONS.includes(args.onlyIf)) throw new Error("Unsupported onlyIf condition."); r.onlyIf = args.onlyIf; }
+  if (args.mode !== undefined) { if (args.mode !== "act" && args.mode !== "suggest") throw new Error("mode must be act or suggest."); r.mode = args.mode; }
+  if (args.notify !== undefined) r.notify = !!args.notify;
+  if (args.enabled !== undefined) r.enabled = !!args.enabled;
+  if (args.timeZone !== undefined) { if (!isTimeZone(args.timeZone)) throw new Error("Unknown time zone. Use an IANA name like America/New_York."); r.timeZone = args.timeZone; }
+  if (!r.name || !r.instructions || !r.frequency || !r.time) throw new Error("A routine needs a name, instructions, frequency and time.");
+  if (r.frequency === "weekly" && !r.days?.length) throw new Error("Weekly routines need days (0 = Sunday … 6 = Saturday).");
+  if (r.frequency === "monthly" && !r.dayOfMonth) throw new Error("Monthly routines need dayOfMonth.");
+  if (r.frequency !== "weekly") delete r.days;
+  if (r.frequency !== "monthly") delete r.dayOfMonth;
+  return r;
 }

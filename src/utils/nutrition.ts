@@ -10,7 +10,7 @@ import type {
   NutritionLog,
 } from "../types";
 import { isHealthDate } from "./health";
-import { addDays } from "./training";
+import { addDays } from "./trainingBase";
 
 export type NutrientKey = keyof NutrientMap;
 export type NutrientGroup = "macros" | "lipids" | "minerals" | "vitamins" | "other";

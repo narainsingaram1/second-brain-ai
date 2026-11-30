@@ -53,15 +53,23 @@ const store = {
 };
 
 const titleOf = (n: KnowledgeItem) => n.title || n.subject || "Untitled";
-const plainText = (n: KnowledgeItem) =>
-  stripNoteImages(n.content || (n.summary && n.summary !== titleOf(n) ? n.summary : ""))
+const plainCache = new WeakMap<KnowledgeItem, { content?: string; summary?: string; title?: string; text: string; words: number }>();
+const plainInfo = (n: KnowledgeItem) => {
+  const cached = plainCache.get(n);
+  if (cached && cached.content === n.content && cached.summary === n.summary && cached.title === titleOf(n)) return cached;
+  const text = stripNoteImages(n.content || (n.summary && n.summary !== titleOf(n) ? n.summary : ""))
     .replace(/@\[([^\]\n]+)\]\(synapse:\/\/[a-z]+\/[^\s)]+\)/g, "$1")
     .replace(/\[\[(?:[a-z]+:[^|\]]+\|)?([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => (b || a))
     .replace(/<\/(p|h\d|li|div|blockquote)>/gi, "\n").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, " ")
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
     .replace(/^\s*(#{1,6}|>|[-*+]\s\[[ x]\]|[-*+]|\d+\.)\s+/gm, "").replace(/(\*\*|__|`{1,3}|~~)/g, "")
     .replace(/[ \t]+/g, " ").replace(/\n{2,}/g, "\n").trim();
-const wordCount = (text: string) => (text ? text.split(/\s+/).filter(Boolean).length : 0);
+  const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
+  const entry = { content: n.content, summary: n.summary, title: titleOf(n), text, words };
+  plainCache.set(n, entry);
+  return entry;
+};
+const plainText = (n: KnowledgeItem) => plainInfo(n).text;
 function when(iso?: string) {
   if (!iso) return "";
   const d = new Date(iso);
@@ -120,6 +128,12 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
 
   // ---- Scope ------------------------------------------------------------------------------------
   const folderIds = useMemo(() => new Set(folders.map(f => f.id)), [folders]);
+  const folderById = useMemo(() => new Map(folders.map(f => [f.id, f])), [folders]);
+  const subfolderCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const f of folders) if (f.parentId) map.set(f.parentId, (map.get(f.parentId) || 0) + 1);
+    return map;
+  }, [folders]);
   const inScope = useMemo(() => (scoped ? subtreeIds(folders, rootFolderId!) : null), [folders, rootFolderId, scoped]);
   const scopeFolders = useMemo(() => (inScope ? folders.filter(f => inScope.has(f.id)) : folders), [folders, inScope]);
   /** A note's folder, treating a missing folder as "no folder". */
@@ -193,8 +207,11 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, scopeNotes, view, currentId, query, sort, folderIds]);
 
-  const pinnedCount = scopeNotes.filter(n => n.pinned).length;
-  const looseCount = scoped ? items.filter(n => n.folderId === rootFolderId).length : items.filter(n => !folderOfNote(n)).length;
+  const pinnedCount = useMemo(() => scopeNotes.filter(n => n.pinned).length, [scopeNotes]);
+  const looseCount = useMemo(
+    () => (scoped ? items.filter(n => n.folderId === rootFolderId).length : items.filter(n => !(n.folderId && folderIds.has(n.folderId))).length),
+    [scoped, items, rootFolderId, folderIds],
+  );
 
   // ---- Actions ----------------------------------------------------------------------------------
   const showToast = (message: string, undo?: () => void) => {
@@ -457,14 +474,15 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   const folderChip = (n: KnowledgeItem) => {
     const id = folderOfNote(n);
     if (!id || id === rootFolderId) return null;
-    const f = folders.find(x => x.id === id)!;
+    const f = folderById.get(id);
+    if (!f) return null;
     return <span className="nx-chip"><span className={`nx-dot nx-c-${f.color || "slate"}`} />{f.name}</span>;
   };
   const showLocation = view.kind !== "folder" || !!query;
 
   const folderTile = (f: NoteFolder) => {
     const ws = workspaceOf(f);
-    const subs = folders.filter(x => x.parentId === f.id).length;
+    const subs = subfolderCounts.get(f.id) || 0;
     const n = counts.get(f.id) || 0;
     return (
       <div key={f.id} className={`nx-folder ${drag?.id === f.id ? "is-dragging" : ""}`} role="button" tabIndex={0}
@@ -511,7 +529,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   };
 
   const noteRow = (n: KnowledgeItem) => {
-    const text = plainText(n);
+    const { text, words } = plainInfo(n);
     return (
       <div key={n.id} className={`nx-row ${drag?.id === n.id ? "is-dragging" : ""}`} role="button" tabIndex={0} {...dragSource("note", n.id)}
         onClick={() => setSelectedNote(n)} onKeyDown={e => { if (e.key === "Enter") setSelectedNote(n); }}>
@@ -522,7 +540,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
         </div>
         <div className="nx-row-meta">
           {showLocation && folderChip(n)}
-          <span className="nx-row-words">{plural(wordCount(text), "word")}</span>
+          <span className="nx-row-words">{plural(words, "word")}</span>
           <time>{when(n.updatedAt || n.createdAt)}</time>
         </div>
         {noteMenu(n)}

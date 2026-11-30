@@ -201,3 +201,40 @@
   .wb-title-input { width: 100px; }
   .wb-hint { display: none; }
 }
+
+/* Rendered LaTeX formulas (Chat, MarkdownView, Study, Notes) */
+.synapse-math-inline { display: inline-block; max-width: 100%; vertical-align: middle; padding-inline: 1px; }
+.synapse-math-inline .katex { font-size: 1.04em; }
+.synapse-math-fallback { font-family: var(--font-mono); font-size: .88em; padding: .1em .3em; border-radius: 5px; background: var(--workspace-raised); color: var(--workspace-ink); }
+.synapse-math-block { position: relative; margin: 12px 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--workspace-line); background: color-mix(in srgb, var(--workspace-raised) 55%, transparent); overflow: hidden; }
+.synapse-math-scroll { overflow-x: auto; overflow-y: hidden; text-align: center; }
+.synapse-math-block .katex-display { margin: 0; padding-block: 2px; }
+.synapse-math-actions { position: absolute; top: 6px; right: 6px; z-index: 2; display: flex; gap: 4px; opacity: 0; transition: opacity .15s ease; user-select: none; }
+.synapse-math-block:hover .synapse-math-actions, .synapse-math-block:focus-within .synapse-math-actions { opacity: 1; }
+.synapse-math-copy-btn { display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 8px; border-radius: 7px; border: 1px solid var(--workspace-line); background: var(--workspace-panel); color: var(--workspace-muted); font-size: 11px; font-family: var(--font-mono); font-weight: 600; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.05); }
+.synapse-math-copy-btn:hover { color: var(--workspace-ink); background: var(--workspace-raised); }
+.chat-user-bubble .synapse-math-block { background: rgba(255,255,255,.08); border-color: rgba(255,255,255,.16); }
+.chat-user-bubble .synapse-math-actions { display: none; }
+
+/* Interactive TipTap math nodes in Notes */
+.nx-math-node { position: relative; user-select: none; }
+.nx-math-inline { display: inline-block; vertical-align: middle; border-radius: 6px; padding: 1px 4px; margin-inline: 1px; cursor: pointer; transition: background-color .15s; }
+.nx-math-inline:hover, .nx-math-inline.ProseMirror-selectednode, .nx-math-inline.is-editing { background: var(--workspace-tint); }
+.nx-math-block { display: block; margin: 14px 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--note-line); background: color-mix(in srgb, var(--workspace-raised) 45%, transparent); cursor: pointer; transition: border-color .15s, background-color .15s; }
+.nx-math-block:hover, .nx-math-block.ProseMirror-selectednode, .nx-math-block.is-editing { border-color: var(--workspace-accent); }
+.nx-math-block .nx-math-render { overflow-x: auto; text-align: center; }
+.nx-math-block .katex-display { margin: 0; }
+.nx-math-render.is-empty { font-family: var(--font-mono); font-size: .85em; color: var(--note-muted); }
+.nx-math-hover-bar { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; opacity: 0; transition: opacity .15s; user-select: none; }
+.nx-math-block:hover .nx-math-hover-bar, .nx-math-block.is-editing .nx-math-hover-bar { opacity: 1; }
+.ProseMirror[contenteditable="false"] .nx-math-inline, .ProseMirror[contenteditable="false"] .nx-math-block { cursor: default; }
+.nx-math-chip, .nx-math-done-btn { padding: 3px 8px; border-radius: 6px; border: 1px solid var(--note-line); background: var(--workspace-panel); color: var(--note-muted); font-size: 11px; font-family: var(--font-mono); font-weight: 600; cursor: pointer; }
+.nx-math-chip:hover { color: var(--note-ink); background: var(--workspace-raised); }
+.nx-math-done-btn { font-family: inherit; background: var(--workspace-accent); border-color: var(--workspace-accent); color: #fff; }
+.nx-math-popover { position: relative; z-index: 20; margin-top: 10px; padding: 10px; border-radius: 10px; border: 1px solid var(--note-line); background: var(--workspace-panel); box-shadow: 0 10px 30px rgba(0,0,0,.14); min-width: 260px; cursor: default; user-select: text; }
+.nx-math-inline .nx-math-popover { position: absolute; left: 0; top: calc(100% + 4px); min-width: 300px; max-width: min(90vw, 480px); }
+.nx-math-input { width: 100%; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--note-line); background: var(--workspace-raised); color: var(--note-ink); font-family: var(--font-mono); font-size: 13px; line-height: 1.5; outline: none; }
+.nx-math-input:focus { border-color: var(--workspace-accent); }
+.nx-math-live-preview { margin-top: 8px; padding: 8px 10px; border-radius: 7px; border: 1px dashed var(--note-line); min-height: 36px; overflow-x: auto; text-align: center; color: var(--note-ink); }
+.nx-math-popover-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.nx-math-popover-actions { display: flex; flex-wrap: wrap; gap: 4px; }

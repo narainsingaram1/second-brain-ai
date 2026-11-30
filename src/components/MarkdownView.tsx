@@ -2,6 +2,8 @@ import React, { useMemo, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
 import { REFERENCE_TYPES } from "../utils/chatPresentation";
 import { LINKABLE_TYPES, resolveWikiTarget, type LinkTargetType } from "../utils/noteLinks";
+import { extractSelectionTextWithMath, isEscaped, matchBlockMathAtStart, splitInlineMathAndCode } from "../utils/math";
+import { MathFormula } from "./MathFormula";
 import type { BrainState } from "../types";
 
 interface MarkdownViewProps {
@@ -22,12 +24,14 @@ type InlineToken =
   | { kind: "italic"; value: string; index: number }
   | { kind: "strike"; value: string; index: number }
   | { kind: "code"; value: string; index: number }
+  | { kind: "math"; latex: string; display: boolean; index: number }
   | { kind: "link"; label: string; href: string | undefined; index: number }
   | { kind: "recordLink"; targetType: LinkTargetType; targetId: string | null; label: string; syntax: "wiki" | "mention"; index: number }
   | { kind: "ref"; type: string; id: string; before: string; raw: string; index: number };
 
 type MarkdownBlock =
   | { kind: "code"; key: string; blockId: number; language: string; code: string; complete: boolean; fenceIndex: number }
+  | { kind: "math"; key: string; latex: string; complete: boolean }
   | { kind: "table"; key: string; headers: InlineToken[][]; rows: InlineToken[][][]; alignments: Array<"left" | "center" | "right"> }
   | { kind: "empty"; key: string }
   | { kind: "hr"; key: string }
@@ -44,78 +48,97 @@ const INLINE_REGEX = new RegExp(
 );
 
 function tokenizeInline(text: string): InlineToken[] {
+  const segments = splitInlineMathAndCode(text);
   const tokens: InlineToken[] = [];
-  INLINE_REGEX.lastIndex = 0;
-  let lastIdx = 0;
-  let match: RegExpExecArray | null;
+  let offset = 0;
 
-  while ((match = INLINE_REGEX.exec(text)) !== null) {
-    if (match.index > lastIdx) {
-      tokens.push({ kind: "text", value: text.slice(lastIdx, match.index), index: lastIdx });
+  for (const seg of segments) {
+    if (seg.type === "code") {
+      tokens.push({ kind: "code", value: seg.value, index: offset });
+      offset += seg.raw.length;
+      continue;
     }
-    if (match[2]) {
-      tokens.push({ kind: "bold", value: match[2], index: match.index });
-    } else if (match[3]) {
-      tokens.push({ kind: "italic", value: match[3], index: match.index });
-    } else if (match[4]) {
-      tokens.push({ kind: "strike", value: match[4], index: match.index });
-    } else if (match[5]) {
-      tokens.push({ kind: "code", value: match[5], index: match.index });
-    } else if (match[6] && match[7] && match[8]) {
-      tokens.push({
-        kind: "recordLink",
-        targetType: match[7] as LinkTargetType,
-        targetId: match[8].trim(),
-        label: match[6].trim(),
-        syntax: "mention",
-        index: match.index,
-      });
-    } else if (match[9]) {
-      const inner = match[9].trim();
-      const typed = /^([a-z]+):([^|\s]+)\|(.+)$/.exec(inner);
-      if (typed && (LINKABLE_TYPES as readonly string[]).includes(typed[1])) {
+    if (seg.type === "math") {
+      tokens.push({ kind: "math", latex: seg.latex, display: seg.display, index: offset });
+      offset += seg.raw.length;
+      continue;
+    }
+
+    const chunk = seg.value;
+    INLINE_REGEX.lastIndex = 0;
+    let lastIdx = 0;
+    let match: RegExpExecArray | null;
+
+    while ((match = INLINE_REGEX.exec(chunk)) !== null) {
+      if (match.index > lastIdx) {
+        tokens.push({ kind: "text", value: chunk.slice(lastIdx, match.index), index: offset + lastIdx });
+      }
+      const absIndex = offset + match.index;
+      if (match[2]) {
+        tokens.push({ kind: "bold", value: match[2], index: absIndex });
+      } else if (match[3]) {
+        tokens.push({ kind: "italic", value: match[3], index: absIndex });
+      } else if (match[4]) {
+        tokens.push({ kind: "strike", value: match[4], index: absIndex });
+      } else if (match[5]) {
+        tokens.push({ kind: "code", value: match[5], index: absIndex });
+      } else if (match[6] && match[7] && match[8]) {
         tokens.push({
           kind: "recordLink",
-          targetType: typed[1] as LinkTargetType,
-          targetId: typed[2].trim(),
-          label: typed[3].trim(),
-          syntax: "wiki",
-          index: match.index,
+          targetType: match[7] as LinkTargetType,
+          targetId: match[8].trim(),
+          label: match[6].trim(),
+          syntax: "mention",
+          index: absIndex,
         });
-      } else {
+      } else if (match[9]) {
+        const inner = match[9].trim();
+        const typed = /^([a-z]+):([^|\s]+)\|(.+)$/.exec(inner);
+        if (typed && (LINKABLE_TYPES as readonly string[]).includes(typed[1])) {
+          tokens.push({
+            kind: "recordLink",
+            targetType: typed[1] as LinkTargetType,
+            targetId: typed[2].trim(),
+            label: typed[3].trim(),
+            syntax: "wiki",
+            index: absIndex,
+          });
+        } else {
+          tokens.push({
+            kind: "recordLink",
+            targetType: "knowledge",
+            targetId: null,
+            label: inner,
+            syntax: "wiki",
+            index: absIndex,
+          });
+        }
+      } else if (match[10] && match[11]) {
+        const trimmed = match[11].trim();
         tokens.push({
-          kind: "recordLink",
-          targetType: "knowledge",
-          targetId: null,
-          label: inner,
-          syntax: "wiki",
-          index: match.index,
+          kind: "link",
+          label: match[10],
+          href: /^(https?:|mailto:|\/(?!\/)|#)/i.test(trimmed) ? trimmed : undefined,
+          index: absIndex,
         });
       }
-    } else if (match[10] && match[11]) {
-      const trimmed = match[11].trim();
-      tokens.push({
-        kind: "link",
-        label: match[10],
-        href: /^(https?:|mailto:|\/(?!\/)|#)/i.test(trimmed) ? trimmed : undefined,
-        index: match.index,
-      });
+      if (match[12] && match[13]) {
+        tokens.push({
+          kind: "ref",
+          type: match[12],
+          id: match[13],
+          before: text.slice(0, absIndex),
+          raw: match[0],
+          index: absIndex,
+        });
+      }
+      lastIdx = INLINE_REGEX.lastIndex;
     }
-    if (match[12] && match[13]) {
-      tokens.push({
-        kind: "ref",
-        type: match[12],
-        id: match[13],
-        before: text.slice(0, match.index),
-        raw: match[0],
-        index: match.index,
-      });
-    }
-    lastIdx = INLINE_REGEX.lastIndex;
-  }
 
-  if (lastIdx < text.length) {
-    tokens.push({ kind: "text", value: text.slice(lastIdx), index: lastIdx });
+    if (lastIdx < chunk.length) {
+      tokens.push({ kind: "text", value: chunk.slice(lastIdx), index: offset + lastIdx });
+    }
+    offset += chunk.length;
   }
   return tokens;
 }
@@ -144,16 +167,20 @@ export function parseMarkdownBlocks(content: string, cache?: { prefix?: Markdown
   let codeBlockStartIdx = 0;
   let fenceCount = prefix?.fenceCount ?? 0;
 
+  let inMathBlock: "" | "$$" | "\\[" | string = "";
+  let mathLines: string[] = [];
+  let mathStartIdx = 0;
+
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const lineIndex = (prefix?.lineCount ?? 0) + i;
     // Leave the last two lines open for incomplete text and table-header lookahead.
-    // The loop skips whole tables, so a snapshot never starts in a table or an open fence.
-    if (cache && !inCodeBlock && i <= lines.length - 2) {
+    // The loop skips whole tables, so a snapshot never starts in a table or an open fence/math block.
+    if (cache && !inCodeBlock && !inMathBlock && i <= lines.length - 2) {
       stable = { offset: lineOffsets[i], lineCount: lineIndex, fenceCount, blockCount: blocks.length };
     }
 
-    if (line.trim().startsWith("```")) {
+    if (!inMathBlock && line.trim().startsWith("```")) {
       if (inCodeBlock) {
         blocks.push({
           kind: "code",
@@ -182,6 +209,66 @@ export function parseMarkdownBlocks(content: string, cache?: { prefix?: Markdown
     }
 
     const trimmed = line.trim();
+
+    if (inMathBlock) {
+      if (inMathBlock === "$$" && trimmed.endsWith("$$") && !isEscaped(trimmed, trimmed.length - 2)) {
+        const tail = trimmed.slice(0, -2).trim();
+        if (tail) mathLines.push(tail);
+        const latex = mathLines.join("\n").trim();
+        if (latex) blocks.push({ kind: "math", key: `math-${mathStartIdx}`, latex, complete: true });
+        inMathBlock = "";
+        mathLines = [];
+        continue;
+      }
+      if (inMathBlock === "\\[" && trimmed.endsWith("\\]") && !isEscaped(trimmed, trimmed.length - 2)) {
+        const tail = trimmed.slice(0, -2).trim();
+        if (tail) mathLines.push(tail);
+        const latex = mathLines.join("\n").trim();
+        if (latex) blocks.push({ kind: "math", key: `math-${mathStartIdx}`, latex, complete: true });
+        inMathBlock = "";
+        mathLines = [];
+        continue;
+      }
+      if (inMathBlock.startsWith("\\end{") && trimmed.endsWith(inMathBlock)) {
+        mathLines.push(trimmed);
+        blocks.push({ kind: "math", key: `math-${mathStartIdx}`, latex: mathLines.join("\n").trim(), complete: true });
+        inMathBlock = "";
+        mathLines = [];
+        continue;
+      }
+      mathLines.push(line);
+      continue;
+    }
+
+    // Single-line display math blocks (`$$...$$`, `\[...\]`, `\begin{...}...\end{...}`)
+    const singleLineBlock = matchBlockMathAtStart(trimmed);
+    if (singleLineBlock) {
+      blocks.push({ kind: "math", key: `math-${lineIndex}`, latex: singleLineBlock.latex, complete: true });
+      continue;
+    }
+
+    // Multi-line display math openers
+    if (trimmed.startsWith("$$")) {
+      inMathBlock = "$$";
+      mathStartIdx = lineIndex;
+      const first = trimmed.slice(2).trim();
+      mathLines = first ? [first] : [];
+      continue;
+    }
+    if (trimmed.startsWith("\\[")) {
+      inMathBlock = "\\[";
+      mathStartIdx = lineIndex;
+      const first = trimmed.slice(2).trim();
+      mathLines = first ? [first] : [];
+      continue;
+    }
+    const envOpen = /^\\begin\{(align\*?|equation\*?|gather\*?|multline\*?|flalign\*?|alignat\*?|split|cases|dcases|rcases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix)\}/.exec(trimmed);
+    if (envOpen) {
+      inMathBlock = `\\end{${envOpen[1]}}`;
+      mathStartIdx = lineIndex;
+      mathLines = [trimmed];
+      continue;
+    }
 
     if (line.includes("|") && lines[i + 1]?.includes("|")) {
       const cells = (row: string) => row.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, "|"));
@@ -245,6 +332,18 @@ export function parseMarkdownBlocks(content: string, cache?: { prefix?: Markdown
     });
   }
 
+  if (inMathBlock) {
+    const latex = mathLines.join("\n").trim();
+    if (latex) {
+      blocks.push({
+        kind: "math",
+        key: `math-${mathStartIdx}`,
+        latex,
+        complete: false,
+      });
+    }
+  }
+
   if (cache) {
     cache.prefix = {
       text: content.slice(0, stable.offset),
@@ -267,6 +366,7 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
   renderFence,
 }) => {
   const [copiedBlock, setCopiedBlock] = useState<number | null>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const cache = useRef<{ prefix?: MarkdownPrefix }>({});
   const blocks = useMemo(() => {
     if (!incremental) cache.current.prefix = undefined;
@@ -277,6 +377,23 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
     navigator.clipboard.writeText(code);
     setCopiedBlock(idx);
     setTimeout(() => setCopiedBlock(null), 2000);
+  };
+
+  const handleCopySelection = (event: React.ClipboardEvent<HTMLDivElement>) => {
+    const selection = typeof window === "undefined" ? null : window.getSelection();
+    if (!selection || selection.isCollapsed || !rootRef.current) return;
+    const range = selection.getRangeAt(0);
+    if (!rootRef.current.contains(range.commonAncestorContainer)) return;
+    const host = document.createElement("div");
+    host.appendChild(range.cloneContents());
+    const commonEl = range.commonAncestorContainer.nodeType === 1
+      ? (range.commonAncestorContainer as Element)
+      : range.commonAncestorContainer.parentElement;
+    if (!host.querySelector("[data-latex], .katex") && !commonEl?.closest?.("[data-latex], .katex")) return;
+    const text = extractSelectionTextWithMath(rootRef.current, selection);
+    if (!text) return;
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", text);
   };
 
   const renderInline = (tokens: InlineToken[]): React.ReactNode[] =>
@@ -291,6 +408,7 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
             {tok.value}
           </code>
         );
+        case "math": return <MathFormula key={`${tok.index}-${i}`} latex={tok.latex} display={tok.display} />;
         case "link": return (
           <a key={tok.index} href={tok.href} target="_blank" rel="noopener noreferrer" className="text-muted dark:text-slate-400 underline underline-offset-2 hover:opacity-80 transition-opacity">
             {tok.label}
@@ -364,6 +482,9 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
         );
         break;
       }
+      case "math":
+        renderedElements.push(<MathFormula key={block.key} latex={block.latex} display />);
+        break;
       case "table":
         renderedElements.push(
           <div key={block.key} className="chat-table-container">
@@ -439,7 +560,7 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
     }
   }
 
-  return <div className={`prose-container min-w-0 max-w-full space-y-1 ${className}`}>{renderedElements}</div>;
+  return <div ref={rootRef} onCopy={handleCopySelection} className={`prose-container min-w-0 max-w-full space-y-1 ${className}`}>{renderedElements}</div>;
 };
 
 export const MarkdownView = React.memo(MarkdownViewInner);

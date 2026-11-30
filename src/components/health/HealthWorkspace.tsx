@@ -15,7 +15,7 @@ import { cachedImageUrl, resolveImageUrl } from "../../services/noteImageStore";
 import { DialogBackdrop } from "../workspace/DialogBackdrop";
 import { ScoreRing, TimeChart, type ChartPoint } from "./HealthCharts";
 import type { TrainingApi } from "./training/shared";
-import { fmtWeight, fromUnit, toUnit, type WeightUnit } from "../../utils/training";
+import { fmtWeight, fromUnit, toUnit, type WeightUnit } from "../../utils/trainingBase";
 import { fromLengthUnit, normalizeProgressPhotos, poseLabel, toLengthUnit, type LengthUnit } from "../../utils/bodyProgress";
 import type { PreparedImage } from "../../utils/imageInput";
 import { dailyNutritionSummary, normalizeCustomFoods, normalizeNutritionLogs } from "../../utils/nutrition";

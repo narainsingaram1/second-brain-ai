@@ -1,11 +1,22 @@
 import { studyFence } from "./StudyDiagram";
+import { splitInlineMathAndCode } from "../../utils/math";
+import { MathFormula } from "../MathFormula";
 
-/** Inline study text: `code` stays monospaced and **bold** stays bold (choices are often expressions or output). */
-export function StudyText({ text }: { text: string }) {
-  return <>{text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g).map((part, i) => {
-    if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) return <code key={i} className="ac-code">{part.slice(1, -1)}</code>;
-    if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) return <strong key={i}>{part.slice(2, -2)}</strong>;
+function renderInlineBold(text: string, keyPrefix: string) {
+  return text.split(/(\*\*[^*\n]+\*\*)/g).map((part, i) => {
+    if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) {
+      return <strong key={`${keyPrefix}-${i}`}>{part.slice(2, -2)}</strong>;
+    }
     return part;
+  });
+}
+
+/** Inline study text: `code` stays monospaced, **bold** stays bold, and math equations render via KaTeX. */
+export function StudyText({ text }: { text: string }) {
+  return <>{splitInlineMathAndCode(text).map((seg, i) => {
+    if (seg.type === "code") return <code key={i} className="ac-code">{seg.value}</code>;
+    if (seg.type === "math") return <MathFormula key={i} latex={seg.latex} display={seg.display} />;
+    return <span key={i}>{renderInlineBold(seg.value, `b-${i}`)}</span>;
   })}</>;
 }
 

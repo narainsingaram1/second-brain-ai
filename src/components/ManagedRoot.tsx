@@ -1,7 +1,8 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
-import App from "../App";
 import { AppSkeleton } from "./AppSkeleton";
+
+const App = lazy(() => import("../App"));
 import { clearRetrievalMemory } from "../services/brainRetrieval";
 import {
   getSupabase,
@@ -69,7 +70,7 @@ export function ManagedRoot() {
           if (mounted && current === version) setUser(null);
           return;
         }
-        if (mounted && current === version) { setUser(keep(local)); setLoading(false); }
+        if (mounted && current === version) { void import("../App"); setUser(keep(local)); setLoading(false); }
         const verified = await verifiedManagedUser();
         if (mounted && current === version) setUser(keep(verified));
       } catch {
@@ -190,7 +191,11 @@ export function ManagedRoot() {
   }
 
   if (user && mode !== "recovery") {
-    return <App key={user.id} />;
+    return (
+      <Suspense fallback={<AppSkeleton />}>
+        <App key={user.id} />
+      </Suspense>
+    );
   }
 
   return (

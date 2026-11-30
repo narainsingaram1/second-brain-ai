@@ -1,5 +1,5 @@
 import "../memory.css";
-import { FormEvent, KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { FormEvent, KeyboardEvent, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ArrowUpRight, Briefcase, CalendarDays, CheckSquare, ChevronDown, Flame, GraduationCap, Lightbulb, Mail, Mic, MicOff, Paperclip, Quote, RefreshCw, Square, type LucideIcon } from "lucide-react";
 import { googleStatus, serverFeatures } from "../services/serverApi";
 import { OPENROUTER_MODELS, resolveModel } from "../services/openrouter";
@@ -15,6 +15,7 @@ import { useConversationStarters } from "../hooks/useConversationStarters";
 import type { StarterKind } from "../services/chatSuggestions";
 import { AttachmentTray, useImageAttachments } from "./ImageAttachments";
 import { withQuote } from "../utils/chatFiles";
+import { clipboardMathText, replaceTextareaSelection } from "../utils/math";
 import { IrisOrb } from "./IrisOrb";
 
 interface ChatWorkspaceProps {
@@ -29,11 +30,14 @@ interface ChatWorkspaceProps {
 }
 const MESSAGE_PAGE_SIZE = 40;
 const STARTER_ICONS: Record<StarterKind, LucideIcon> = { task: CheckSquare, class: GraduationCap, career: Briefcase, habit: Flame, calendar: CalendarDays, email: Mail, idea: Lightbulb };
-export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpenSettings, voiceOpen, onOpenVoice, externalError }: ChatWorkspaceProps) {
+const SUPPORTS_FIELD_SIZING = typeof window !== "undefined" && Boolean(window.CSS?.supports?.("field-sizing", "content"));
+export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpenSettings, voiceOpen, onOpenVoice, externalError }: ChatWorkspaceProps) {
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
   useEffect(() => { setError(externalError || ""); }, [externalError]);
   const [showJump, setShowJump] = useState(false);
+  const showJumpRef = useRef(false);
+  showJumpRef.current = showJump;
   const [recording, setRecording] = useState(false);
   const attachments = useImageAttachments(setError, { documents: true });
   const [selectionQuote, setSelectionQuote] = useState<{ text: string; top: number; left: number } | null>(null);
@@ -93,14 +97,20 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
     return () => { live = false; };
   }, []);
   const { starters, refreshing, canRefresh, refresh } = useConversationStarters(state, !active, !conversation.temporary, google);
-  const bottom = (smooth = false) => {
+  const bottom = useCallback((smooth = false) => {
     if (!active) return;
     pinned.current = true;
-    setShowJump(false);
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    scrollingToBottom.current = smooth && !reduced;
-    viewport.current?.scrollTo({ top: viewport.current.scrollHeight, behavior: smooth && !reduced ? "smooth" : "auto" });
-  };
+    if (showJumpRef.current) setShowJump(false);
+    const element = viewport.current;
+    if (!element) return;
+    if (smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      scrollingToBottom.current = true;
+      element.scrollTo({ top: element.scrollHeight, behavior: "smooth" });
+    } else {
+      scrollingToBottom.current = false;
+      element.scrollTop = element.scrollHeight;
+    }
+  }, [active]);
   useLayoutEffect(() => {
     pinned.current = true;
     previousMessage.current = undefined;
@@ -136,7 +146,7 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
   }, [active]);
   useLayoutEffect(() => {
     const element = textarea.current;
-    if (element && !window.CSS?.supports("field-sizing", "content")) { element.style.height = "0px"; element.style.height = `${Math.min(element.scrollHeight, 160)}px`; }
+    if (element && !SUPPORTS_FIELD_SIZING) { element.style.height = "0px"; element.style.height = `${Math.min(element.scrollHeight, 160)}px`; }
   }, [input]);
   useEffect(() => () => speech.current?.abort(), []);
   useEffect(() => {
@@ -286,6 +296,18 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
   ), [visible, visibleStart, state, onSaveNote, busy, temporary, canResubmit, canFeedback, followUps, last?.id,
     continuedMessageId, quoteIntoComposer, firstUserIndex, resubmit, handleDecideApproval, handleFeedback, handleSendFollowUp, cardsHandlers]);
 
+  const handleComposerPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    attachments.onPaste(event);
+    if (event.defaultPrevented) return;
+    const extracted = clipboardMathText(event.clipboardData);
+    if (!extracted) return;
+    event.preventDefault();
+    const field = event.currentTarget;
+    const { value, cursor } = replaceTextareaSelection(field.value, field.selectionStart, field.selectionEnd, extracted);
+    setInput(value);
+    requestAnimationFrame(() => { field.setSelectionRange(cursor, cursor); });
+  };
+
   const composer = (
     <div className="chat-composer-dock">
       <div className="chat-composer-width">
@@ -295,7 +317,7 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
           {attachments.picker}
           <AttachmentTray images={attachments.images} files={attachments.files} processing={attachments.processing} onRemove={attachments.remove} />
           <div className="chat-compose-row">
-            <textarea ref={textarea} rows={1} value={input} onChange={event => setInput(event.target.value)} onKeyDown={keyDown} onPaste={attachments.onPaste} aria-label="Message Iris" placeholder={attachments.files.length ? "Ask about the file, or send to get a summary…" : attachments.images.length ? "Ask about the image, or send to analyze / add as tasks…" : active ? "Ask a follow-up…" : "Ask about your tasks, notes or courses"} />
+            <textarea ref={textarea} rows={1} value={input} onChange={event => setInput(event.target.value)} onKeyDown={keyDown} onPaste={handleComposerPaste} aria-label="Message Iris" placeholder={attachments.files.length ? "Ask about the file, or send to get a summary…" : attachments.images.length ? "Ask about the image, or send to analyze / add as tasks…" : active ? "Ask a follow-up…" : "Ask about your tasks, notes or courses"} />
             <div className="chat-composer-toolbar">
               <div className="chat-composer-left flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
                 <button
@@ -416,7 +438,7 @@ export function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpe
     {composer}
     </div>
   </section>;
-}
+});
 
 function LiveConversationReply({ conversation, state, onDraft }: {
   conversation: BrainConversation;

@@ -182,3 +182,54 @@ test('edit trims the chat and answers again; branch keeps the original; regenera
   const original = saved.conversations.find(t => t.id === 'c1');
   assert.deepEqual(original.messages.map(m => m.content), before.map(m => m.content), 'the original stays in Recent conversations');
 });
+
+test('clicking a chat keeps its recency timestamp and order until a new message is sent there', async () => {
+  const store = new Map();
+  globalThis.localStorage ??= { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
+  globalThis.requestAnimationFrame ??= callback => setTimeout(callback, 0);
+  globalThis.cancelAnimationFrame ??= id => clearTimeout(id);
+  const { useBrainConversation } = await server.ssrLoadModule('/src/hooks/useBrainConversation.ts');
+  const t1 = '2026-11-20T12:00:00.000Z', t2 = '2026-11-18T12:00:00.000Z', t3 = '2026-11-15T12:00:00.000Z';
+  const msg = (id, role, content) => ({ id, role, content, timestamp: '' });
+  const initial = {
+    ...baseState(),
+    conversationId: 'c1',
+    chatHistory: [msg('u1', 'user', 'Newest chat'), msg('a1', 'assistant', 'Newest reply')],
+    conversations: [
+      { id: 'c1', title: 'Newest chat', updatedAt: t1, messages: [msg('u1', 'user', 'Newest chat'), msg('a1', 'assistant', 'Newest reply')] },
+      { id: 'c2', title: 'Older chat', updatedAt: t2, messages: [msg('u2', 'user', 'Older chat'), msg('a2', 'assistant', 'Older reply')] },
+      { id: 'c3', title: 'Oldest chat', updatedAt: t3, messages: [msg('u3', 'user', 'Oldest chat'), msg('a3', 'assistant', 'Oldest reply')] },
+    ],
+  };
+  let saved = initial, conversation;
+  const setState = next => { saved = typeof next === 'function' ? next(saved) : next; };
+  function Probe() { conversation = useBrainConversation(saved, setState, () => {}); return null; }
+  renderToStaticMarkup(React.createElement(Probe));
+
+  conversation.resume('c2');
+  assert.equal(saved.conversationId, 'c2');
+  assert.deepEqual(saved.conversations.map(t => t.id), ['c1', 'c2', 'c3']);
+  assert.equal(saved.conversations.find(t => t.id === 'c2').updatedAt, t2);
+
+  // Non-message interactions (like feedback) sync messages without promoting the chat.
+  conversation.setMessageFeedback('a2', 'like');
+  assert.equal(saved.conversations.find(t => t.id === 'c2').updatedAt, t2);
+  assert.equal(saved.conversations.find(t => t.id === 'c2').messages[1].feedback, 'like');
+
+  // Switching away without sending a message preserves the original order and timestamps.
+  conversation.resume('c3');
+  assert.deepEqual(saved.conversations.map(t => t.id), ['c1', 'c2', 'c3']);
+  assert.equal(saved.conversations.find(t => t.id === 'c2').updatedAt, t2);
+  conversation.startNew();
+  assert.deepEqual(saved.conversations.map(t => t.id), ['c1', 'c2', 'c3']);
+  assert.equal(saved.conversations.find(t => t.id === 'c3').updatedAt, t3);
+
+  // Opening c2 and actually sending a new message promotes c2 to the top.
+  conversation.resume('c2');
+  const requests = [];
+  mockProvider([response('Follow-up reply.')], requests);
+  await conversation.run('Follow-up question');
+  assert.equal(saved.conversations[0].id, 'c2');
+  assert.ok(saved.conversations[0].updatedAt > t1);
+  assert.deepEqual(saved.conversations.map(t => t.id), ['c2', 'c1', 'c3']);
+});

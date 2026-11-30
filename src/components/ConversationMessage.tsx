@@ -1,4 +1,4 @@
-import React, { FormEvent, KeyboardEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { FormEvent, KeyboardEvent, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ApprovalCard } from "./ApprovalCard";
 import { ActionPreviewCard } from "./ActionPreviewCard";
 import {
@@ -17,9 +17,19 @@ import {
   Square,
 } from "lucide-react";
 import { AIMessage, BrainState, KnowledgeItem } from "../types";
-import { ChatSource, conversationTitle, readableMessage } from "../utils/chatPresentation";
+import { ChatSource, conversationTitle, readableMessage, REFERENCE_TYPES } from "../utils/chatPresentation";
 import { getLocalDateString } from "../utils/habitStreaks";
+import {
+  clipboardMathText,
+  containsMath,
+  convertMathFormat,
+  extractSelectionTextWithMath,
+  normalizeMathMarkdown,
+  replaceTextareaSelection,
+  splitInlineMathAndCode,
+} from "../utils/math";
 import { MarkdownView } from "./MarkdownView";
+import { MathFormula } from "./MathFormula";
 import { InlineRecordReference, RecordPreview, SourceReferences } from "./SourceReferences";
 import { UsageMeta } from "./UsageMeta";
 import { MessageFiles, MessageImages } from "./ImageAttachments";
@@ -68,15 +78,25 @@ export async function copyText(text: string): Promise<void> {
   if (!ok) throw new Error("Copy failed");
 }
 
-/** The selected text when the selection lies inside `root`, else "". */
+/** The selected text when the selection lies inside `root` (with rendered LaTeX preserved), else "". */
 export function selectionWithin(root: HTMLElement | null): string {
   const selection = typeof window === "undefined" ? null : window.getSelection();
   if (!root || !selection || selection.isCollapsed || !selection.rangeCount) return "";
   const range = selection.getRangeAt(0);
-  return root.contains(range.commonAncestorContainer) ? selection.toString().trim() : "";
+  if (!root.contains(range.commonAncestorContainer)) return "";
+  return extractSelectionTextWithMath(root, selection) || selection.toString().trim();
 }
 
-/** A user's message as typed, with Markdown quote lines ("> …") shown as quotes. */
+function renderUserMathText(text: string): React.ReactNode {
+  if (!containsMath(text)) return text;
+  return splitInlineMathAndCode(text).map((seg, i) => {
+    if (seg.type === "math") return <MathFormula key={i} latex={seg.latex} display={seg.display} />;
+    if (seg.type === "code") return seg.raw;
+    return seg.value;
+  });
+}
+
+/** A user's message as typed, with Markdown quote lines ("> …") shown as quotes and math formulas rendered cleanly. */
 export function UserText({ text }: { text: string }) {
   const groups: { quote: boolean; lines: string[] }[] = [];
   for (const line of text.split("\n")) {
@@ -86,8 +106,8 @@ export function UserText({ text }: { text: string }) {
     if (last && last.quote === quote) last.lines.push(value); else groups.push({ quote, lines: [value] });
   }
   return <>{groups.map((group, index) => group.quote
-    ? <blockquote key={index} className="chat-user-quote">{group.lines.join("\n")}</blockquote>
-    : <span key={index}>{group.lines.join("\n").replace(/^\n+|\n+$/g, "")}</span>)}</>;
+    ? <blockquote key={index} className="chat-user-quote">{renderUserMathText(group.lines.join("\n"))}</blockquote>
+    : <span key={index}>{renderUserMathText(group.lines.join("\n").replace(/^\n+|\n+$/g, ""))}</span>)}</>;
 }
 
 function MessageEditor({ initial, canBranch, onCancel, onSubmit }: { initial: string; canBranch?: boolean; onCancel: () => void; onSubmit: (text: string, branch: boolean) => void }) {
@@ -107,7 +127,23 @@ function MessageEditor({ initial, canBranch, onCancel, onSubmit }: { initial: st
     else if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); }
   };
   return <form className="chat-message-editor" onSubmit={submit}>
-    <textarea ref={area} value={text} onChange={event => setText(event.target.value)} onKeyDown={keyDown} aria-label="Edit message" rows={1} />
+    <textarea
+      ref={area}
+      value={text}
+      onChange={event => setText(event.target.value)}
+      onPaste={event => {
+        const extracted = clipboardMathText(event.clipboardData);
+        if (!extracted) return;
+        event.preventDefault();
+        const field = event.currentTarget;
+        const { value, cursor } = replaceTextareaSelection(field.value, field.selectionStart, field.selectionEnd, extracted);
+        setText(value);
+        requestAnimationFrame(() => { field.setSelectionRange(cursor, cursor); });
+      }}
+      onKeyDown={keyDown}
+      aria-label="Edit message"
+      rows={1}
+    />
     <div className="chat-message-editor-bar">
       {canBranch ? <label className="chat-branch-toggle" title="Keep the original conversation in Recent conversations and continue from here in a new one">
         <input type="checkbox" checked={branch} onChange={event => setBranch(event.target.checked)} />
@@ -139,9 +175,19 @@ export interface ConversationMessageProps {
   isSpeaking?: boolean;
 }
 
+const STATE_REFERENCE_PATTERN = new RegExp(`\\[(${REFERENCE_TYPES.join("|")}):[^\\]\\n]+\\]`);
+function messageRendersWithState(message: AIMessage): boolean {
+  if (message.role !== "assistant") return false;
+  if (message.sources?.length || message.actions?.length) return true;
+  if (!message.content) return false;
+  return message.content.includes(IRIS_UI_FENCE)
+    || message.content.includes("show_card")
+    || STATE_REFERENCE_PATTERN.test(message.content);
+}
+
 function areMessagePropsEqual(prev: ConversationMessageProps, next: ConversationMessageProps): boolean {
   return prev.message === next.message
-    && prev.state === next.state
+    && ((!next.streaming && !messageRendersWithState(next.message)) || prev.state === next.state)
     && prev.streaming === next.streaming
     && prev.continued === next.continued
     && prev.isSpeaking === next.isSpeaking
@@ -165,9 +211,12 @@ function areMessagePropsEqual(prev: ConversationMessageProps, next: Conversation
 
 export const ConversationMessage = React.memo(function ConversationMessage({ message, state, onSaveNote, streaming, continued, onDecide, followUps, onFollowUp, onFeedback, cards, actions, onSpeak, isSpeaking }: ConversationMessageProps) {
   const root = useRef<HTMLElement>(null);
+  const stateRef = useRef(state);
+  stateRef.current = state;
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState<ChatSource | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedLatex, setCopiedLatex] = useState(false);
   const [saved, setSaved] = useState(false);
   const [localFeedback, setLocalFeedback] = useState<"like" | "dislike" | null>(null);
   const feedback = message.feedback ?? localFeedback;
@@ -177,16 +226,59 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
     else setLocalFeedback(next);
   };
   const [error, setError] = useState("");
-  const humanContent = () => readableMessage(message, state);
+  const humanContent = () => readableMessage(message, stateRef.current);
   // Older replies may hold tool calls the model wrote as text; show them as cards, never as raw markup.
   const content = useMemo(() => message.role === "assistant" ? repairLeakedToolCalls(message.content) : message.content, [message.role, message.content]);
   const shown = useMemo(() => streaming ? closeMarkdown(content) : content, [content, streaming]);
+  const cardsBusy = !!cards?.busy;
+  const cardsAddTasks = cards?.addTasks;
+  const cardsSetState = cards?.setState;
+  const cardsChange = cards?.change;
+  const renderFence = useCallback((language: string, code: string, complete: boolean, block: number) => {
+    if (language !== IRIS_UI_FENCE) return undefined;
+    return (
+      <IrisCard
+        code={code}
+        complete={complete}
+        state={stateRef.current}
+        saved={message.cardState?.[block]}
+        actions={{
+          interactive: !streaming && !cardsBusy,
+          onReply: onFollowUp,
+          onAddTasks: cardsAddTasks ? (spec, indexes) => cardsAddTasks(message.id, block, spec, indexes) : undefined,
+          onChange: cardsSetState ? next => cardsSetState(message.id, block, next) : undefined,
+          onChangeRecords: cardsChange,
+          onOpenRecord: (type, id, title) => setSelected({ type, id, title }),
+        }}
+      />
+    );
+  }, [message.id, message.cardState, state, streaming, cardsBusy, onFollowUp, cardsAddTasks, cardsSetState, cardsChange]);
+  const renderReference = useCallback((type: string, id: string, before: string) => (
+    <InlineRecordReference
+      type={type}
+      id={id}
+      before={before}
+      sources={message.sources}
+      state={stateRef.current}
+      onSelect={setSelected}
+    />
+  ), [message.sources, state]);
   const copy = async () => {
     try {
-      await copyText(message.role === "user" ? message.content : humanContent());
+      const raw = message.role === "user" ? message.content : humanContent();
+      await copyText(containsMath(raw) ? normalizeMathMarkdown(raw) : raw);
       setCopied(true);
       setError("");
       setTimeout(() => setCopied(false), 1600);
+    } catch { setError("Copy failed. Select the text to copy it."); }
+  };
+  const copyStandardLatex = async () => {
+    try {
+      const raw = message.role === "user" ? message.content : humanContent();
+      await copyText(convertMathFormat(raw, "latex"));
+      setCopiedLatex(true);
+      setError("");
+      setTimeout(() => setCopiedLatex(false), 1600);
     } catch { setError("Copy failed. Select the text to copy it."); }
   };
   /** Quotes the selected part of this message, or all of it. */
@@ -195,7 +287,10 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
   const keepSelection = (event: { preventDefault: () => void }) => event.preventDefault();
   const save = () => {
     if (!onSaveNote || saved) return;
-    const content = humanContent(), title = conversationTitle(state?.chatHistory || []) === "New conversation" ? "Conversation note" : conversationTitle(state?.chatHistory || []);
+    const current = stateRef.current;
+    const rawContent = humanContent();
+    const content = containsMath(rawContent) ? normalizeMathMarkdown(rawContent) : rawContent;
+    const title = conversationTitle(current?.chatHistory || []) === "New conversation" ? "Conversation note" : conversationTitle(current?.chatHistory || []);
     const today = getLocalDateString();
     onSaveNote({ id: crypto.randomUUID(), subject: title, title, content, summary: content.slice(0, 180), status: "Synthesized", startDate: today, endDate: today, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     setSaved(true);
@@ -230,15 +325,7 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
     </header>
     <div className="chat-answer min-w-0">
       {(streaming || message.activity?.length) && <AgentActivity steps={message.activity || []} live={streaming} writing={!!message.content} continued={continued} />}
-      {shown && <MarkdownView className={`chat-prose ${streaming ? "is-revealing" : ""}`} content={shown} incremental={streaming} renderFence={(language, code, complete, block) => language !== IRIS_UI_FENCE ? undefined : <IrisCard code={code} complete={complete} state={state} saved={message.cardState?.[block]} actions={{
-        interactive: !streaming && !cards?.busy,
-        onReply: onFollowUp,
-        onAddTasks: cards ? (spec, indexes) => cards.addTasks(message.id, block, spec, indexes) : undefined,
-        onChange: cards ? next => cards.setState(message.id, block, next) : undefined,
-        onChangeRecords: cards?.change,
-        onOpenRecord: (type, id, title) => setSelected({ type, id, title }),
-      }} />} renderReference={(type, id, before) => <InlineRecordReference type={type} id={id}
-        before={before} sources={message.sources} state={state} onSelect={setSelected} />} />}
+      {shown && <MarkdownView className={`chat-prose ${streaming ? "is-revealing" : ""}`} content={shown} incremental={streaming} renderFence={renderFence} renderReference={renderReference} />}
       {!streaming && message.external?.length ? <ul className="chat-external">{message.external.map((item, i) => <li key={i}>
         <Check size={13} aria-hidden="true" />{item.link ? <a href={item.link} target="_blank" rel="noreferrer">{item.summary}<ArrowUpRight size={12} aria-hidden="true" /></a> : item.summary}
       </li>)}</ul> : null}
@@ -254,9 +341,20 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
       {message.memoryNotice && <p className="memory-chat-notice" role="status">Memory: {message.memoryNotice}</p>}
       {!streaming && (
         <div className="chat-message-actions">
-          <button type="button" onClick={copy} className="chat-icon-button" aria-label={copied ? "Copied response" : "Copy response"} title={copied ? "Copied" : "Copy response"}>
+          <button type="button" onClick={copy} className="chat-icon-button" aria-label={copied ? "Copied response" : "Copy response"} title={copied ? "Copied" : "Copy response (Markdown / $...$)"}>
             {copied ? <Check size={15} /> : <Copy size={15} strokeWidth={1.6} />}
           </button>
+          {containsMath(shown) && (
+            <button
+              type="button"
+              onClick={copyStandardLatex}
+              className="chat-icon-button chat-latex-copy"
+              aria-label={copiedLatex ? "Copied LaTeX" : "Copy as standard LaTeX"}
+              title={copiedLatex ? "Copied LaTeX" : "Copy with standard LaTeX (\\(...\\) / \\[...\\])"}
+            >
+              {copiedLatex ? <Check size={14} /> : <span className="text-[11px] font-mono font-semibold leading-none">TeX</span>}
+            </button>
+          )}
           {actions?.onQuote && message.content && (
             <button type="button" onMouseDown={keepSelection} onClick={quote} className="chat-icon-button" aria-label="Quote in reply" title="Quote in reply (or select part of the answer first)">
               <Quote size={15} strokeWidth={1.6} />

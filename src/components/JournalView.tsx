@@ -230,8 +230,14 @@ export const JournalView: React.FC<JournalViewProps> = ({
   ];
 
   // Tasks and habit counts for the selected date
-  const tasksDoneCount = tasks.filter((t) => t.dueDate === selectedDate && t.completed).length;
-  const habitsLoggedCount = habits.filter((h) => h.history && h.history[selectedDate]).length;
+  const tasksDoneCount = useMemo(
+    () => tasks.filter((t) => t.dueDate === selectedDate && t.completed).length,
+    [tasks, selectedDate],
+  );
+  const habitsLoggedCount = useMemo(
+    () => habits.filter((h) => h.history && h.history[selectedDate]).length,
+    [habits, selectedDate],
+  );
 
   const handleSelectDate = (dateStr: string) => {
     setSelectedDate(dateStr);
