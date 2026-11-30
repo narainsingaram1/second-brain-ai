@@ -329,4 +329,34 @@ test('opening an archived chat highlights it in place instead of promoting it to
   assert.doesNotMatch(openTenthHtml, /aria-current="page"/);
 });
 
+test('suggested replies show pill skeletons while loading and staggered follow-up chips when ready', () => {
+  const loadingHtml = renderToStaticMarkup(React.createElement(ConversationMessage, {
+    message,
+    state,
+    followUps: { items: [], loading: true },
+  }));
+  assert.equal((loadingHtml.match(/chat-follow-up-skeleton/g) || []).length, 3);
+  assert.match(loadingHtml, /aria-busy="true"/);
+
+  const readyHtml = renderToStaticMarkup(React.createElement(ConversationMessage, {
+    message,
+    state,
+    followUps: { items: ['First reply', 'Second reply', 'Third reply'], loading: false },
+    onFollowUp() {},
+  }));
+  assert.equal((readyHtml.match(/class="chat-follow-up"/g) || []).length, 3);
+  assert.match(readyHtml, /animation-delay:0ms/);
+  assert.match(readyHtml, /animation-delay:45ms/);
+  assert.match(readyHtml, /animation-delay:90ms/);
+});
+
+test('AgentActivity renders steps wrap cleanly when opened', () => {
+  const now = Date.now();
+  const doneHtml = renderToStaticMarkup(React.createElement(AgentActivity, {
+    steps: [{ id: 'a', kind: 'think', label: 'Thought for 2s', detail: 'Plan', status: 'done', startedAt: now - 2000, endedAt: now }],
+  }));
+  assert.match(doneHtml, /agent-activity-toggle/);
+  assert.doesNotMatch(doneHtml, /agent-steps-wrap/);
+});
+
 

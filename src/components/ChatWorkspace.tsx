@@ -34,12 +34,16 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
   const showJumpRef = useRef(false);
   showJumpRef.current = showJump;
   const [selectionQuote, setSelectionQuote] = useState<{ text: string; top: number; left: number } | null>(null);
+  const selectionQuoteRef = useRef(selectionQuote);
+  selectionQuoteRef.current = selectionQuote;
   const region = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const composer = useRef<ChatComposerHandle>(null);
   const pinned = useRef(true);
   const scrollingToBottom = useRef(false);
+  const bottomFrame = useRef(0);
+  const scrollFrame = useRef(0);
   const scrollAnchor = useRef<{ message: HTMLElement; top: number } | null>(null);
   const [historyStart, setHistoryStart] = useState<{ conversationId: string; messageId: string }>();
   const previousMessage = useRef<string | undefined>(undefined);
@@ -106,6 +110,17 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
       element.scrollTop = element.scrollHeight;
     }
   }, [active]);
+  const scheduleBottom = useCallback(() => {
+    if (!active || bottomFrame.current) return;
+    bottomFrame.current = requestAnimationFrame(() => {
+      bottomFrame.current = 0;
+      if (pinned.current) bottom();
+    });
+  }, [active, bottom]);
+  useEffect(() => () => {
+    cancelAnimationFrame(bottomFrame.current);
+    cancelAnimationFrame(scrollFrame.current);
+  }, []);
   useLayoutEffect(() => {
     pinned.current = true;
     previousMessage.current = undefined;
@@ -133,11 +148,11 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
   }, [last?.id, last?.content, conversation.busy]);
   useEffect(() => {
     if (!active || !viewport.current || !content.current) return;
-    const observer = new ResizeObserver(() => { if (pinned.current) bottom(); });
+    const observer = new ResizeObserver(() => { if (pinned.current) scheduleBottom(); });
     observer.observe(viewport.current);
     observer.observe(content.current);
     return () => observer.disconnect();
-  }, [active]);
+  }, [active, scheduleBottom]);
   const pinToLatest = useCallback(() => {
     pinned.current = true;
   }, []);
@@ -254,7 +269,19 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
     <div ref={region} className="chat-message-region">
       <div ref={viewport} className="chat-scroll" data-testid="chat-scroll" tabIndex={0} aria-label={active ? "Conversation messages" : "Welcome"}
         onWheel={() => { scrollingToBottom.current = false; }} onTouchStart={() => { scrollingToBottom.current = false; }} onPointerDown={() => { scrollingToBottom.current = false; }} onKeyDown={() => { scrollingToBottom.current = false; }}
-        onScroll={event => { setSelectionQuote(null); const element = event.currentTarget; const near = isNearBottom(element.scrollHeight, element.scrollTop, element.clientHeight); if (scrollingToBottom.current && !near) return; scrollingToBottom.current = false; pinned.current = near; setShowJump(!near); }}>
+        onScroll={event => {
+          if (selectionQuoteRef.current) setSelectionQuote(null);
+          const element = event.currentTarget;
+          if (scrollFrame.current) return;
+          scrollFrame.current = requestAnimationFrame(() => {
+            scrollFrame.current = 0;
+            const near = isNearBottom(element.scrollHeight, element.scrollTop, element.clientHeight);
+            if (scrollingToBottom.current && !near) return;
+            scrollingToBottom.current = false;
+            pinned.current = near;
+            if (showJumpRef.current !== !near) setShowJump(!near);
+          });
+        }}>
         <div ref={content} className={active ? "chat-transcript" : "chat-welcome-content"}>
           {active ? <>
             {visibleStart > 0 && (

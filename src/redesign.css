@@ -1052,3 +1052,4 @@ kbd {
 }
 
 .workspace-loading { margin: 16px 0; color: var(--workspace-muted); font-size: 14px; }
+.workspace-loading-skeleton { padding-top: 4px; animation: iris-page-in 180ms var(--ease) both; }

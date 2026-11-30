@@ -16,7 +16,9 @@ import {
   Volume2,
   Square,
 } from "lucide-react";
-import { AIMessage, BrainState, KnowledgeItem } from "../types";
+import { AgentStep, AIMessage, BrainState, KnowledgeItem } from "../types";
+
+const EMPTY_STEPS: AgentStep[] = [];
 import { ChatSource, conversationTitle, readableMessage, REFERENCE_TYPES } from "../utils/chatPresentation";
 import { getLocalDateString } from "../utils/habitStreaks";
 import {
@@ -324,7 +326,7 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
       </div>
     </header>
     <div className="chat-answer min-w-0">
-      {(streaming || message.activity?.length) && <AgentActivity steps={message.activity || []} live={streaming} writing={!!message.content} />}
+      {(streaming || message.activity?.length) && <AgentActivity steps={message.activity ?? EMPTY_STEPS} live={streaming} writing={!!message.content} />}
       {shown && <MarkdownView className={`chat-prose ${streaming ? "is-revealing" : ""}`} content={shown} incremental={streaming || continued} renderFence={renderFence} renderReference={renderReference} />}
       {!streaming && message.external?.length ? <ul className="chat-external">{message.external.map((item, i) => <li key={i}>
         <Check size={13} aria-hidden="true" />{item.link ? <a href={item.link} target="_blank" rel="noreferrer">{item.summary}<ArrowUpRight size={12} aria-hidden="true" /></a> : item.summary}
@@ -423,14 +425,21 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
       <section className="chat-follow-ups-section" aria-label="Suggested replies" aria-busy={followUps?.loading || undefined}>
         <h2>Suggested replies</h2>
         <div className="chat-follow-ups-list">
-          {followUps?.loading ? <div className="chat-follow-up-placeholder-bar" aria-hidden="true" /> :
-            followUps?.items.map(text => (
-              <button type="button" key={text} className="chat-follow-up"
+          {followUps?.loading ? (
+            <>
+              <span className="chat-follow-up-skeleton" style={{ width: "168px" }} aria-hidden="true" />
+              <span className="chat-follow-up-skeleton" style={{ width: "212px", animationDelay: "110ms" }} aria-hidden="true" />
+              <span className="chat-follow-up-skeleton" style={{ width: "184px", animationDelay: "220ms" }} aria-hidden="true" />
+            </>
+          ) : (
+            followUps?.items.map((text, index) => (
+              <button type="button" key={text} className="chat-follow-up" style={{ animationDelay: `${index * 45}ms` }}
                 disabled={!onFollowUp} onClick={() => onFollowUp?.(text)}>
                 <ArrowUpRight size={14} strokeWidth={1.7} aria-hidden="true" />
                 <span>{text}</span>
               </button>
-            ))}
+            ))
+          )}
         </div>
       </section>
     ) : null}

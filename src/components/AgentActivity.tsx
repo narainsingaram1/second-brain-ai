@@ -112,7 +112,7 @@ export const AgentActivity = React.memo(function AgentActivity({ steps, live = f
   const phrases = visible.some(s => s.kind !== "think" && s.kind !== "plan") ? FOLLOW_UP_PHRASES : IDLE_PHRASES;
   const idle = phrases[Math.min(phrases.length - 1, Math.floor(Math.max(0, Date.now() - phraseSince) / PHRASE_MS))];
   const headline = !settled && current?.kind === "think" ? thoughtHeadline(current.detail || "") : "";
-  const liveStatus = useSteady(!thinking ? current!.label : current?.kind === "write" ? current.label : headline || idle, 1400);
+  const liveStatus = useSteady(!thinking ? current!.label : current?.kind === "write" ? current.label : headline || idle, 450);
   if (!live && !visible.length && !plan) return null;
 
   const status = settled ? (visible.length ? summary(visible, live ? Date.now() : undefined) : "Writing") : liveStatus;
@@ -129,7 +129,7 @@ export const AgentActivity = React.memo(function AgentActivity({ steps, live = f
       {visible.length > 0 && <ChevronDown size={14} className="agent-chevron" aria-hidden="true" />}
     </button>
     {plan && <AgentPlan items={plan} live={live} />}
-    {timeline !== "unopened" && <div className="agent-steps-wrap" hidden={!open}>
+    {timeline !== "unopened" && <div className="agent-steps-wrap" aria-hidden={!open} inert={!open}>
       <ol className="agent-steps" aria-live={live && open ? "polite" : undefined}>
         {visible.map(step => <ActivityStep key={step.id} step={step} />)}
       </ol>

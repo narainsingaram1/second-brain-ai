@@ -383,6 +383,28 @@ export const App: React.FC = () => {
   // state is read when the download finishes, so the timer is not recreated on every edit.
   const hasState = !!state;
   const agentActive = conversation.busy || (conversation.runningIds?.length || 0) > 0;
+  // Warm up primary view bundles when idle after initial render so tab switching feels instant.
+  useEffect(() => {
+    if (!hasState) return;
+    let cancelled = false;
+    const timers: number[] = [];
+    const warmAll = () => {
+      if (cancelled) return;
+      (["tasks", "knowledge", "workspace", "habits", "settings"] as const).forEach((tab, index) => {
+        timers.push(window.setTimeout(() => { if (!cancelled) void viewLoaders[tab]().catch(() => {}); }, index * 180));
+      });
+    };
+    const useIdle = typeof requestIdleCallback === "function" && typeof cancelIdleCallback === "function";
+    const idleId = useIdle
+      ? requestIdleCallback(warmAll, { timeout: 2500 })
+      : window.setTimeout(warmAll, 1200);
+    return () => {
+      cancelled = true;
+      timers.forEach(clearTimeout);
+      if (useIdle) cancelIdleCallback(idleId);
+      else clearTimeout(idleId);
+    };
+  }, [hasState]);
   useEffect(() => {
     if (!cloudEnabled || !hasState || hydrating || agentActive) return;
     let disposed = false;

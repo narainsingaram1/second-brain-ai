@@ -412,23 +412,57 @@ export function useBrainConversation(
     // Only the mounted live reply subscribes to draft and step updates.
     const assistantId = crypto.randomUUID();
     let streamedText = "";
-    let replyTimer: ReturnType<typeof setTimeout> | undefined;
+    let shownText = "";
+    let replyFrame: ReturnType<typeof setTimeout> | number | undefined;
+    let replyFrameIsRaf = false;
     let activityChanged = false;
     const steps = new Map<string, AgentStep>();
+    const hasRaf = typeof requestAnimationFrame === "function" && typeof cancelAnimationFrame === "function";
+    const reducedMotion = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const cancelReplyFrame = () => {
+      if (replyFrame === undefined) return;
+      if (replyFrameIsRaf && hasRaf) cancelAnimationFrame(replyFrame as number);
+      else clearTimeout(replyFrame as ReturnType<typeof setTimeout>);
+      replyFrame = undefined;
+    };
+    const nextShownText = (): string => {
+      if (reducedMotion || !streamedText || !streamedText.startsWith(shownText)) return streamedText;
+      const remaining = streamedText.length - shownText.length;
+      if (remaining <= 28) return streamedText;
+      let targetEnd = shownText.length + Math.max(18, Math.ceil(remaining / 3));
+      if (targetEnd < streamedText.length) {
+        const boundary = streamedText.slice(targetEnd, targetEnd + 10).search(/[\s\n]/);
+        if (boundary >= 0) targetEnd += boundary + 1;
+      }
+      return streamedText.slice(0, Math.min(targetEnd, streamedText.length));
+    };
     const queueReplyUpdate = () => {
-      if (replyTimer !== undefined) return;
-      replyTimer = setTimeout(() => {
-        replyTimer = undefined;
+      if (replyFrame !== undefined) return;
+      const flush = () => {
+        replyFrame = undefined;
         if (!isCurrent() || !live()) return;
         const previous = liveReplies.get(runId);
-        const textChanged = streamedText !== (previous.draft?.content ?? "");
-        if (!textChanged && !activityChanged) return;
-        liveReplies.update(runId, {
-          ...(textChanged ? { draft: streamedText ? { id: assistantId, content: streamedText } : null } : {}),
-          ...(activityChanged ? { activity: [...steps.values()] } : {}),
-        });
-        activityChanged = false;
-      }, 24);
+        const nextText = nextShownText();
+        const textChanged = nextText !== (previous.draft?.content ?? "");
+        shownText = nextText;
+        if (textChanged || activityChanged) {
+          liveReplies.update(runId, {
+            ...(textChanged ? { draft: nextText ? { id: assistantId, content: nextText } : null } : {}),
+            ...(activityChanged ? { activity: [...steps.values()] } : {}),
+          });
+          activityChanged = false;
+        }
+        if (shownText.length < streamedText.length && streamedText.startsWith(shownText)) {
+          queueReplyUpdate();
+        }
+      };
+      if (hasRaf) {
+        replyFrameIsRaf = true;
+        replyFrame = requestAnimationFrame(flush);
+      } else {
+        replyFrameIsRaf = false;
+        replyFrame = setTimeout(flush, 16);
+      }
     };
     const onStep = (step: AgentStep) => {
       if (!isCurrent()) return;
@@ -835,7 +869,7 @@ export function useBrainConversation(
       }
       return result;
     } finally {
-      clearTimeout(replyTimer);
+      cancelReplyFrame();
       if (live()) {
         controllers.current.delete(runId);
         confirmResolvers.current.delete(runId);

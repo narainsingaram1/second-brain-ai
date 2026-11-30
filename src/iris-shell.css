@@ -71,6 +71,7 @@
   mix-blend-mode: soft-light;
   opacity: var(--iris-grain-opacity);
   z-index: -1;
+  transform: translateZ(0);
 }
 .iris-voice-backdrop::before { opacity: calc(var(--iris-grain-opacity) * .7); }
 
@@ -209,8 +210,8 @@
   font-size: 10px;
 }
 
-.workspace-page { animation: iris-page-in 210ms var(--ease); }
-@keyframes iris-page-in { from { opacity: 0; } to { opacity: 1; } }
+.workspace-page { animation: iris-page-in 180ms var(--ease) both; }
+@keyframes iris-page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 .workspace-card, .workspace-dialog { border-color: var(--workspace-line); }
 .workspace-dialog { background: var(--workspace-panel); }
 .workspace-primary, .workspace-primary:hover { background: var(--workspace-accent-strong); color: var(--workspace-accent-text); }

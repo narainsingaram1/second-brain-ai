@@ -36,5 +36,16 @@ export function AppSkeleton() {
 }
 
 export function PageLoading({ label = "Loading page…" }: { label?: string }) {
-  return <p className="workspace-loading" role="status">{label}</p>;
+  return (
+    <div className="workspace-loading-skeleton" role="status" aria-label={label}>
+      <span className="sr-only">{label}</span>
+      <span className="app-skeleton-bar app-skeleton-title" />
+      <span className="app-skeleton-bar app-skeleton-subtitle" />
+      <div className="app-skeleton-rows">
+        <span className="app-skeleton-bar app-skeleton-row" />
+        <span className="app-skeleton-bar app-skeleton-row" />
+        <span className="app-skeleton-bar app-skeleton-row" />
+      </div>
+    </div>
+  );
 }
