@@ -20,11 +20,11 @@ test('preferences above 2 MiB round-trip after the cap migration, preserving own
     assert.deepEqual(saved.state.chatHistory, prefs.chatHistory);
     assert.equal(saved.state.openRouterKey, undefined);
     assert.equal(Number(saved.revision), revision + 1);
-    await assert.rejects(save(prefs), e => e.code === '40001');
+    await assert.rejects(save(prefs), e => e.code === 'PT409');
     await assert.rejects(save({ ...prefs, chatHistory: {} }, revision + 1), e => e.code === '22023');
     await asUser(other);
     assert.equal((await db.query('select * from public.brains')).rows.length, 0);
-    await assert.rejects(save(prefs, revision + 1), e => e.code === '40001');
+    await assert.rejects(save(prefs, revision + 1), e => e.code === 'PT409');
     await db.exec('reset role; set role anon');
     await assert.rejects(save(prefs, revision + 1), e => e.code === '42501');
   } finally { await db.close(); }

@@ -42,10 +42,11 @@ test('records: migration moves every collection, isolates accounts, and resolves
 
     // A tab from before the upgrade cannot write whole collections back over the records.
     const revision = Number((await rpc('select revision from public.brains')).revision);
-    await assert.rejects(rpc('select public.save_brain($1::jsonb, $2, $3::uuid)', [JSON.stringify(blob), revision, owner]), e => e.code === '40001');
+    await assert.rejects(rpc('select public.save_brain($1::jsonb, $2, $3::uuid)', [JSON.stringify(blob), revision, owner]), e => e.code === 'PT409');
     assert.equal(Number((await rpc('select public.save_brain_prefs($1::jsonb, $2) as r', [JSON.stringify({ ...prefs, theme: 'light', tasks: [] }), revision])).r), revision + 1);
     assert.equal((await rpc('select state from public.brains')).state.tasks, undefined, 'preference saves drop record collections');
-    await assert.rejects(rpc('select public.save_brain_prefs($1::jsonb, $2)', [JSON.stringify(prefs), revision]), e => e.code === '40001');
+    await assert.rejects(rpc('select public.save_brain_prefs($1::jsonb, $2)', [JSON.stringify(prefs), revision]), e => e.code === 'PT409');
+    await assert.rejects(rpc("select public.save_brain_prefs_patch('{}'::jsonb, '{}'::text[], $1)", [revision]), e => e.code === 'PT409');
 
     const save = changes => rpc('select public.save_records($1::jsonb) as r', [JSON.stringify(changes)]).then(r => r.r);
     // Partial success: one fresh edit saves, one stale edit returns the current row.

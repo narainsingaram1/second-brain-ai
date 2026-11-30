@@ -17,11 +17,11 @@ export function pgTransport(db, sent, PreferencesConflict = Error, sentPrefs) {
     async savePreferencesPatch(changes, removed, revision) {
       sentPrefs?.push({ changes, removed });
       try { return Number((await db.query('select public.save_brain_prefs_patch($1::jsonb, $2::text[], $3) as r', [JSON.stringify(changes), removed, revision])).rows[0].r); }
-      catch (error) { if (error.code === '40001') throw new PreferencesConflict(); throw error; }
+      catch (error) { if (error.code === 'PT409' || error.code === '40001') throw new PreferencesConflict(); throw error; }
     },
     async savePreferences(state, revision) {
       try { return Number((await db.query('select public.save_brain_prefs($1::jsonb, $2) as r', [JSON.stringify(state), revision])).rows[0].r); }
-      catch (error) { if (error.code === '40001') throw new PreferencesConflict(); throw error; }
+      catch (error) { if (error.code === 'PT409' || error.code === '40001') throw new PreferencesConflict(); throw error; }
     },
   };
 }

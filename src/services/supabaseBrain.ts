@@ -36,7 +36,7 @@ export async function writeManagedBrain(state: unknown, revision: number, ownerI
       }
     }
   }
-  if (error?.code === "40001") throw new Error("Another device saved changes. Export your work, then reload before editing again.");
+  if (error?.code === "PT409" || error?.code === "40001") throw new Error("Another device saved changes. Export your work, then reload before editing again.");
   if (error?.code === "42501") throw new Error("Your account changed. Reload and sign in again before saving.");
   if (error?.code === "22023" && /invalid agent memory/i.test(error.message)) throw new Error("Cloud memory validation failed. The database may need a memory update or memory may be full.");
   if (error?.code === "22023" && /invalid workspace page/i.test(error.message)) throw new Error("Cloud database rejected a workspace page. Apply the latest workspace schema update, then retry saving. Your changes are still in this tab.");
@@ -93,13 +93,13 @@ export function supabaseRecordTransport(userId: string, client: SupabaseClient<a
       const { data, error } = await client.rpc("save_brain_prefs_patch", { p_changes: changes, p_removed: removed, p_revision: revision });
       // PostgREST reports a function that is not in the schema as PGRST202: the migration is not applied yet.
       if (error?.code === "PGRST202" || error?.code === "42883") return "unsupported";
-      if (error?.code === "40001") throw new PreferencesConflict("Preferences changed on another device.");
+      if (error?.code === "PT409" || error?.code === "40001") throw new PreferencesConflict("Preferences changed on another device.");
       if (error) throw fail("save your preferences");
       return Number(data);
     },
     async savePreferences(state, revision) {
       const { data, error } = await client.rpc("save_brain_prefs", { p_state: state, p_revision: revision });
-      if (error?.code === "40001") throw new PreferencesConflict("Preferences changed on another device.");
+      if (error?.code === "PT409" || error?.code === "40001") throw new PreferencesConflict("Preferences changed on another device.");
       if (error) throw fail("save your preferences");
       return Number(data);
     },

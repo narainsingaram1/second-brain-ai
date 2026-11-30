@@ -258,7 +258,7 @@ function supabaseRecordTransport(userId, client = getSupabase()) {
 				p_revision: revision
 			});
 			if (error?.code === "PGRST202" || error?.code === "42883") return "unsupported";
-			if (error?.code === "40001") throw new PreferencesConflict("Preferences changed on another device.");
+			if (error?.code === "PT409" || error?.code === "40001") throw new PreferencesConflict("Preferences changed on another device.");
 			if (error) throw fail("save your preferences");
 			return Number(data);
 		},
@@ -267,7 +267,7 @@ function supabaseRecordTransport(userId, client = getSupabase()) {
 				p_state: state,
 				p_revision: revision
 			});
-			if (error?.code === "40001") throw new PreferencesConflict("Preferences changed on another device.");
+			if (error?.code === "PT409" || error?.code === "40001") throw new PreferencesConflict("Preferences changed on another device.");
 			if (error) throw fail("save your preferences");
 			return Number(data);
 		}
