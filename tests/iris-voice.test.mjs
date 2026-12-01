@@ -305,3 +305,14 @@ test("Groq helpers keep chat models, best first, and recognize keys", async () =
   const { VOICE_MODELS } = await server.ssrLoadModule("/src/utils/irisVoice.ts");
   assert.ok(VOICE_MODELS.some((m) => m.id === "groq"));
 });
+
+test("Groq failures are explained in plain words", async () => {
+  const { describeProviderFailure } = await server.ssrLoadModule("/src/utils/voiceChannel.ts");
+  const err = (status, message) => Object.assign(new Error(message), { status });
+  assert.match(describeProviderFailure(err(429, "Rate limit reached for model `x` on tokens per minute (TPM): Limit 12000. Please try again in 2.5s.")), /per-minute limit.*2\.5s/);
+  assert.match(describeProviderFailure(err(429, "Rate limit reached on tokens per day (TPD)")), /daily limit/);
+  assert.match(describeProviderFailure(err(413, "Request too large")), /too big/);
+  assert.match(describeProviderFailure(err(401, "Invalid API Key")), /key was rejected/);
+  assert.match(describeProviderFailure(err(400, "The model `x` has been decommissioned")), /isn't available/);
+  assert.match(describeProviderFailure(new TypeError("Failed to fetch")), /couldn't be reached/);
+});

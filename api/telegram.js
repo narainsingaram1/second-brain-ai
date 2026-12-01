@@ -5181,11 +5181,9 @@ const VOICE_LEAN_INSTRUCTIONS = `You are Iris (also called Synapse), the user's 
 const VOICE_LEAN_TOOLS = /* @__PURE__ */ new Set([
 	"query_records",
 	"read_record",
-	"search_records",
 	"create_task",
 	"update_task",
 	"create_event",
-	"update_event",
 	"complete_habit",
 	"apply_changes"
 ]);
@@ -5213,6 +5211,45 @@ function loadToolsTool(available) {
 			}
 		}
 	};
+}
+/** Rough token count of a request (about 3.6 characters a token for English and JSON). */
+function approxTokens(...parts) {
+	return Math.round(parts.reduce((n, p) => n + (typeof p === "string" ? p.length : JSON.stringify(p ?? "").length), 0) / 3.6);
+}
+const firstSentence = (text, max) => {
+	const sentence = text.match(/^[\s\S]*?[.!?](?=\s|$)/)?.[0] || text;
+	return sentence.length > max ? `${sentence.slice(0, max - 1).trimEnd()}…` : sentence;
+};
+/** A tool definition with its descriptions cut to their first sentence: the schema stays exact, the prose shrinks. */
+function leanTool(tool) {
+	const shrink = (schema) => {
+		if (Array.isArray(schema)) return schema.map(shrink);
+		if (!schema || typeof schema !== "object") return schema;
+		const out = {};
+		for (const [key, value] of Object.entries(schema)) out[key] = key === "description" && typeof value === "string" ? firstSentence(value, 90) : shrink(value);
+		return out;
+	};
+	return {
+		...tool,
+		function: {
+			...tool.function,
+			...tool.function.description ? { description: firstSentence(tool.function.description, 160) } : {},
+			...tool.function.parameters ? { parameters: shrink(tool.function.parameters) } : {}
+		}
+	};
+}
+/** Why a fast provider refused a request, in words for the user (and what to do about it, when there's something). */
+function describeProviderFailure(err) {
+	const status = typeof err?.status === "number" ? err.status : 0;
+	const message = err instanceof Error ? err.message : String(err ?? "");
+	const wait = message.match(/try again in ([\d.]+m?s|[\d.]+m[\d.]+s)/i)?.[1];
+	if (status === 401 || status === 403 || /invalid api key/i.test(message)) return "your Groq key was rejected; check it in voice settings";
+	if (/decommission|does not exist|model_not_found|not found/i.test(message) || status === 404) return "the chosen Groq model isn't available; pick another in voice settings";
+	if (status === 413 || /too large|request entity|context length|maximum context/i.test(message)) return "this request is too big for Groq's free tier";
+	if (status === 429 || /rate limit/i.test(message)) return /per day|TPD|RPD/i.test(message) ? "Groq's free daily limit is used up for this model" : `Groq's free per-minute limit was reached${wait ? ` (frees up in ${wait})` : ""}`;
+	if (status >= 500) return "Groq is having trouble right now";
+	if (status === 400) return `Groq rejected the request (${firstSentence(message, 120)})`;
+	return status ? `Groq returned an error (${status})` : "Groq couldn't be reached";
 }
 // src/utils/chatFiles.ts
 /** All attached text sent with one new message (~40k tokens), shared fairly across its files. */
@@ -38147,7 +38184,16 @@ function summarizeDroppedHistory(dropped) {
 	return `Earlier in this conversation (${dropped.length} older messages trimmed from prompt; use search_conversations or recall_conversation for full text):\n${lines.join("\n") || "(earlier small talk)"}`;
 }
 function boundedMessages(state, prompt, options, messageId, vision = false, filesText = "", liveContext = "") {
-	const entries = state.chatHistory.filter((message) => message.role !== "system").map((message) => {
+	const lean = !!options.chatProvider?.lean;
+	const history = state.chatHistory.filter((message) => message.role !== "system");
+	const entries = (lean ? history.slice(-4).map((m) => {
+		const text = (m.role === "assistant" ? m.content.replace(CITATION, "") : m.content).replace(/\s+/g, " ").trim();
+		return {
+			...m,
+			content: text.length > 320 ? `${text.slice(0, 319)}…` : text,
+			activity: void 0
+		};
+	}) : history).map((message) => {
 		const clean = message.role === "assistant" ? message.content.replace(CITATION, "") : message.content;
 		let text = clean.length > 1e4 ? clean.slice(0, 8e3) + "\n[Long message shortened; recall_conversation has the full text.]" : clean;
 		if (message.role === "assistant") text += activityDigest(message.activity);
@@ -38341,16 +38387,21 @@ var AutonomousBrainAgent = class {
 			const alt = chatProvider;
 			if (alt) {
 				const [messages, tools, , , system, choice, sig, tuning] = args;
+				const plain = plainChatMessages(messages);
 				try {
-					completion = await queryOpenRouterWithTools(plainChatMessages(messages), tools, alt.key, alt.model, system, choice, sig, {
+					if (alt.lean && approxTokens(plain, tools, system || "") > 6e3) throw Object.assign(/* @__PURE__ */ new Error("Request too large for the compact limit."), { status: 413 });
+					completion = await queryOpenRouterWithTools(plain, tools, alt.key, alt.model, system, choice, sig, {
 						...tuning,
 						retries: 0
 					}, alt.base);
+					alt.onResult?.(true);
 				} catch (err) {
 					if (sig?.aborted) throw err;
 					chatProvider = void 0;
 					tuning?.onText?.("");
-					options.onProgress?.(`${alt.label || "The fast model"} is busy; using your regular model…`);
+					const reason = describeProviderFailure(err);
+					options.onProgress?.(`${alt.label ? `${alt.label}: ` : ""}${reason}. Using your regular model…`);
+					alt.onResult?.(false, reason);
 					console.warn("Voice provider failed; falling back to the regular model.", err);
 				}
 			}
@@ -38396,7 +38447,7 @@ var AutonomousBrainAgent = class {
 			if (lean) {
 				const current = catalog.filter((t) => VOICE_LEAN_TOOLS.has(t.function.name) || loaded.has(t.function.name) || external && externalNames.has(t.function.name));
 				const rest = catalog.map((t) => t.function.name).filter((n) => !current.some((t) => t.function.name === n));
-				return [...current, ...rest.length ? [loadToolsTool(rest)] : []];
+				return [...current.map(leanTool), ...rest.length ? [loadToolsTool(rest)] : []];
 			}
 			const missing = AREA_NAMES.filter((area) => !areas.has(area));
 			return [...routeTools(catalog, areas), ...missing.length ? [useToolsTool(missing)] : []];

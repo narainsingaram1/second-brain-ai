@@ -1,5 +1,6 @@
 import { memoryContext, topicKey, normalizeAgentMemory, prepareMemoryChange, type MemoryChange, type AgentMemory } from "./agentMemory";
-import { LOAD_TOOLS_NAME, loadToolsTool, VOICE_LEAN_INSTRUCTIONS, VOICE_LEAN_TOOLS, VOICE_TURN_REMINDER } from "../utils/voiceChannel";
+import { approxTokens, describeProviderFailure, LEAN_HISTORY_CHARS, LEAN_HISTORY_MESSAGES, LEAN_MAX_TOKENS, leanTool, LOAD_TOOLS_NAME,
+  loadToolsTool, VOICE_LEAN_INSTRUCTIONS, VOICE_LEAN_TOOLS, VOICE_TURN_REMINDER } from "../utils/voiceChannel";
 import type { AgentStep, AIMessage, ApprovalRequest, FileAttachment } from "../types";
 import { attachedFilesText, HISTORY_FILE_CHARS, TURN_FILE_CHARS } from "../utils/chatFiles";
 import { ActivityTracker, describeCall, describeResult, pastTense } from "./agentActivity";
@@ -154,7 +155,11 @@ export interface AgentOptions {
    * rest of the turn fall back to the regular key and model. `lean` sends compact instructions and a small tool set
    * that grows on demand, for providers with small free-tier limits.
    */
-  chatProvider?: { base: string; key: string; model: string; lean?: boolean; label?: string };
+  chatProvider?: {
+    base: string; key: string; model: string; lean?: boolean; label?: string;
+    /** Told after each request whether this provider answered it, and if not, why (in words for the user). */
+    onResult?: (ok: boolean, reason?: string) => void;
+  };
   /** The user's AI provider address, from the app's setting (used when running outside the browser). */
   providerBase?: string;
   /** Limits for the turn. Defaults suit questions and record changes; work on websites needs more room. */
@@ -378,8 +383,14 @@ function summarizeDroppedHistory(dropped: Array<{ message: AIMessage; text: stri
 }
 
 function boundedMessages(state: BrainState, prompt: string, options: AgentOptions, messageId: string, vision = false, filesText = "", liveContext = ""): OpenRouterMessage[] {
-  const entries = state.chatHistory
-    .filter(message => message.role !== "system")
+  const lean = !!options.chatProvider?.lean;
+  const history = state.chatHistory.filter(message => message.role !== "system");
+  // A compact turn keeps only the last few messages, shortened: enough for "move it to Friday", small enough for a
+  // free tier's per-minute token allowance.
+  const entries = (lean ? history.slice(-LEAN_HISTORY_MESSAGES).map(m => {
+    const text = (m.role === "assistant" ? m.content.replace(CITATION, "") : m.content).replace(/\s+/g, " ").trim();
+    return { ...m, content: text.length > LEAN_HISTORY_CHARS ? `${text.slice(0, LEAN_HISTORY_CHARS - 1)}…` : text, activity: undefined };
+  }) : history)
     .map(message => {
       // Keep the transcript human: no internal IDs or JSON. Referenced records are listed once in context instead.
       const clean = message.role === "assistant" ? message.content.replace(CITATION, "") : message.content;
@@ -548,15 +559,22 @@ export class AutonomousBrainAgent {
       const alt = chatProvider;
       if (alt) {
         const [messages, tools, , , system, choice, sig, tuning] = args;
+        const plain = plainChatMessages(messages);
         try {
+          // Too big for the provider's allowance: don't spend a round trip finding that out.
+          if (alt.lean && approxTokens(plain, tools, system || "") > LEAN_MAX_TOKENS)
+            throw Object.assign(new Error("Request too large for the compact limit."), { status: 413 });
           // No retries: when Groq is rate-limited, switching providers at once is faster than waiting it out.
-          completion = await queryOpenRouterWithTools(plainChatMessages(messages), tools, alt.key, alt.model, system, choice, sig, { ...tuning, retries: 0 }, alt.base);
+          completion = await queryOpenRouterWithTools(plain, tools, alt.key, alt.model, system, choice, sig, { ...tuning, retries: 0 }, alt.base);
+          alt.onResult?.(true);
         } catch (err) {
           if (sig?.aborted) throw err;
-          // Rate-limited, too large or unavailable: finish this turn with the regular provider.
+          // Rate-limited, too large or unavailable: finish this turn with the regular provider, and say why.
           chatProvider = undefined;
           tuning?.onText?.("");
-          options.onProgress?.(`${alt.label || "The fast model"} is busy; using your regular model…`);
+          const reason = describeProviderFailure(err);
+          options.onProgress?.(`${alt.label ? `${alt.label}: ` : ""}${reason}. Using your regular model…`);
+          alt.onResult?.(false, reason);
           console.warn("Voice provider failed; falling back to the regular model.", err);
         }
       }
@@ -591,7 +609,7 @@ export class AutonomousBrainAgent {
         const current = catalog.filter(t => VOICE_LEAN_TOOLS.has(t.function.name) || loaded.has(t.function.name)
           || (external && externalNames.has(t.function.name)));
         const rest = catalog.map(t => t.function.name).filter(n => !current.some(t => t.function.name === n));
-        return [...current, ...(rest.length ? [loadToolsTool(rest)] : [])];
+        return [...current.map(leanTool), ...(rest.length ? [loadToolsTool(rest)] : [])];
       }
       const missing = AREA_NAMES.filter(area => !areas.has(area));
       return [...routeTools(catalog, areas), ...(missing.length ? [useToolsTool(missing)] : [])];

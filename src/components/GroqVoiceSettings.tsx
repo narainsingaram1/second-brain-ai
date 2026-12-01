@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { Check, ExternalLink, Loader2 } from "lucide-react";
 import {
   chooseGroqModel,
+  getGroqIssue,
   getGroqKey,
   getGroqModel,
   listGroqModels,
@@ -12,6 +13,13 @@ import {
 
 type Status = { kind: "idle" | "checking" | "ok" | "error"; message?: string };
 
+function ago(at: number): string {
+  const minutes = Math.round((Date.now() - at) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  return `${Math.round(minutes / 60)} h ago`;
+}
+
 /** Groq key and model for voice replies. The key is checked against Groq and stored on this device only. */
 export const GroqVoiceSettings: React.FC<{ onConnected?: () => void }> = ({ onConnected }) => {
   const [saved, setSaved] = useState(getGroqKey);
@@ -19,6 +27,7 @@ export const GroqVoiceSettings: React.FC<{ onConnected?: () => void }> = ({ onCo
   const [models, setModels] = useState<string[]>([]);
   const [model, setModel] = useState(getGroqModel);
   const [status, setStatus] = useState<Status>({ kind: "idle" });
+  const [issue] = useState(getGroqIssue);
   const abort = useRef<AbortController | null>(null);
 
   const check = async (key: string, save: boolean) => {
@@ -118,6 +127,11 @@ export const GroqVoiceSettings: React.FC<{ onConnected?: () => void }> = ({ onCo
       )}
 
       {status.kind === "error" && <span className="iris-groq-error">{status.message}</span>}
+      {saved && issue && status.kind !== "error" && Date.now() - issue.at < 86_400_000 && (
+        <span className="iris-groq-error">
+          Last fallback ({ago(issue.at)}): {issue.reason}.
+        </span>
+      )}
       {status.kind === "checking" && saved && <span className="iris-popover-note">Checking your key…</span>}
 
       <span className="iris-popover-note">

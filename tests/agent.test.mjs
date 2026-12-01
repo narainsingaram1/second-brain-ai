@@ -1248,7 +1248,7 @@ test('a Groq voice turn falls back to the regular provider when Groq refuses', a
   assert.match(calls[1].url, /openrouter\.ai/);
   assert.equal(calls[1].auth, 'Bearer or-key');
   assert.equal(calls[1].model, 'anthropic/claude-sonnet-5.5');
-  assert.ok(progress.some(p => /Groq is busy/.test(p)));
+  assert.ok(progress.some(p => /^Groq: Groq's free per-minute limit was reached\. Using your regular model/.test(p)), progress.join(' | '));
 });
 
 test('load_tools adds a tool to a compact turn from the next step', async () => {
@@ -1260,4 +1260,27 @@ test('load_tools adds a tool to a compact turn from the next step', async () => 
   assert.ok(!names(bodies[0]).includes('create_note'));
   assert.ok(names(bodies[0]).find(n => n === 'load_tools'));
   assert.ok(names(bodies[1]).includes('create_note'), 'loaded for the next step');
+});
+
+test('a Groq turn keeps only the last few messages, shortened, and reports whether Groq answered', async () => {
+  const s = state();
+  const long = 'A long earlier reply about planning the week. '.repeat(40);
+  s.chatHistory = Array.from({ length: 10 }, (_, i) => ({ id: `m${i}`, role: i % 2 ? 'assistant' : 'user', content: i % 2 ? long : `Question ${i}`, timestamp: String(i) }));
+  const bodies = [], results = [];
+  globalThis.fetch = async (_url, opts) => { bodies.push(JSON.parse(opts.body)); return Response.json(response('Sure.')); };
+  await AutonomousBrainAgent.execute('And tomorrow?', s, 'or-key', 'x/y', { voice: true, chatProvider: { ...GROQ, onResult: (ok, why) => results.push([ok, why]) } });
+  const earlier = bodies[0].messages.slice(1, -1);
+  assert.equal(earlier.length, 4, 'last four messages');
+  assert.ok(earlier.every(m => m.content.length <= 320), 'each shortened');
+  assert.deepEqual(results, [[true, undefined]]);
+});
+
+test('a request too big for Groq goes straight to the regular model with the reason', async () => {
+  const s = state();
+  const rambling = 'So I was thinking about everything I need to get done this week and how to fit it all in. '.repeat(260);
+  const urls = [], results = [];
+  globalThis.fetch = async (url) => { urls.push(url); return Response.json(response('Here you go.')); };
+  await AutonomousBrainAgent.execute(rambling, s, 'or-key', 'x/y', { voice: true, chatProvider: { ...GROQ, onResult: (ok, why) => results.push([ok, why]) } });
+  assert.ok(urls.every(u => !u.startsWith('https://api.groq.com')), 'Groq is not called for an oversized request');
+  assert.deepEqual(results, [[false, "this request is too big for Groq's free tier"]]);
 });

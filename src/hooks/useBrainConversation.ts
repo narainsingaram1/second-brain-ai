@@ -17,7 +17,7 @@ import { persistBrainState } from "../services/storage";
 import { storeNoteImage } from "../services/noteImageStore";
 import { adoptServerChanges, usesRecordStorage } from "../services/cloudSync";
 import { isServerHeldKey } from "../services/providerTransport";
-import { IRIS_VOICE_CHANNEL_NOTE, VOICE_EXCLUDED_TOOLS } from "../utils/voiceChannel";
+import { IRIS_VOICE_CHANNEL_NOTE, VOICE_EXCLUDED_TOOLS, VOICE_LEAN_CHANNEL_NOTE } from "../utils/voiceChannel";
 import { apiJson, readUrlOnServer, serverFeatures } from "../services/serverApi";
 import type { SavedRecord } from "../services/recordSync";
 import type { RemoteTurn } from "../services/remoteAgent";
@@ -653,7 +653,7 @@ export function useBrainConversation(
         {
           ...options,
           ...(options.voice ? {
-            channelNote: [options.channelNote, IRIS_VOICE_CHANNEL_NOTE].filter(Boolean).join("\n\n"),
+            channelNote: [options.channelNote, options.chatProvider?.lean ? VOICE_LEAN_CHANNEL_NOTE : IRIS_VOICE_CHANNEL_NOTE].filter(Boolean).join("\n\n"),
             excludeTools: [...(options.excludeTools || []), ...VOICE_EXCLUDED_TOOLS],
           } : {}),
           signal,

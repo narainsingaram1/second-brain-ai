@@ -29,7 +29,7 @@ import { NEURAL_VOICES } from "../services/neuralVoice";
 import { DEFAULT_PROVIDER_BASE, providerBase } from "../services/providerTransport";
 import { IrisSubtitles } from "./IrisSubtitles";
 import { GroqVoiceSettings } from "./GroqVoiceSettings";
-import { GROQ_BASE, GROQ_VOICE_MODEL, getGroqKey, getGroqModel } from "../services/groq";
+import { ensureGroqModel, GROQ_BASE, GROQ_VOICE_MODEL, getGroqKey, getGroqModel, recordGroqResult } from "../services/groq";
 import type { ChatSource } from "../utils/chatPresentation";
 import { repairLeakedToolCalls } from "../utils/irisUi";
 import { DialogBackdrop } from "./workspace/DialogBackdrop";
@@ -163,7 +163,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
         await conversation.run(prompt, {
           ...(willSpeak ? { voice: true } : {}),
           ...(voiceModel ? { model: voiceModel } : {}),
-          ...(groqKey ? { chatProvider: { base: GROQ_BASE, key: groqKey, model: getGroqModel(), lean: true, label: "Groq" } } : {}),
+          ...(groqKey ? { chatProvider: { base: GROQ_BASE, key: groqKey, model: getGroqModel(), lean: true, label: "Groq",
+            onResult: recordGroqResult } } : {}),
         });
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not complete request.");
@@ -235,6 +236,16 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   }, [isOpen, present]);
 
   useEffect(() => () => window.clearTimeout(handsFreeTimer.current), []);
+
+  // Groq retires models now and then; check the saved one still exists when voice mode opens.
+  useEffect(() => {
+    if (!isOpen || voice.prefs.voiceModel !== GROQ_VOICE_MODEL) return;
+    const key = getGroqKey();
+    if (!key) return;
+    const controller = new AbortController();
+    ensureGroqModel(key, controller.signal).catch(() => {});
+    return () => controller.abort();
+  }, [isOpen, voice.prefs.voiceModel]);
 
   // Close audio settings popover when clicking outside.
   useEffect(() => {

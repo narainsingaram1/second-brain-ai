@@ -76,3 +76,30 @@ export async function listGroqModels(key: string, signal?: AbortSignal): Promise
 export function chooseGroqModel(available: string[], saved = getGroqModel()): string {
   return available.includes(saved) ? saved : available[0] || DEFAULT_GROQ_MODEL;
 }
+
+const ISSUE_STORAGE = "synapse.groq.lastIssue";
+
+/** The last time Groq couldn't answer a voice reply, and why, for the settings panel. */
+export function getGroqIssue(): { reason: string; at: number } | null {
+  try {
+    const raw = localStorage.getItem(ISSUE_STORAGE);
+    const issue = raw ? JSON.parse(raw) : null;
+    return issue && typeof issue.reason === "string" && typeof issue.at === "number" ? issue : null;
+  } catch { return null; }
+}
+
+/** Records whether Groq answered: a failure keeps its reason, a success clears it. */
+export function recordGroqResult(ok: boolean, reason?: string): void {
+  try {
+    if (ok) localStorage.removeItem(ISSUE_STORAGE);
+    else localStorage.setItem(ISSUE_STORAGE, JSON.stringify({ reason: reason || "Groq couldn't answer", at: Date.now() }));
+  } catch { /* Diagnostics only. */ }
+}
+
+/** Makes sure the saved model still exists for this key, switching to the best available one if not. */
+export async function ensureGroqModel(key: string, signal?: AbortSignal): Promise<string> {
+  const models = await listGroqModels(key, signal);
+  const chosen = chooseGroqModel(models);
+  if (chosen !== getGroqModel()) setGroqModel(chosen);
+  return chosen;
+}
