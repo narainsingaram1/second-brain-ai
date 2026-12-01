@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useRef, useState, type ReactNode } from 
 import { CheckSquare, ChevronRight, FileText, FolderOpen, Layers, MessageCircle, PanelLeftClose, PanelLeftOpen, Plus, Settings2, X } from "lucide-react";
 import type { Workspace } from "../types";
 import { PageBrowser } from "./PageBrowser";
-import { BrandOrb } from "./AiOrb";
 
 interface SidebarProps {
   activeTab: string;
@@ -60,7 +59,7 @@ export const Sidebar = React.memo(function Sidebar({
         <div className="sidebar-brand-row">
           {(!collapsed || mobileOpen) && (
             <button type="button" className="iris-brand" aria-label="Iris chat" onClick={() => selectTab("home")}>
-              <BrandOrb />
+              <span className="iris-mark" aria-hidden="true" />
               Iris
             </button>
           )}

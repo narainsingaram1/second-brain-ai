@@ -1,12 +1,11 @@
 import React, { useEffect, useRef } from "react";
 import { MODE_FRAMES, resolvePreset, type ModeFrame, type ModeOpts, type OrbFrame, type OrbSize, type OrbState } from "thinking-orbs/engine";
 import type { AgentStepKind } from "../types";
-import { useAiActivity } from "../utils/aiActivity";
 
 export type { OrbState };
 
 /**
- * The orb that stands for Iris everywhere (logo, chat avatar, live status), using the thinking-orbs geometry.
+ * The orb in the live status line while Iris works, using the thinking-orbs geometry.
  * Its animation names what the assistant is doing; `orbStateFor` maps an agent step to that animation.
  */
 const STEP_ORBS: Record<AgentStepKind, OrbState> = {
@@ -19,8 +18,6 @@ const STEP_ORBS: Record<AgentStepKind, OrbState> = {
 };
 export const orbStateFor = (kind: AgentStepKind | undefined): OrbState => (kind ? STEP_ORBS[kind] : "solving");
 
-/** At rest Iris is a dotted sphere (like the voice orb) with a slow wave rolling through it. */
-export const IDLE_ORB: OrbState = "listening";
 
 // One render loop drives every orb on screen: a single rAF at the display's refresh rate (the motion is fast,
 // so a lower cap reads as stutter), skipped for orbs that are offscreen, static, or when the tab is hidden. Geometry comes from the engine; painting is ours, in the theme's accent.
@@ -212,8 +209,3 @@ export const AiOrb = React.memo(function AiOrb({ state, size = 20, animate = tru
   />;
 });
 
-/** The logo: idles slowly at rest and mirrors the live run while the assistant works anywhere in the app. */
-export function BrandOrb({ size = 22 }: { size?: number }) {
-  const live = useAiActivity();
-  return <AiOrb state={live ?? IDLE_ORB} size={size} speed={live ? 1 : 0.45} className="brand-orb" />;
-}

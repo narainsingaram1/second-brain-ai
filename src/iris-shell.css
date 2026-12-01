@@ -93,7 +93,18 @@
 .sidebar-brand-row { flex-shrink: 0; margin: 0 0 3px; padding-left: 6px; }
 .is-collapsed .sidebar-brand-row { justify-content: center; padding-left: 0; }
 .iris-brand { font-size: 17px; font-weight: 600; gap: 11px; }
-/* Iris's dotted orb (logo, chat avatar, live status): dots take the accent through `color`. */
+.iris-brand .iris-mark,
+.chat-assistant-avatar {
+  width: 22px;
+  height: 22px;
+  background:
+    radial-gradient(circle at 32% 22%, var(--workspace-ink), var(--workspace-accent) 32%, transparent 70%),
+    radial-gradient(circle at 65% 73%, var(--workspace-accent), var(--workspace-tint) 70%);
+  border: 1px solid var(--workspace-line-strong);
+  box-shadow: 0 0 15px var(--iris-orb-light);
+  animation: none;
+}
+/* The thinking orb in the live status line: dots take the accent through `color`. */
 .ai-orb { display: block; flex-shrink: 0; color: var(--workspace-accent-strong); }
 .dark .ai-orb { color: var(--workspace-accent); }
 .sidebar-capture, .dark .sidebar-capture {

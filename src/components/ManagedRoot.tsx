@@ -1,7 +1,6 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { AppSkeleton } from "./AppSkeleton";
-import { AiOrb, IDLE_ORB } from "./AiOrb";
 
 const App = lazy(() => import("../App"));
 import { clearRetrievalMemory } from "../services/brainRetrieval";
@@ -208,7 +207,7 @@ export function ManagedRoot() {
       >
         {/* Brand Header */}
         <div className="flex flex-col items-center text-center mb-6">
-          <AiOrb state={IDLE_ORB} size={64} speed={0.45} className="mb-4" />
+          <span className="iris-mark mb-4" style={{ width: 64, height: 64 }} aria-hidden="true" />
           <h1 className="page-title">Iris</h1>
           <p className="text-xs text-muted mt-1">
             Tasks, notes and courses, synced across your devices

@@ -4,7 +4,6 @@ import type { AgentPlanItem, AgentStep, AgentStepKind } from "../types";
 import { splitStepItem } from "../services/agentActivity";
 import { describeTimings } from "../services/agentTrace";
 import { AiOrb, orbStateFor } from "./AiOrb";
-import { useReportAiActivity } from "../utils/aiActivity";
 
 const ICONS: Record<AgentStepKind, typeof Brain> = {
   think: Brain, prepare: Database, records: Search, web: Globe, email: Mail, calendar: CalendarDays, change: SquarePen,
@@ -109,7 +108,6 @@ export const AgentActivity = React.memo(function AgentActivity({ steps, live = f
   const liveStatus = useSteady(!thinking ? current!.label : current?.kind === "write" ? current.label : headline || idle, 450);
   // The orb shows what kind of work is running; held like the status so quick steps don't flicker it.
   const orb = orbStateFor(useSteady(current?.kind ?? "think", 450) as AgentStepKind);
-  useReportAiActivity(live ? (settled && writing ? "composing" : orb) : null);
   if (!live && !visible.length && !plan) return null;
 
   const status = settled ? (visible.length ? summary(visible, live ? Date.now() : undefined) : "Writing") : liveStatus;

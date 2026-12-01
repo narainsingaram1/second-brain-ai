@@ -9,6 +9,15 @@
 .chat-assistant-message { display: flex; flex-direction: column; gap: 0; margin-bottom: 32px; animation: chat-arrive 240ms var(--ease) backwards; }
 .chat-assistant-header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; user-select: none; }
 .chat-assistant-avatar-wrap { position: relative; width: 26px; height: 26px; border-radius: 999px; background: transparent; border: 0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.chat-assistant-avatar-wrap.is-typing::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border: 1px solid var(--workspace-accent);
+  border-radius: 50%;
+  animation: chat-breathe 1.8s ease-in-out infinite;
+}
+.chat-assistant-avatar { display: block; width: 22px; height: 22px; border-radius: 50%; background: url("/iris-mark.svg") center / contain no-repeat; }
 .chat-assistant-meta { display: flex; align-items: center; gap: 8px; line-height: 1; }
 .chat-assistant-name { display: inline-block; font-size: 13.5px; font-weight: 600; color: var(--workspace-ink); letter-spacing: -0.01em; }
 .chat-answer { flex: 1; min-width: 0; }
@@ -368,7 +377,7 @@
 @keyframes agent-status-in { from { opacity: .4; } to { opacity: 1; } }
 @keyframes agent-ring { 0% { transform: scale(.5); opacity: .9; } 100% { transform: scale(1.25); opacity: 0; } }
 @keyframes agent-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .chat-prose.is-revealing ::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chat-assistant-avatar-wrap.is-typing::after, .chat-prose.is-revealing ::after { animation: none; } }
 .chat-assistant-message.is-continued, .chat-assistant-message.is-continued .agent-step, .chat-assistant-message.is-continued .agent-status { animation: none; }
 
 /* Agentic actions applied to the workspace */
