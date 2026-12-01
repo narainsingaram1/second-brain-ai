@@ -16,6 +16,8 @@ export interface RemoteTurn {
   timeZone?: string;
   /** The AI provider address for this turn; defaults to this device's setting. */
   providerBase?: string;
+  /** The reply will be spoken aloud: the server adds the voice guidance. */
+  voice?: boolean;
 }
 export interface RemoteHandlers {
   signal: AbortSignal;

@@ -5,6 +5,7 @@ import { runServerAgent, type AgentEvent, type AgentRequest } from "../lib/serve
 import { googleSession } from "../lib/google";
 import { validTimeZone } from "../lib/googleApi";
 import { googleToolset } from "../lib/googleTools";
+import { IRIS_VOICE_CHANNEL_NOTE, VOICE_EXCLUDED_TOOLS } from "../../src/utils/voiceChannel";
 
 // Vercel rejects request bodies over 4.5 MB; the browser runs larger (image-heavy) turns itself.
 const MAX_BODY = 4_400_000;
@@ -42,6 +43,7 @@ export function parseAgentRequest(body: Record<string, unknown>): AgentRequest {
     temporary: body.temporary === true,
     timeZone: validTimeZone(body.timeZone),
     providerBase: text(body.providerBase, 300),
+    ...(body.voice === true ? { channelNote: IRIS_VOICE_CHANNEL_NOTE, excludeTools: VOICE_EXCLUDED_TOOLS } : {}),
   };
 }
 

@@ -143,6 +143,10 @@ export interface AgentOptions {
   visionModel?: string;
   /** How the reply will be shown, when that is not the app (for example a text message). */
   channelNote?: string;
+  /** Model for this turn instead of the user's chat model (voice mode uses a faster one). Read by the conversation. */
+  model?: string;
+  /** The reply will be spoken aloud (Iris voice mode). Read by the conversation, which adds the voice guidance. */
+  voice?: boolean;
   /** The user's AI provider address, from the app's setting (used when running outside the browser). */
   providerBase?: string;
   /** Limits for the turn. Defaults suit questions and record changes; work on websites needs more room. */

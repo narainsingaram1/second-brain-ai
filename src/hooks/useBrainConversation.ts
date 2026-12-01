@@ -17,6 +17,7 @@ import { persistBrainState } from "../services/storage";
 import { storeNoteImage } from "../services/noteImageStore";
 import { adoptServerChanges, usesRecordStorage } from "../services/cloudSync";
 import { isServerHeldKey } from "../services/providerTransport";
+import { IRIS_VOICE_CHANNEL_NOTE, VOICE_EXCLUDED_TOOLS } from "../utils/voiceChannel";
 import { apiJson, readUrlOnServer, serverFeatures } from "../services/serverApi";
 import type { SavedRecord } from "../services/recordSync";
 import type { RemoteTurn } from "../services/remoteAgent";
@@ -493,9 +494,9 @@ export function useBrainConversation(
     const { getVisionModel } = await import("../services/openrouter");
     // Hosted accounts whose key is stored on the server run the turn there; otherwise it runs here.
     const turn: RemoteTurn = {
-      message: user, chatHistory: leanHistory, conversationId: initial.conversationId, model: initial.selectedModel,
+      message: user, chatHistory: leanHistory, conversationId: initial.conversationId, model: options.model || initial.selectedModel,
       visionModel: getVisionModel(), temporary, images: images.length ? images : undefined,
-      timeZone,
+      timeZone, ...(options.voice ? { voice: true } : {}),
     };
     // Work on websites runs here, where the browser extension is; the rest may run on the server.
     // In Chrome, the extension's bridge on this page; in the desktop app, Chrome through Rust (native messaging).
@@ -647,9 +648,13 @@ export function useBrainConversation(
         prompt,
         initial,
         initial.openRouterKey,
-        initial.selectedModel,
+        options.model || initial.selectedModel,
         {
           ...options,
+          ...(options.voice ? {
+            channelNote: [options.channelNote, IRIS_VOICE_CHANNEL_NOTE].filter(Boolean).join("\n\n"),
+            excludeTools: [...(options.excludeTools || []), ...VOICE_EXCLUDED_TOOLS],
+          } : {}),
           signal,
           temporary,
           currentMessage: user,

@@ -25,7 +25,10 @@ import {
 import type { AIMessage, BrainState } from "../types";
 import type { BrainConversation } from "../hooks/useBrainConversation";
 import { useIrisVoice } from "../hooks/useIrisVoice";
-import { IRIS_VOICE_CHANNEL_NOTE, type IrisVoiceMode } from "../utils/irisVoice";
+import { type IrisVoiceMode, VOICE_MODELS } from "../utils/irisVoice";
+import { NEURAL_VOICES } from "../services/neuralVoice";
+import { DEFAULT_PROVIDER_BASE, providerBase } from "../services/providerTransport";
+import { IrisSubtitles } from "./IrisSubtitles";
 import type { ChatSource } from "../utils/chatPresentation";
 import { repairLeakedToolCalls } from "../utils/irisUi";
 import { DialogBackdrop } from "./workspace/DialogBackdrop";
@@ -63,6 +66,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   const [error, setError] = useState("");
   const [selectedSource, setSelectedSource] = useState<ChatSource | null>(null);
   const [turnBaselineCount, setTurnBaselineCount] = useState(0);
+  /** This turn's reply is being spoken, so it shows as live subtitles instead of typed-out text. */
+  const [voiceTurn, setVoiceTurn] = useState(false);
 
   useEffect(() => {
     if (externalError) setError(externalError);
@@ -96,6 +101,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   const voice = useIrisVoice({
     apiKey: state.openRouterKey,
     state,
+    active: isOpen,
     onTranscriptCommit: (text) => {
       if (!isOpenRef.current || !text.trim()) return;
       void runPromptRef.current(text.trim(), true);
@@ -132,14 +138,20 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
       voice.stopSpeaking();
 
       const mode = voice.prefs.voiceMode;
-      const willSpeak = mode === "always" || (mode === "mic" && viaMic);
+      const willSpeak = voice.ttsSupported && (mode === "always" || (mode === "mic" && viaMic));
       shouldSpeakTurnRef.current = willSpeak;
       activeSpeakDraftIdRef.current = null;
       spokenFinalIdRef.current = null;
+      setVoiceTurn(willSpeak);
+      voice.clearCaptions();
+      if (willSpeak) voice.primeAudio();
+      // Voice turns use a fast model; another provider's model names may differ, so it keeps the chat model there.
+      const voiceModel = willSpeak && providerBase() === DEFAULT_PROVIDER_BASE ? voice.prefs.voiceModel : "";
 
       try {
         await conversation.run(prompt, {
-          ...(willSpeak ? { channelNote: IRIS_VOICE_CHANNEL_NOTE } : {}),
+          ...(willSpeak ? { voice: true } : {}),
+          ...(voiceModel ? { model: voiceModel } : {}),
         });
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not complete request.");
@@ -186,6 +198,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
       setSelectedSource(null);
       shouldSpeakTurnRef.current = false;
       activeSpeakDraftIdRef.current = null;
+      setVoiceTurn(false);
+      voice.clearCaptions();
       return;
     }
 
@@ -280,6 +294,47 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   const displayActions = !conversation.busy ? latestAssistant?.actions : undefined;
   const displayApprovals = !conversation.busy ? latestAssistant?.approvals : undefined;
 
+  const hasCaptions = voice.captions.length > 0;
+  const showSubtitles = hasCaptions && (voiceTurn || voice.speechActive);
+  /** The reply is in, but its first line hasn't started playing yet: keep it off screen until it's spoken. */
+  const waitingForVoice = voiceTurn && !hasCaptions && (conversation.busy || voice.speechActive);
+
+  const replyExtras = (
+    <>
+      {!!displayActions?.length && (
+        <div className="iris-action-pills">
+          {displayActions.map((action, idx) => (
+            <button
+              key={`${action.type}:${action.id}:${idx}`}
+              type="button"
+              className="iris-action-pill"
+              onClick={() => {
+                if (!action.remove) {
+                  onClose();
+                  navigateToRecord(action.type, action.id, action.title, state);
+                }
+              }}
+            >
+              <Check size={12} />
+              <span>{action.summary || action.title}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {latestAssistant &&
+        displayApprovals?.map((approval) => (
+          <div key={approval.id} className="mt-3 text-left">
+            <ApprovalCard
+              approval={approval}
+              onDecide={(decision) =>
+                conversation.decideApproval(latestAssistant.id, approval.id, decision)
+              }
+            />
+          </div>
+        ))}
+    </>
+  );
+
   const handleMicToggle = () => {
     window.clearTimeout(handsFreeTimer.current);
     if (voice.isListening) {
@@ -289,10 +344,16 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
     }
   };
 
+  /** Stops the voice mid-reply; the rest of the reply then shows as text. */
+  const interruptSpeech = () => {
+    shouldSpeakTurnRef.current = false;
+    setVoiceTurn(false);
+    voice.stopSpeaking();
+  };
+
   const handleOrbClick = () => {
     if (voice.isSpeaking) {
-      shouldSpeakTurnRef.current = false;
-      voice.stopSpeaking();
+      interruptSpeech();
       if (!conversation.busy) handleMicToggle();
     } else if (conversation.busy) {
       conversation.stop();
@@ -339,8 +400,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
     if (voice.prefs.voiceMode === "off") {
       voice.updatePrefs({ voiceMode: "always" });
     } else {
-      shouldSpeakTurnRef.current = false;
-      voice.stopSpeaking();
+      interruptSpeech();
       voice.updatePrefs({ voiceMode: "off" });
     }
   };
@@ -361,6 +421,12 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
           <div className="iris-voice-brand">
             <span className="iris-voice-title">Iris</span>
             <span className={`iris-voice-state is-${phase}`}>{statusLabel}</span>
+            {voice.prefs.engine === "neural" && voice.neural.status === "loading" && (
+              <span className="iris-voice-download" title="The natural voice downloads once, then runs on this device">
+                <span style={{ width: `${Math.max(4, Math.round(voice.neural.progress * 100))}%` }} />
+                Voice {Math.round(voice.neural.progress * 100)}%
+              </span>
+            )}
           </div>
 
           <div className="iris-voice-top-actions">
@@ -387,10 +453,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                           type="button"
                           className={voice.prefs.voiceMode === mode ? "is-selected" : ""}
                           onClick={() => {
-                            if (mode === "off") {
-                              shouldSpeakTurnRef.current = false;
-                              voice.stopSpeaking();
-                            }
+                            if (mode === "off") interruptSpeech();
                             voice.updatePrefs({ voiceMode: mode });
                           }}
                         >
@@ -400,7 +463,50 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                     </div>
                   </div>
 
-                  {voice.ttsSupported && voice.voices.length > 0 && (
+                  {voice.neuralSupported && (
+                    <div className="iris-popover-row">
+                      <span>Voice engine</span>
+                      <div className="iris-segmented">
+                        {(["neural", "browser"] as const).map((engine) => (
+                          <button
+                            key={engine}
+                            type="button"
+                            className={voice.prefs.engine === engine ? "is-selected" : ""}
+                            onClick={() => voice.updatePrefs({ engine })}
+                          >
+                            {engine === "neural" ? "Natural" : "System"}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {voice.neuralSupported && voice.prefs.engine === "neural" && (
+                    <label className="iris-popover-field">
+                      <span>Voice</span>
+                      <select
+                        value={voice.prefs.neuralVoice}
+                        onChange={(e) => voice.updatePrefs({ neuralVoice: e.target.value })}
+                      >
+                        {NEURAL_VOICES.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.name} · {v.desc}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="iris-popover-note">
+                        {voice.neural.status === "ready"
+                          ? `Runs free on this device${voice.neural.device === "webgpu" ? " (GPU)" : ""}.`
+                          : voice.neural.status === "loading"
+                            ? `Downloading voice… ${Math.round(voice.neural.progress * 100)}% (one time)`
+                            : voice.neural.status === "error"
+                              ? "Natural voice couldn't load here; using the system voice."
+                              : "Free, private, runs on this device. Downloads once."}
+                      </span>
+                    </label>
+                  )}
+
+                  {voice.ttsSupported && voice.voices.length > 0 && (!voice.neuralSupported || voice.prefs.engine === "browser") && (
                     <label className="iris-popover-field">
                       <span>Voice</span>
                       <select
@@ -416,6 +522,23 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                       </select>
                     </label>
                   )}
+
+                  <label className="iris-popover-field">
+                    <span>Voice brain</span>
+                    <select
+                      value={voice.prefs.voiceModel}
+                      onChange={(e) => voice.updatePrefs({ voiceModel: e.target.value })}
+                    >
+                      {!VOICE_MODELS.some((m) => m.id === voice.prefs.voiceModel) && (
+                        <option value={voice.prefs.voiceModel}>{voice.prefs.voiceModel}</option>
+                      )}
+                      {VOICE_MODELS.map((m) => (
+                        <option key={m.id || "chat"} value={m.id}>
+                          {m.name} · {m.desc}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
 
                   <label className="iris-popover-field">
                     <div className="flex items-center justify-between">
@@ -456,11 +579,12 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                     <button
                       type="button"
                       className="iris-test-btn"
-                      onClick={() =>
+                      onClick={() => {
+                        setVoiceTurn(true);
                         voice.speakMessage(
-                          "Hi, I'm Iris. Ask me anything about your tasks, schedule, or notes.",
-                        )
-                      }
+                          "Hi, I'm Iris. Ask me anything about your tasks, your schedule, or your notes.",
+                        );
+                      }}
                     >
                       <Volume2 size={14} />
                       <span>Preview voice</span>
@@ -544,14 +668,23 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                       </span>
                     )}
                   </p>
-                ) : null}
+                ) : hasCaptions ? (
+                  <IrisSubtitles lines={voice.captions} quiet />
+                ) : (
+                  <p className="iris-caption-hint">Listening…</p>
+                )}
               </div>
-            ) : conversation.busy && !displayAnswer ? (
+            ) : showSubtitles ? (
+              <div className="iris-subtitle-wrap">
+                <IrisSubtitles lines={voice.captions} />
+                {!conversation.busy && !voice.speechActive && replyExtras}
+              </div>
+            ) : (conversation.busy && !displayAnswer) || waitingForVoice ? (
               <div className="iris-working-status">
                 {latestUser?.content && (
                   <p className="iris-heard-line">“{latestUser.content}”</p>
                 )}
-                <p className="iris-caption-hint">{statusLabel}</p>
+                <p className="iris-caption-hint iris-thinking-shimmer">{statusLabel}</p>
               </div>
             ) : displayAnswer ? (
               <div className="iris-response-scroll">
@@ -562,43 +695,11 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                   renderReference={(type, id, before) => <InlineRecordReference type={type} id={id}
                     before={before} sources={displaySources} state={state} onSelect={setSelectedSource} />}
                 />
-
-                {!!displayActions?.length && (
-                  <div className="iris-action-pills">
-                    {displayActions.map((action, idx) => (
-                      <button
-                        key={`${action.type}:${action.id}:${idx}`}
-                        type="button"
-                        className="iris-action-pill"
-                        onClick={() => {
-                          if (!action.remove) {
-                            onClose();
-                            navigateToRecord(action.type, action.id, action.title, state);
-                          }
-                        }}
-                      >
-                        <Check size={12} />
-                        <span>{action.summary || action.title}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {latestAssistant &&
-                  displayApprovals?.map((approval) => (
-                    <div key={approval.id} className="mt-3 text-left">
-                      <ApprovalCard
-                        approval={approval}
-                        onDecide={(decision) =>
-                          conversation.decideApproval(latestAssistant.id, approval.id, decision)
-                        }
-                      />
-                    </div>
-                  ))}
+                {replyExtras}
               </div>
             ) : (
               <p className="iris-caption-hint">
-                {voice.isTranscribing ? "Transcribing…" : voice.sttSupported ? "Tap to speak" : "Use the keyboard to send a message"}
+                {voice.isTranscribing ? "Transcribing…" : voice.sttSupported ? "Tap the orb and start talking" : "Use the keyboard to send a message"}
               </p>
             )}
 

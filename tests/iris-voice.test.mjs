@@ -17,6 +17,9 @@ after(() => server.close());
 const {
   toSpokenText,
   extractSpeakableSentences,
+  extractSpeechChunks,
+  captionWordTimings,
+  IRIS_VOICE_CHANNEL_NOTE,
   filterQualityVoices,
   pickPreferredVoice,
   loadIrisVoicePrefs,
@@ -89,6 +92,39 @@ test("extractSpeakableSentences streams complete sentences cleanly", () => {
   assert.deepEqual(step2.sentences, ["Checking the rest now."]);
 });
 
+test("extractSpeechChunks starts speaking at the first clause and splits long sentences", () => {
+  // Too short to release on a comma alone; nothing until a clause of reasonable length is done.
+  assert.deepEqual(extractSpeechChunks("Okay, so", 0, false, { eager: true }).chunks, []);
+  const clause = extractSpeechChunks("Your afternoon is pretty packed today, so let's start with the lab", 0, false, { eager: true });
+  assert.deepEqual(clause.chunks, ["Your afternoon is pretty packed today,"]);
+  // Not eager once something was spoken: only whole sentences.
+  const later = extractSpeechChunks("Your afternoon is pretty packed today, so let's start with the lab", 10, false, {});
+  assert.deepEqual(later.chunks, []);
+
+  const long = `${"You have a lot going on this week, ".repeat(9)}and that is fine.`;
+  const parts = extractSpeechChunks(long, 0, true).chunks;
+  assert.ok(parts.length > 1, "long sentence split");
+  assert.ok(parts.every((p) => p.length <= 220), "each part is short");
+  assert.equal(parts.join(" ").replace(/\s+/g, " "), long.trim().replace(/\s+/g, " "));
+});
+
+test("captionWordTimings spreads words across the audio, pausing at punctuation", () => {
+  const words = captionWordTimings("Done. I moved your lab to Friday.", 2400);
+  assert.deepEqual(words.map((w) => w.text), ["Done.", "I", "moved", "your", "lab", "to", "Friday."]);
+  assert.equal(words[0].at, 0);
+  for (let i = 1; i < words.length; i++) assert.ok(words[i].at >= words[i - 1].at, "in order");
+  assert.ok(words[words.length - 1].at < 2400, "last word appears before the audio ends");
+  // The pause after "Done." pushes "I" later than a plain short word would be.
+  assert.ok(words[1].at - words[0].at > words[3].at - words[2].at - 1);
+  assert.deepEqual(captionWordTimings("   ", 1000), []);
+});
+
+test("voice guidance asks for plain spoken replies with a quick first sentence", () => {
+  assert.match(IRIS_VOICE_CHANNEL_NOTE, /No markdown/);
+  assert.match(IRIS_VOICE_CHANNEL_NOTE, /short first sentence/);
+  assert.match(IRIS_VOICE_CHANNEL_NOTE, /two thirty PM/);
+});
+
 test("filterQualityVoices removes robotic novelty voices and prioritizes free natural voices", () => {
   const voices = [
     { name: "Zarvox", lang: "en-US", localService: true, default: false },
@@ -134,6 +170,15 @@ test("Iris voice preferences default to hands-free voice-first mode and normaliz
     assert.equal(loaded.rate, 1.6);
     assert.equal(loaded.silenceMs, 3000);
     assert.equal(loaded.handsFreeLoop, false);
+    assert.equal(loaded.engine, "neural", "missing engine falls back to the natural voice");
+    assert.equal(loaded.neuralVoice, "af_heart");
+
+    saveIrisVoicePrefs({ ...loaded, engine: "browser", neuralVoice: "not-a-voice", voiceModel: "" });
+    const again = loadIrisVoicePrefs();
+    assert.equal(again.engine, "browser");
+    assert.equal(again.neuralVoice, "af_heart");
+    assert.equal(again.voiceModel, "", "empty voice model means the chat model");
+    assert.ok(DEFAULT_IRIS_VOICE_PREFS.voiceModel.endsWith(":free"), "voice defaults to a free model");
   } finally {
     globalThis.localStorage = prev;
   }

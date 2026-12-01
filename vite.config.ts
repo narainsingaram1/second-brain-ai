@@ -35,6 +35,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), apiRoutes()],
+    // Workers are created with { type: "module" }; ES output keeps import.meta, which the voice engine uses to find its wasm.
+    worker: { format: "es" },
     // approval.html is the desktop app's native approval window (src-tauri/src/approval.rs); vault.html is its
     // Saved logins window (src-tauri/src/vault).
     build: { rollupOptions: { input: { main: path.resolve(process.cwd(), "index.html"), approval: path.resolve(process.cwd(), "approval.html"), vault: path.resolve(process.cwd(), "vault.html") } } },

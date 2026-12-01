@@ -484,7 +484,130 @@
   background: rgba(239, 68, 68, 0.28);
 }
 
+/* Live subtitles: lines arrive as they're spoken, words reveal in step with the voice. */
+.iris-subtitle-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.iris-subtitles {
+  width: 100%;
+  min-height: 112px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.iris-subtitle-line {
+  margin: 0;
+  max-width: 30em;
+  font-size: clamp(20px, 2.5vw, 25px);
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: -0.017em;
+  text-wrap: balance;
+  transform-origin: center bottom;
+  animation: iris-line-in 260ms var(--ease, ease-out) both;
+  transition: opacity 420ms ease, font-size 420ms ease, transform 420ms ease;
+}
+
+.iris-subtitle-line.is-said {
+  opacity: 0.4;
+  font-size: clamp(15px, 1.6vw, 17px);
+  font-weight: 450;
+}
+
+.iris-subtitle-line.is-said[data-age="0"] {
+  opacity: 0.72;
+}
+
+.iris-subtitle-line.is-said[data-age="2"] {
+  opacity: 0.18;
+}
+
+.iris-subtitles.is-quiet .iris-subtitle-line {
+  opacity: 0.34;
+  font-size: clamp(15px, 1.6vw, 17px);
+}
+
+.iris-subtitle-line .iris-word {
+  display: inline-block;
+}
+
+.iris-subtitle-line.is-live .iris-word {
+  opacity: 0;
+  animation: iris-word-in 560ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--at, 0ms) forwards;
+}
+
+@keyframes iris-line-in {
+  from { opacity: 0; transform: translateY(10px); }
+}
+
+@keyframes iris-word-in {
+  0% { opacity: 0; filter: blur(7px); transform: translateY(0.3em); }
+  40% { opacity: 1; filter: blur(0); transform: none; color: var(--workspace-accent, #7dd3fc); }
+  100% { opacity: 1; filter: none; transform: none; }
+}
+
+/* "Thinking…" while the reply is prepared: a soft sweep across the label. */
+.iris-thinking-shimmer {
+  background: linear-gradient(90deg, currentColor 0%, currentColor 35%, rgba(255, 255, 255, 0.95) 50%, currentColor 65%, currentColor 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: iris-shimmer 1.8s linear infinite;
+}
+
+:root:not(.dark) .iris-thinking-shimmer {
+  background-image: linear-gradient(90deg, currentColor 0%, currentColor 35%, rgba(15, 23, 42, 0.95) 50%, currentColor 65%, currentColor 100%);
+}
+
+@keyframes iris-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: -150% 0; }
+}
+
+/* First-run download of the natural voice. */
+.iris-voice-download {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  background: rgba(255, 255, 255, 0.07);
+  opacity: 0.8;
+}
+
+.iris-voice-download > span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: rgba(56, 189, 248, 0.22);
+  transition: width 300ms ease;
+  z-index: -1;
+}
+
+:root:not(.dark) .iris-voice-download {
+  background: rgba(15, 23, 42, 0.06);
+}
+
+.iris-popover-note {
+  font-size: 11px;
+  opacity: 0.6;
+}
+
 @media (max-width: 640px) {
+  .iris-subtitle-line {
+    font-size: 19px;
+  }
   .iris-caption-text {
     font-size: 16px;
   }
@@ -494,6 +617,16 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .iris-subtitle-line,
+  .iris-thinking-shimmer {
+    animation: none;
+    transition: none;
+  }
+  .iris-subtitle-line.is-live .iris-word {
+    animation-name: iris-word-fade;
+    animation-duration: 1ms;
+  }
+  @keyframes iris-word-fade { to { opacity: 1; } }
   .workspace-overlay.iris-voice-backdrop,
   .workspace-overlay.iris-voice-backdrop.is-leaving {
     animation: none !important;

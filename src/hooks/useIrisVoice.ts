@@ -3,10 +3,21 @@ import type { AIMessage, BrainState } from "../types";
 import { getTranscriptionModel } from "../services/lectureRecorder";
 import { providerFetch } from "../services/providerTransport";
 import { providerErrorMessage } from "../services/openrouter";
+import {
+  getNeuralVoiceState,
+  neuralVoiceSupported,
+  preloadNeuralVoice,
+  subscribeNeuralVoice,
+  synthesizeNeural,
+  type NeuralVoiceState,
+  type SynthesizedAudio,
+} from "../services/neuralVoice";
 import { cleanTranscription, encodeWav, SAMPLE_RATE, toBase64 } from "../utils/recording";
 import {
-  extractSpeakableSentences,
+  captionWordTimings,
+  extractSpeechChunks,
   filterQualityVoices,
+  type CaptionWord,
   IrisVoicePrefs,
   loadIrisVoicePrefs,
   pickPreferredVoice,
@@ -15,14 +26,37 @@ import {
 
 export type IrisVoiceStatus = "idle" | "listening" | "transcribing" | "speaking";
 
+/** One spoken line, shown as a subtitle while (and after) it is said. */
+export interface CaptionLine {
+  id: number;
+  text: string;
+  words: CaptionWord[];
+  /** Audio length; words reveal across it. */
+  durationMs: number;
+  state: "speaking" | "done";
+}
+
 export interface UseIrisVoiceOptions {
   apiKey?: string;
   state?: BrainState | null;
+  /** While true, the neural voice is downloaded and warmed up in the background. */
+  active?: boolean;
   onTranscriptCommit?: (text: string, viaMic: boolean) => void;
   onSpeakComplete?: () => void;
 }
 
 const BAND_COUNT = 24;
+/** Browser voices speak about this many characters per second at rate 1. */
+const BROWSER_CHARS_PER_SECOND = 14.5;
+
+interface Segment {
+  id: number;
+  text: string;
+  gen: number;
+  messageId: string | null;
+  /** Neural audio, requested as soon as the line is queued so it is ready when its turn comes. */
+  audio?: Promise<SynthesizedAudio | null>;
+}
 
 function resamplePcm(samples: Float32Array, fromRate: number, toRate: number): Int16Array {
   if (fromRate === toRate) {
@@ -60,6 +94,7 @@ function getSpeechRecognitionCtor(): (new () => any) | null {
 export function useIrisVoice({
   apiKey,
   state,
+  active = false,
   onTranscriptCommit,
   onSpeakComplete,
 }: UseIrisVoiceOptions) {
@@ -90,6 +125,10 @@ export function useIrisVoice({
   const [error, setError] = useState("");
   const [speakingMessageId, setSpeakingMessageId] = useState<string | null>(null);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [captions, setCaptions] = useState<CaptionLine[]>([]);
+  /** Lines are queued or playing for the current reply (true from the first queued line until the last one ends). */
+  const [speechActive, setSpeechActive] = useState(false);
+  const [neural, setNeural] = useState<NeuralVoiceState>(getNeuralVoiceState);
 
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -100,15 +139,24 @@ export function useIrisVoice({
   const onSpeakCompleteRef = useRef(onSpeakComplete);
   onSpeakCompleteRef.current = onSpeakComplete;
 
-  const ttsSupported = typeof window !== "undefined" && "speechSynthesis" in window;
+  const browserTts = typeof window !== "undefined" && "speechSynthesis" in window;
+  const neuralSupported = neuralVoiceSupported();
+  const ttsSupported = browserTts || neuralSupported;
   const hasSpeechRec = Boolean(getSpeechRecognitionCtor());
   const hasAudioInput =
     typeof navigator !== "undefined" && Boolean(navigator.mediaDevices?.getUserMedia);
   const sttSupported = hasSpeechRec || (hasAudioInput && Boolean(apiKey?.trim()));
 
+  useEffect(() => subscribeNeuralVoice(setNeural), []);
+
+  // Warm the neural voice while the voice stage is open so the first reply starts speaking quickly.
+  useEffect(() => {
+    if (active && prefs.engine === "neural" && neuralSupported) preloadNeuralVoice();
+  }, [active, prefs.engine, neuralSupported]);
+
   // Load and filter natural SpeechSynthesis voices.
   useEffect(() => {
-    if (!ttsSupported) return;
+    if (!browserTts) return;
     const load = () => {
       try {
         const list = window.speechSynthesis.getVoices() || [];
@@ -120,7 +168,7 @@ export function useIrisVoice({
     load();
     window.speechSynthesis.addEventListener?.("voiceschanged", load);
     return () => window.speechSynthesis.removeEventListener?.("voiceschanged", load);
-  }, [ttsSupported]);
+  }, [browserTts]);
 
   // --- Audio & STT runtime refs ---
   const recognitionRef = useRef<any>(null);
@@ -141,13 +189,19 @@ export function useIrisVoice({
 
   // --- TTS runtime refs ---
   const speakGenRef = useRef(0);
-  const activeUtterancesRef = useRef(0);
+  const segmentIdRef = useRef(0);
+  const queueRef = useRef<Segment[]>([]);
+  const playingRef = useRef(false);
   const streamTtsRef = useRef<{
     messageId: string;
     spokenOffset: number;
     finalized: boolean;
   } | null>(null);
   const speakRafRef = useRef<number>(0);
+  const playCtxRef = useRef<AudioContext | null>(null);
+  const playAnalyserRef = useRef<AnalyserNode | null>(null);
+  const playSourceRef = useRef<AudioBufferSourceNode | null>(null);
+  const finishPlaybackRef = useRef<(() => void) | null>(null);
 
   const stopMeter = useCallback(() => {
     if (rafRef.current) {
@@ -217,98 +271,240 @@ export function useIrisVoice({
     stopMeter();
   }, [stopMeter]);
 
+  /** The playback context, created (or resumed) during a user gesture so the browser lets it play. */
+  const primeAudio = useCallback((): AudioContext | null => {
+    if (typeof window === "undefined") return null;
+    try {
+      if (!playCtxRef.current || playCtxRef.current.state === "closed") {
+        const Ctx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        if (!Ctx) return null;
+        const ctx = new Ctx();
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.6;
+        analyser.connect(ctx.destination);
+        playCtxRef.current = ctx;
+        playAnalyserRef.current = analyser;
+      }
+      if (playCtxRef.current.state === "suspended") void playCtxRef.current.resume().catch(() => {});
+      return playCtxRef.current;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  /** Drives the orb from the real voice audio (neural) or a speech-like wave (browser voices). */
+  const startSpeakMeter = useCallback(
+    (fromAnalyser: boolean) => {
+      stopSpeakMeter();
+      const analyser = fromAnalyser ? playAnalyserRef.current : null;
+      const data = analyser ? new Uint8Array(analyser.fftSize) : null;
+      const startAt = performance.now();
+      let smooth = 0;
+      const tick = () => {
+        if (!playingRef.current) {
+          stopSpeakMeter();
+          return;
+        }
+        let target: number;
+        if (analyser && data) {
+          analyser.getByteTimeDomainData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) {
+            const v = (data[i] - 128) / 128;
+            sum += v * v;
+          }
+          target = Math.min(1, Math.sqrt(sum / data.length) * 4.2);
+        } else {
+          const t = (performance.now() - startAt) / 1000;
+          target = Math.max(0.1, Math.min(0.9,
+            0.4 + 0.24 * Math.sin(t * 6.5) + 0.18 * Math.cos(t * 10.2) + 0.1 * Math.sin(t * 3.4)));
+        }
+        smooth += (target - smooth) * (target > smooth ? 0.5 : 0.18);
+        level.current = smooth;
+        speakRafRef.current = requestAnimationFrame(tick);
+      };
+      speakRafRef.current = requestAnimationFrame(tick);
+    },
+    [stopSpeakMeter],
+  );
+
   const stopSpeaking = useCallback(() => {
     speakGenRef.current++;
-    activeUtterancesRef.current = 0;
+    queueRef.current = [];
     streamTtsRef.current = null;
+    playingRef.current = false;
     setSpeakingMessageId(null);
     stopSpeakMeter();
-    if (ttsSupported) {
+    const source = playSourceRef.current;
+    playSourceRef.current = null;
+    if (source) {
+      source.onended = null;
+      try {
+        source.stop();
+      } catch {
+        /* Already stopped */
+      }
+    }
+    finishPlaybackRef.current = null;
+    setSpeechActive(false);
+    if (browserTts) {
       try {
         window.speechSynthesis.cancel();
       } catch {
         /* Ignore */
       }
     }
+    setCaptions((prev) => (prev.some((c) => c.state === "speaking")
+      ? prev.map((c) => (c.state === "speaking" ? { ...c, state: "done" } : c))
+      : prev));
     if (statusRef.current === "speaking") {
       setStatusBoth("idle");
     }
-  }, [setStatusBoth, stopSpeakMeter, ttsSupported]);
+  }, [browserTts, setStatusBoth, stopSpeakMeter]);
 
-  const startSpeakMeter = useCallback(() => {
-    stopSpeakMeter();
-    const startAt = performance.now();
-    const tick = () => {
-      if (activeUtterancesRef.current <= 0 && statusRef.current !== "speaking") {
-        stopSpeakMeter();
-        return;
-      }
-      const t = (performance.now() - startAt) / 1000;
-      let sum = 0;
-      for (let i = 0; i < BAND_COUNT; i++) {
-        const wave =
-          0.38 +
-          0.26 * Math.sin(t * 6.5 + i * 0.52) +
-          0.2 * Math.cos(t * 10.2 - i * 0.8) +
-          0.12 * Math.sin(t * 3.4 + i * 0.25);
-        const val = Math.max(0.1, Math.min(0.95, wave));
-        sum += val;
-      }
-      level.current = sum / BAND_COUNT;
-      speakRafRef.current = requestAnimationFrame(tick);
-    };
-    speakRafRef.current = requestAnimationFrame(tick);
-  }, [stopSpeakMeter]);
+  /** Plays neural audio; resolves when it ends (or is interrupted). */
+  const playAudio = useCallback(
+    (audio: SynthesizedAudio, onStart: (durationMs: number) => void): Promise<void> =>
+      new Promise((resolve) => {
+        const ctx = primeAudio();
+        if (!ctx || !playAnalyserRef.current) {
+          resolve();
+          return;
+        }
+        const buffer = ctx.createBuffer(1, audio.samples.length, audio.sampleRate);
+        buffer.copyToChannel(audio.samples as Float32Array<ArrayBuffer>, 0);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(playAnalyserRef.current);
+        playSourceRef.current = source;
+        const done = () => {
+          if (playSourceRef.current === source) playSourceRef.current = null;
+          finishPlaybackRef.current = null;
+          resolve();
+        };
+        finishPlaybackRef.current = done;
+        source.onended = done;
+        source.start();
+        onStart(buffer.duration * 1000);
+      }),
+    [primeAudio],
+  );
 
-  const enqueueSentences = useCallback(
-    (sentences: string[], messageId: string | null, generation: number, isFinal: boolean) => {
-      if (!ttsSupported || !sentences.length) return;
-      const voice = pickPreferredVoice(voices, prefsRef.current.voiceName);
-      const rate = prefsRef.current.rate;
-
-      sentences.forEach((sentence, idx) => {
-        const utterance = new SpeechSynthesisUtterance(sentence);
+  /** Speaks with a browser voice; resolves when it ends. */
+  const playBrowser = useCallback(
+    (text: string, onStart: (durationMs: number) => void): Promise<void> =>
+      new Promise((resolve) => {
+        if (!browserTts) {
+          resolve();
+          return;
+        }
+        const voice = pickPreferredVoice(voices, prefsRef.current.voiceName);
+        const rate = prefsRef.current.rate;
+        const utterance = new SpeechSynthesisUtterance(text);
         if (voice) utterance.voice = voice;
         utterance.lang = voice?.lang || navigator.language || "en-US";
         utterance.rate = rate;
         utterance.pitch = 1.02;
-
-        activeUtterancesRef.current++;
-        setStatusBoth("speaking");
-        if (messageId) setSpeakingMessageId(messageId);
-        if (!speakRafRef.current) startSpeakMeter();
-
-        const finishOne = () => {
-          if (speakGenRef.current !== generation) return;
-          activeUtterancesRef.current = Math.max(0, activeUtterancesRef.current - 1);
-          const streamDone =
-            !streamTtsRef.current ||
-            streamTtsRef.current.messageId !== messageId ||
-            streamTtsRef.current.finalized;
-          if (
-            activeUtterancesRef.current === 0 &&
-            (isFinal || idx === sentences.length - 1) &&
-            streamDone
-          ) {
-            setSpeakingMessageId(null);
-            stopSpeakMeter();
-            if (statusRef.current === "speaking") {
-              setStatusBoth("idle");
-            }
-            onSpeakCompleteRef.current?.();
-          }
+        let started = false;
+        const begin = () => {
+          if (started) return;
+          started = true;
+          onStart((text.length / (BROWSER_CHARS_PER_SECOND * rate)) * 1000);
         };
-
-        utterance.onend = finishOne;
-        utterance.onerror = finishOne;
+        const done = () => {
+          finishPlaybackRef.current = null;
+          resolve();
+        };
+        finishPlaybackRef.current = done;
+        utterance.onstart = begin;
+        utterance.onend = done;
+        utterance.onerror = done;
         try {
           window.speechSynthesis.speak(utterance);
+          // Some engines never fire onstart; show the line anyway.
+          window.setTimeout(begin, 400);
         } catch {
-          finishOne();
+          done();
         }
-      });
+      }),
+    [browserTts, voices],
+  );
+
+  const finishIfDrained = useCallback(
+    (gen: number) => {
+      if (speakGenRef.current !== gen || playingRef.current || queueRef.current.length) return;
+      const stream = streamTtsRef.current;
+      stopSpeakMeter();
+      if (statusRef.current === "speaking") setStatusBoth("idle");
+      if (stream && !stream.finalized) return; // More of the reply is still streaming in.
+      setSpeakingMessageId(null);
+      setSpeechActive(false);
+      onSpeakCompleteRef.current?.();
     },
-    [setStatusBoth, startSpeakMeter, stopSpeakMeter, ttsSupported, voices],
+    [setStatusBoth, stopSpeakMeter],
+  );
+
+  const pump = useCallback(async () => {
+    if (playingRef.current) return;
+    const segment = queueRef.current.shift();
+    if (!segment) return;
+    playingRef.current = true;
+    const gen = segment.gen;
+
+    let audio: SynthesizedAudio | null = null;
+    if (segment.audio) {
+      audio = await segment.audio;
+      if (speakGenRef.current !== gen) return;
+    }
+
+    const onStart = (durationMs: number) => {
+      if (speakGenRef.current !== gen) return;
+      setStatusBoth("speaking");
+      if (segment.messageId) setSpeakingMessageId(segment.messageId);
+      startSpeakMeter(!!audio);
+      setCaptions((prev) => [
+        ...prev.map((c) => (c.state === "speaking" ? { ...c, state: "done" as const } : c)),
+        {
+          id: segment.id,
+          text: segment.text,
+          words: captionWordTimings(segment.text, durationMs),
+          durationMs,
+          state: "speaking",
+        },
+      ]);
+    };
+
+    if (audio && audio.samples.length) await playAudio(audio, onStart);
+    else if (browserTts) await playBrowser(segment.text, onStart);
+    if (speakGenRef.current !== gen) return;
+
+    setCaptions((prev) => prev.map((c) => (c.id === segment.id ? { ...c, state: "done" } : c)));
+    playingRef.current = false;
+    if (queueRef.current.length) void pump();
+    else finishIfDrained(gen);
+  }, [browserTts, finishIfDrained, playAudio, playBrowser, setStatusBoth, startSpeakMeter]);
+
+  const enqueue = useCallback(
+    (chunks: string[], messageId: string | null, gen: number) => {
+      if (!ttsSupported || !chunks.length) return;
+      const useNeural =
+        prefsRef.current.engine === "neural" && neuralSupported && getNeuralVoiceState().status !== "error";
+      for (const text of chunks) {
+        const segment: Segment = { id: ++segmentIdRef.current, text, gen, messageId };
+        if (useNeural) {
+          segment.audio = synthesizeNeural(text, prefsRef.current.neuralVoice, prefsRef.current.rate).catch(
+            () => null,
+          );
+        }
+        queueRef.current.push(segment);
+      }
+      setSpeechActive(true);
+      void pump();
+    },
+    [neuralSupported, pump, ttsSupported],
   );
 
   const speakMessage = useCallback(
@@ -318,18 +514,13 @@ export function useIrisVoice({
         return;
       }
       stopSpeaking();
-      const gen = ++speakGenRef.current;
-      const { sentences } = extractSpeakableSentences(
-        rawContent,
-        0,
-        true,
-        sources,
-        stateRef.current,
-      );
-      if (!sentences.length) return;
-      enqueueSentences(sentences, messageId, gen, true);
+      primeAudio();
+      setCaptions([]);
+      const gen = speakGenRef.current;
+      const { chunks } = extractSpeechChunks(rawContent, 0, true, { sources, state: stateRef.current });
+      enqueue(chunks, messageId, gen);
     },
-    [enqueueSentences, stopSpeaking, ttsSupported],
+    [enqueue, primeAudio, stopSpeaking, ttsSupported],
   );
 
   const speakStreamChunk = useCallback(
@@ -344,30 +535,26 @@ export function useIrisVoice({
       if (!current || current.messageId !== messageId) {
         if (!rawContent.trim() && !isFinal) return;
         stopSpeaking();
+        setCaptions([]);
         streamTtsRef.current = { messageId, spokenOffset: 0, finalized: isFinal };
       }
       const tracker = streamTtsRef.current!;
       const gen = speakGenRef.current;
-      const { sentences, nextOffset } = extractSpeakableSentences(
-        rawContent,
-        tracker.spokenOffset,
-        isFinal,
+      const { chunks, nextOffset } = extractSpeechChunks(rawContent, tracker.spokenOffset, isFinal, {
+        eager: tracker.spokenOffset === 0,
         sources,
-        stateRef.current,
-      );
+        state: stateRef.current,
+      });
       tracker.spokenOffset = nextOffset;
       tracker.finalized = isFinal;
-      if (sentences.length) {
-        enqueueSentences(sentences, messageId, gen, isFinal);
-      } else if (isFinal && activeUtterancesRef.current === 0 && statusRef.current === "speaking") {
-        setSpeakingMessageId(null);
-        stopSpeakMeter();
-        setStatusBoth("idle");
-        onSpeakCompleteRef.current?.();
-      }
+      if (chunks.length) enqueue(chunks, messageId, gen);
+      else if (isFinal) finishIfDrained(gen);
     },
-    [enqueueSentences, setStatusBoth, stopSpeakMeter, stopSpeaking, ttsSupported],
+    [enqueue, finishIfDrained, stopSpeaking, ttsSupported],
   );
+
+  /** Clears the subtitles (for a new turn). */
+  const clearCaptions = useCallback(() => setCaptions([]), []);
 
   const transcribeFallbackAudio = useCallback(
     async (session: number) => {
@@ -500,6 +687,7 @@ export function useIrisVoice({
   const startListening = useCallback(async () => {
     setError("");
     stopSpeaking();
+    primeAudio();
     transcribeAbortRef.current?.abort();
 
     if (statusRef.current === "listening") {
@@ -703,7 +891,7 @@ export function useIrisVoice({
         stopListening(true);
       }
     }, 60);
-  }, [hasAudioInput, releaseMicResources, setStatusBoth, stopListening, stopSpeaking]);
+  }, [hasAudioInput, primeAudio, releaseMicResources, setStatusBoth, stopListening, stopSpeaking]);
 
   const cancelListening = useCallback(() => {
     listenSessionRef.current++;
@@ -730,6 +918,15 @@ export function useIrisVoice({
     };
   }, [releaseMicResources, stopSpeaking]);
 
+
+  // Close the playback context when the hook goes away.
+  useEffect(() => () => {
+    const ctx = playCtxRef.current;
+    playCtxRef.current = null;
+    playAnalyserRef.current = null;
+    if (ctx) void ctx.close().catch(() => {});
+  }, []);
+
   const liveTranscript =
     `${finalTranscript}${finalTranscript && interimTranscript ? " " : ""}${interimTranscript}`.trim();
 
@@ -744,6 +941,12 @@ export function useIrisVoice({
     voices,
     ttsSupported,
     sttSupported,
+    neuralSupported,
+    neural,
+    captions,
+    clearCaptions,
+    speechActive,
+    primeAudio,
     level,
     finalTranscript,
     interimTranscript,

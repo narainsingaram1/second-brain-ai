@@ -1,11 +1,20 @@
 import { AIMessage, BrainState } from "../types";
 import { readableMessage } from "./chatPresentation";
+import { DEFAULT_NEURAL_VOICE, validNeuralVoice } from "../services/neuralVoice";
 
 export type IrisVoiceMode = "always" | "mic" | "off";
+/** "neural": Kokoro running on this device (free, natural). "browser": the system speech voices. */
+export type IrisVoiceEngine = "neural" | "browser";
 
 export interface IrisVoicePrefs {
   voiceMode: IrisVoiceMode;
+  engine: IrisVoiceEngine;
+  /** Kokoro voice id, used by the neural engine. */
+  neuralVoice: string;
+  /** Browser speech voice name, used by the browser engine. */
   voiceName: string;
+  /** Model for voice turns ("" uses the chat model). Voice needs a fast first word more than depth. */
+  voiceModel: string;
   rate: number;
   autoSendSilence: boolean;
   silenceMs: number;
@@ -14,9 +23,22 @@ export interface IrisVoicePrefs {
 
 const PREFS_KEY = "synapse.iris.voicePrefs";
 
+/** Fast, free models that answer quickly enough for a spoken back-and-forth ("" = the chat model). */
+export const VOICE_MODELS = [
+  { id: "nvidia/nemotron-3.5-lightning:free", name: "Nemotron 3.5 Lightning", desc: "Free, built for speed" },
+  { id: "google/gemma-4-26b-a4b-it:free", name: "Gemma 4 26B", desc: "Free, quick" },
+  { id: "google/gemini-3.8-flash", name: "Gemini 3.8 Flash", desc: "Very fast, low cost" },
+  { id: "anthropic/claude-haiku-5.5", name: "Claude Haiku 5.5", desc: "Fast, low cost" },
+  { id: "", name: "Same as chat", desc: "Slower, deepest answers" },
+] as const;
+export const DEFAULT_VOICE_MODEL = VOICE_MODELS[0].id;
+
 export const DEFAULT_IRIS_VOICE_PREFS: IrisVoicePrefs = {
   voiceMode: "always",
+  engine: "neural",
+  neuralVoice: DEFAULT_NEURAL_VOICE,
   voiceName: "",
+  voiceModel: DEFAULT_VOICE_MODEL,
   rate: 1.02,
   autoSendSilence: true,
   silenceMs: 1250,
@@ -24,6 +46,12 @@ export const DEFAULT_IRIS_VOICE_PREFS: IrisVoicePrefs = {
 };
 
 const VALID_MODES = new Set<IrisVoiceMode>(["always", "mic", "off"]);
+
+function validVoiceModel(model: unknown): string {
+  if (typeof model !== "string") return DEFAULT_VOICE_MODEL;
+  const id = model.trim();
+  return id.length <= 200 && !/\s/.test(id) ? id : DEFAULT_VOICE_MODEL;
+}
 
 export function clampSpeechRate(rate: unknown): number {
   const n = typeof rate === "number" ? rate : Number(rate);
@@ -46,7 +74,10 @@ export function loadIrisVoicePrefs(): IrisVoicePrefs {
       voiceMode: VALID_MODES.has(parsed.voiceMode as IrisVoiceMode)
         ? (parsed.voiceMode as IrisVoiceMode)
         : DEFAULT_IRIS_VOICE_PREFS.voiceMode,
+      engine: parsed.engine === "browser" ? "browser" : "neural",
+      neuralVoice: validNeuralVoice(parsed.neuralVoice),
       voiceName: typeof parsed.voiceName === "string" ? parsed.voiceName : "",
+      voiceModel: "voiceModel" in parsed ? validVoiceModel(parsed.voiceModel) : DEFAULT_VOICE_MODEL,
       rate: clampSpeechRate(parsed.rate),
       autoSendSilence:
         typeof parsed.autoSendSilence === "boolean"
@@ -66,7 +97,10 @@ export function loadIrisVoicePrefs(): IrisVoicePrefs {
 export function saveIrisVoicePrefs(prefs: IrisVoicePrefs): IrisVoicePrefs {
   const normalized: IrisVoicePrefs = {
     voiceMode: VALID_MODES.has(prefs.voiceMode) ? prefs.voiceMode : "always",
+    engine: prefs.engine === "browser" ? "browser" : "neural",
+    neuralVoice: validNeuralVoice(prefs.neuralVoice),
     voiceName: prefs.voiceName || "",
+    voiceModel: validVoiceModel(prefs.voiceModel),
     rate: clampSpeechRate(prefs.rate),
     autoSendSilence: Boolean(prefs.autoSendSilence),
     silenceMs: clampSilenceMs(prefs.silenceMs),
@@ -257,11 +291,89 @@ export function pickPreferredVoice<T extends VoiceLike>(voices: T[], preferredNa
   return filterQualityVoices(voices)[0] || voices[0] || null;
 }
 
+const CLAUSE_BREAK = /[,;:\u2014\u2013]\s|\s-\s/g;
+const LONG_CHUNK = 220;
+
+/** Splits a long sentence at clause breaks so each spoken piece stays short (faster to synthesize, easier to read). */
+function splitLong(sentence: string): string[] {
+  if (sentence.length <= LONG_CHUNK) return [sentence];
+  const out: string[] = [];
+  let rest = sentence;
+  while (rest.length > LONG_CHUNK) {
+    let cut = -1;
+    for (const m of rest.matchAll(CLAUSE_BREAK)) {
+      const end = (m.index ?? 0) + m[0].length;
+      if (end > LONG_CHUNK) break;
+      if (end >= 40) cut = end;
+    }
+    if (cut < 0) {
+      const space = rest.lastIndexOf(" ", LONG_CHUNK);
+      cut = space > 40 ? space + 1 : rest.length;
+    }
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut).trim();
+  }
+  if (rest) out.push(rest);
+  return out;
+}
+
 /**
- * Channel guidance for Iris Voice Mode: keeps replies crisp, warm, and immediately speakable
- * without losing any agentic capability over the user's second brain.
+ * Like extractSpeakableSentences, tuned for speaking while the reply streams: long sentences are split at clause
+ * breaks, and with `eager` (nothing spoken yet) the opening clause is released as soon as it's complete, so the
+ * voice starts before the first full sentence has arrived.
  */
-export const IRIS_VOICE_CHANNEL_NOTE = `## Live Voice Mode (Iris)
-The user is talking to you directly in Iris Voice Mode.
-- Reply like a real, warm, sharp voice assistant: keep answers concise and natural (usually 1 to 3 crisp sentences), lead with the answer or what you changed, and skip long bullet lists, headers, or markdown tables unless the user explicitly asks for detail.
-- You still have full access to the user's tasks, notes, journal, calendar, courses, and tools—execute what they ask and confirm concisely.`;
+export function extractSpeechChunks(
+  rawContent: string,
+  spokenOffset: number,
+  isFinal: boolean,
+  options: { eager?: boolean; sources?: AIMessage["sources"]; state?: BrainState | null } = {},
+): { chunks: string[]; nextOffset: number } {
+  const { sentences, nextOffset } = extractSpeakableSentences(rawContent, spokenOffset, isFinal, options.sources, options.state);
+  if (sentences.length || isFinal || !options.eager) {
+    return { chunks: sentences.flatMap(splitLong), nextOffset };
+  }
+  const spoken = toSpokenText(rawContent, options.sources, options.state);
+  const remaining = spoken.slice(spokenOffset);
+  for (const m of remaining.matchAll(CLAUSE_BREAK)) {
+    const end = (m.index ?? 0) + m[0].length;
+    if (end < 28) continue;
+    if (end > 160) break;
+    const chunk = remaining.slice(0, end).trim();
+    let cursor = end;
+    while (cursor < remaining.length && /\s/.test(remaining[cursor])) cursor++;
+    return { chunks: [chunk], nextOffset: spokenOffset + cursor };
+  }
+  return { chunks: [], nextOffset: spokenOffset };
+}
+
+export interface CaptionWord {
+  text: string;
+  /** When the word should appear, in ms from the start of its line's audio. */
+  at: number;
+}
+
+/**
+ * Spreads a line's words over its audio duration, weighting by length and by the pause after punctuation, so
+ * subtitles reveal word by word roughly in step with the voice.
+ */
+export function captionWordTimings(text: string, durationMs: number): CaptionWord[] {
+  const words = text.split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const weights = words.map((w) => {
+    let weight = w.replace(/[^\p{L}\p{N}]/gu, "").length + 2.2;
+    if (/[.!?]["')\]]*$/.test(w)) weight += 5;
+    else if (/[,;:\u2014\u2013]["')\]]*$/.test(w)) weight += 3;
+    return weight;
+  });
+  const total = weights.reduce((a, b) => a + b, 0);
+  // Audio models leave a little silence at the end; leave it out so the last word isn't late.
+  const span = Math.max(0, durationMs - 180);
+  let acc = 0;
+  return words.map((word, i) => {
+    const at = Math.max(0, Math.round((acc / total) * span) - 60);
+    acc += weights[i];
+    return { text: word, at };
+  });
+}
+
+export { IRIS_VOICE_CHANNEL_NOTE, VOICE_EXCLUDED_TOOLS } from "./voiceChannel";
