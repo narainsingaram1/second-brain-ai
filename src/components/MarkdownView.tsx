@@ -36,7 +36,7 @@ type MarkdownBlock =
   | { kind: "empty"; key: string }
   | { kind: "hr"; key: string }
   | { kind: "heading"; key: string; level: 1 | 2 | 3 | 4; tokens: InlineToken[] }
-  | { kind: "quote"; key: string; tokens: InlineToken[] }
+  | { kind: "quote"; key: string; lines: InlineToken[][] }
   | { kind: "task"; key: string; lineNum: number; checked: boolean; tokens: InlineToken[] }
   | { kind: "bullet"; key: string; tokens: InlineToken[] }
   | { kind: "numbered"; key: string; number: string; tokens: InlineToken[] }
@@ -297,7 +297,19 @@ export function parseMarkdownBlocks(content: string, cache?: { prefix?: Markdown
     if (line.startsWith("## ")) { blocks.push({ kind: "heading", key: `h2-${lineIndex}`, level: 2, tokens: tokenizeInline(line.slice(3)) }); continue; }
     if (line.startsWith("### ")) { blocks.push({ kind: "heading", key: `h3-${lineIndex}`, level: 3, tokens: tokenizeInline(line.slice(4)) }); continue; }
     if (line.startsWith("#### ")) { blocks.push({ kind: "heading", key: `h4-${lineIndex}`, level: 4, tokens: tokenizeInline(line.slice(5)) }); continue; }
-    if (line.startsWith("> ")) { blocks.push({ kind: "quote", key: `quote-${lineIndex}`, tokens: tokenizeInline(line.slice(2)) }); continue; }
+    if (/^\s*>/.test(line)) {
+      // Consecutive `>` lines (including bare `>` spacers) form one blockquote.
+      const quoteLines: InlineToken[][] = [];
+      let end = i;
+      while (end < lines.length && /^\s*>/.test(lines[end])) {
+        const text = lines[end].replace(/^\s*> ?/, "");
+        quoteLines.push(text.trim() ? tokenizeInline(text) : []);
+        end++;
+      }
+      blocks.push({ kind: "quote", key: `quote-${lineIndex}`, lines: quoteLines });
+      i = end - 1;
+      continue;
+    }
 
     const taskMatch = line.match(/^(\s*)[-*]\s+\[([ xX])\]\s+(.*)$/);
     if (taskMatch) {
@@ -497,7 +509,9 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
       case "quote":
         return (
           <blockquote key={block.key} className="border-l-4 border-line pl-4 py-2 my-3 text-slate-700 dark:text-slate-300 italic bg-raised rounded-r-2xl font-medium">
-            {renderInline(block.tokens)}
+            {block.lines.map((tokens, index) => tokens.length
+              ? <div key={index}>{renderInline(tokens)}</div>
+              : <div key={index} className="h-3" aria-hidden="true" />)}
           </blockquote>
         );
       case "task":
