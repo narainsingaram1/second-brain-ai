@@ -198,6 +198,18 @@ test("IrisOrb renders a particle canvas with an accessible listening control", (
   assert.match(html, /<canvas aria-hidden="true"/);
 });
 
+test("Iris has a distinct face for each state", async () => {
+  const { MOODS } = await server.ssrLoadModule("/src/components/IrisOrb.tsx");
+  const keys = Object.keys(MOODS);
+  assert.deepEqual(keys.sort(), ["idle", "listening", "speaking", "thinking", "transcribing", "waiting", "working"]);
+  const signature = (m) => JSON.stringify(m);
+  assert.equal(new Set(keys.map((k) => signature(MOODS[k]))).size, keys.length, "no two states look the same");
+  assert.ok(MOODS.idle.smile > 0.4, "idle smiles");
+  assert.ok(MOODS.listening.open > MOODS.idle.open, "listening is wide-eyed");
+  assert.ok(MOODS.working.open < MOODS.idle.open, "working is focused");
+  assert.ok(MOODS.thinking.wink < 1, "thinking squints one eye");
+});
+
 test("IrisVoiceOverlay renders pure voice-first stage without chat clutter", () => {
   const conversation = {
     busy: false,
