@@ -39,6 +39,8 @@ import { AgentActivity, closeMarkdown } from "./AgentActivity";
 import { IrisCard } from "./IrisCard";
 import { IRIS_UI_FENCE, repairLeakedToolCalls, type IrisCardState, type IrisUiSpec } from "../utils/irisUi";
 import type { CardChange } from "../services/irisCards";
+import { AiOrb, IDLE_ORB } from "./AiOrb";
+import { useAiActivity } from "../utils/aiActivity";
 
 /** How interactive cards in a reply reach the conversation. */
 export interface CardHandlers {
@@ -211,6 +213,11 @@ function areMessagePropsEqual(prev: ConversationMessageProps, next: Conversation
     && Boolean(prev.actions?.onRegenerate) === Boolean(next.actions?.onRegenerate);
 }
 
+/** While a reply streams, the avatar animates whatever the assistant is doing. */
+function LiveAvatar() {
+  return <AiOrb state={useAiActivity() ?? "solving"} size={24} />;
+}
+
 export const ConversationMessage = React.memo(function ConversationMessage({ message, state, onSaveNote, streaming, continued, onDecide, followUps, onFollowUp, onFeedback, cards, actions, onSpeak, isSpeaking }: ConversationMessageProps) {
   const root = useRef<HTMLElement>(null);
   const stateRef = useRef(state);
@@ -318,8 +325,8 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
   </article>;
   return <article ref={root} data-message-id={message.id} className={`chat-assistant-message ${streaming ? "is-streaming" : ""} ${continued ? "is-continued" : ""}`} aria-busy={streaming || undefined}>
     <header className="chat-assistant-header">
-      <div className={`chat-assistant-avatar-wrap ${streaming ? "is-typing" : ""}`} title="Iris">
-        <span className="chat-assistant-avatar" aria-hidden="true" />
+      <div className="chat-assistant-avatar-wrap" title="Iris">
+        {streaming ? <LiveAvatar /> : <AiOrb state={IDLE_ORB} animate={false} size={24} />}
       </div>
       <div className="chat-assistant-meta">
         <span className="chat-assistant-name">Iris</span>

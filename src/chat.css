@@ -4,20 +4,11 @@
 .chat-message-region { flex: 1; min-height: 0; position: relative; }
 .chat-scroll { height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; overflow-anchor: none; outline-offset: -3px; contain: layout style; }
 .chat-transcript { max-width: 820px; margin: 0 auto; padding: 24px 28px 36px; }
-.chat-user-message { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin: 0 0 24px; animation: chat-arrive 240ms var(--ease) both; }
+.chat-user-message { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin: 0 0 24px; animation: chat-arrive 240ms var(--ease) backwards; }
 .chat-user-bubble { max-width: 85%; background: var(--workspace-raised); border-radius: 12px; padding: 10px 14px; color: var(--workspace-ink); font-size: 14.5px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.chat-assistant-message { display: flex; flex-direction: column; gap: 0; margin-bottom: 32px; animation: chat-arrive 240ms var(--ease) both; }
+.chat-assistant-message { display: flex; flex-direction: column; gap: 0; margin-bottom: 32px; animation: chat-arrive 240ms var(--ease) backwards; }
 .chat-assistant-header { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; user-select: none; }
 .chat-assistant-avatar-wrap { position: relative; width: 26px; height: 26px; border-radius: 999px; background: transparent; border: 0; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-.chat-assistant-avatar-wrap.is-typing::after {
-  content: "";
-  position: absolute;
-  inset: -2px;
-  border: 1px solid var(--workspace-accent);
-  border-radius: 50%;
-  animation: chat-breathe 1.8s ease-in-out infinite;
-}
-.chat-assistant-avatar { display: block; width: 22px; height: 22px; border-radius: 50%; background: url("/iris-mark.svg") center / contain no-repeat; }
 .chat-assistant-meta { display: flex; align-items: center; gap: 8px; line-height: 1; }
 .chat-assistant-name { display: inline-block; font-size: 13.5px; font-weight: 600; color: var(--workspace-ink); letter-spacing: -0.01em; }
 .chat-answer { flex: 1; min-width: 0; }
@@ -63,7 +54,7 @@
 .chat-inline-reference > span { min-width: 0; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 55%, transparent); }
 .chat-inline-reference:hover { background: var(--iris-pane, var(--workspace-hover)); }
 .chat-inline-reference.is-citation { min-width: 21px; min-height: 21px; justify-content: center; vertical-align: middle; }
-.chat-sources { margin-block: 12px 4px; color: var(--workspace-muted); font-size: 13px; animation: chat-actions-in 220ms var(--ease) both; }
+.chat-sources { margin-block: 12px 4px; color: var(--workspace-muted); font-size: 13px; animation: chat-actions-in 220ms var(--ease) backwards; }
 .chat-sources-head { margin-bottom: 5px; font-size: 12px; font-weight: 500; }
 .chat-sources-head span { margin-left: 4px; font-family: var(--font-mono); font-size: 11px; }
 .chat-sources-list {
@@ -109,7 +100,7 @@
 .chat-usage-pop dd { margin: 0; min-width: 0; color: var(--workspace-ink); font-family: var(--font-mono); font-size: 11px; text-align: right; overflow-wrap: anywhere; }
 .chat-usage-pop dd.is-sub { color: var(--workspace-muted); }
 @media (max-width: 560px) { .chat-source-host { display: none; } .chat-usage-pop { right: 0; left: auto; } }
-.chat-message-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; row-gap: 6px; margin-top: 12px; animation: chat-actions-in 220ms var(--ease) both; }
+.chat-message-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; row-gap: 6px; margin-top: 12px; animation: chat-actions-in 220ms var(--ease) backwards; }
 .chat-icon-button { width: 30px; height: 30px; flex-shrink: 0; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--workspace-muted); transition: color 150ms var(--ease), background-color 150ms var(--ease); }
 .chat-icon-button:hover { color: var(--workspace-ink); background: var(--workspace-hover); }
 .chat-icon-button.is-active { color: var(--workspace-ink); }
@@ -145,7 +136,7 @@
 .chat-composer-hint { font-size: 12px; line-height: 16px; text-align: center; color: var(--workspace-muted); margin-top: 8px; min-height: 16px; }
 .chat-error { padding: 8px 12px; margin-bottom: 8px; color: var(--workspace-danger); background: var(--workspace-raised); border-radius: 8px; font-size: 13px; }
 .chat-welcome-content { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 32px; }
-.chat-welcome-inner { max-width: 820px; width: 100%; margin: auto; text-align: left; animation: chat-arrive 400ms var(--ease) both; }
+.chat-welcome-inner { max-width: 820px; width: 100%; margin: auto; text-align: left; animation: chat-arrive 400ms var(--ease) backwards; }
 .chat-welcome-inner > h1 { font-family: var(--font-sans); font-size: 32px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.2; }
 .chat-starters { margin-top: 28px; }
 .chat-starters-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; margin-bottom: 10px; }
@@ -154,13 +145,13 @@
 .chat-starters-head .is-spinning { animation: chat-spin 900ms linear infinite; }
 @keyframes chat-spin { to { transform: rotate(360deg); } }
 .chat-suggestions { display: flex; flex-direction: column; gap: 2px; margin-inline: -12px; }
-.chat-suggestion { display: flex; align-items: center; text-align: left; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; background: transparent; border-radius: 10px; transition: background 150ms var(--ease), transform 150ms var(--ease); animation: chat-arrive 320ms var(--ease) both; }
+.chat-suggestion { display: flex; align-items: center; text-align: left; gap: 12px; width: 100%; min-height: 44px; padding: 8px 12px; background: transparent; border-radius: 10px; transition: background 150ms var(--ease), transform 150ms var(--ease); animation: chat-arrive 320ms var(--ease) backwards; }
 .chat-suggestion:hover { background: var(--workspace-hover); }
 .chat-suggestion:active { transform: scale(0.985); }
 .chat-suggestion-icon { flex-shrink: 0; display: grid; place-items: center; color: var(--workspace-accent); }
 .chat-suggestion strong { min-width: 0; font-weight: 500; font-size: 14px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.chat-follow-ups-section { margin-top: 18px; animation: chat-actions-in 240ms var(--ease) both; }
+.chat-follow-ups-section { margin-top: 18px; }
 .chat-follow-ups-section > h2 { margin-bottom: 8px; color: var(--workspace-muted); font-size: 12px; font-weight: 500; }
 .chat-follow-ups-list { display: flex; flex-wrap: wrap; gap: 7px; }
 .chat-follow-up {
@@ -178,7 +169,7 @@
   line-height: 1.45;
   text-align: left;
   overflow-wrap: anywhere;
-  animation: chat-chip-in 260ms var(--ease) both;
+  animation: chat-chip-in 260ms var(--ease) backwards;
   transition: color 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease), transform 150ms var(--ease);
 }
 .chat-follow-up svg { flex-shrink: 0; align-self: center; color: var(--workspace-accent); transition: transform 150ms var(--ease); }
@@ -191,16 +182,26 @@
   max-width: 100%;
   border: 1px solid var(--chat-border, var(--workspace-line));
   border-radius: 10px;
-  background: linear-gradient(105deg, var(--iris-pane, var(--workspace-raised)) 30%, color-mix(in srgb, var(--workspace-raised) 55%, var(--workspace-panel)) 50%, var(--iris-pane, var(--workspace-raised)) 70%);
-  background-size: 220% 100%;
+  position: relative;
+  overflow: hidden;
+  background: var(--iris-pane, var(--workspace-raised));
+}
+/* The sheen slides with transform, which the compositor animates without repainting the chip. */
+.chat-follow-up-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 30%, color-mix(in srgb, var(--workspace-ink) 7%, transparent) 50%, transparent 70%);
+  transform: translateX(-100%);
   animation: chat-shimmer 1.35s ease-in-out infinite;
+  animation-delay: inherit;
 }
 .chat-follow-up-placeholder-bar { width: min(100%, 180px); height: 28px; border-radius: 7px; background: var(--iris-pane, var(--workspace-raised)); animation: chat-follow-up-pulse 1.3s ease-in-out infinite; }
 @keyframes chat-follow-up-pulse { 50% { opacity: .45; } }
-@keyframes chat-shimmer { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
-@keyframes chat-chip-in { from { opacity: 0; transform: translateY(6px) scale(0.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes chat-shimmer { to { transform: translateX(100%); } }
+@keyframes chat-chip-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes chat-actions-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-.record-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(10, 10, 12, 0.4); padding: 24px; display: flex; align-items: center; justify-content: center; animation: chat-arrive 200ms var(--ease) both; }
+.record-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(10, 10, 12, 0.4); padding: 24px; display: flex; align-items: center; justify-content: center; animation: chat-arrive 200ms var(--ease) backwards; }
 .record-dialog { background: var(--workspace-panel); color: var(--workspace-ink); border: 1px solid var(--workspace-line); border-radius: 16px; max-width: 640px; width: 100%; max-height: min(80dvh, 780px); display: flex; flex-direction: column; overflow: hidden; box-shadow: var(--workspace-float); }
 .record-dialog-header { display: flex; justify-content: space-between; gap: 20px; padding: 24px; border-bottom: 1px solid var(--workspace-line); flex-shrink: 0; }
 .record-dialog-body { min-height: 0; padding: 24px; overflow-y: auto; overscroll-behavior: contain; }
@@ -293,19 +294,12 @@
 .agent-activity-toggle:not(:disabled):hover { background: var(--workspace-raised); color: var(--workspace-ink); }
 .agent-activity-toggle:disabled { opacity: 1 !important; cursor: default !important; }
 .agent-activity-toggle > svg:first-child { flex-shrink: 0; }
-.agent-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: agent-status-in 260ms var(--ease) both; }
+.agent-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: agent-status-in 260ms var(--ease) backwards; }
 .agent-elapsed, .agent-count { flex-shrink: 0; font-family: var(--font-mono); font-size: 11px; color: var(--workspace-muted); font-variant-numeric: tabular-nums; }
 .agent-chevron { flex-shrink: 0; transition: transform 220ms var(--ease); }
 .agent-activity.is-open .agent-chevron { transform: rotate(180deg); }
-/* The live loader: a 3×3 dot matrix. Thinking ripples diagonally, tool work scans across, writing breathes from the centre. */
-.agent-loader { display: inline-grid; grid-template-columns: repeat(3, 3px); gap: 1.5px; width: 14px; height: 14px; flex-shrink: 0; place-content: center; }
-.agent-loader i { width: 3px; height: 3px; border-radius: 1px; background: var(--workspace-accent-strong); opacity: .18; animation: agent-dot 1.3s cubic-bezier(.4, 0, .2, 1) infinite; animation-delay: calc((var(--r) + var(--c)) * 110ms); }
-.agent-loader.is-work i { animation-name: agent-dot-scan; animation-duration: 1s; animation-delay: calc(var(--c) * 140ms + var(--r) * 30ms); }
-.agent-loader.is-write i { animation-duration: 1.6s; animation-delay: calc(var(--d) * 160ms); }
-@keyframes agent-dot { 0%, 100% { opacity: .18; transform: scale(.7); } 35% { opacity: 1; transform: scale(1); } 60% { opacity: .45; transform: scale(.85); } }
-@keyframes agent-dot-scan { 0%, 100% { opacity: .15; transform: scale(.7); } 30% { opacity: 1; transform: scale(1.05); } }
 /* The plan for a multi-step request: a checklist that fills in while the assistant works. */
-.agent-plan { margin: 6px 0 4px; padding: 8px 12px; max-width: 560px; border: 1px solid var(--workspace-line); border-radius: 10px; background: var(--workspace-panel); animation: chat-arrive 260ms var(--ease) both; }
+.agent-plan { margin: 6px 0 4px; padding: 8px 12px; max-width: 560px; border: 1px solid var(--workspace-line); border-radius: 10px; background: var(--workspace-panel); animation: chat-arrive 260ms var(--ease) backwards; }
 .agent-plan ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .agent-plan-item { display: flex; align-items: flex-start; gap: 8px; line-height: 20px; color: var(--workspace-ink); }
 .agent-plan-mark { width: 16px; height: 20px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--workspace-muted); }
@@ -330,7 +324,7 @@
 }
 .agent-steps { min-height: 0; overflow: hidden; margin: 0; padding: 0 0 0 1px; list-style: none; }
 .agent-activity.is-open .agent-steps { padding-top: 6px; }
-.agent-step { position: relative; display: flex; gap: 10px; padding: 0 0 12px; animation: chat-arrive 220ms var(--ease) both; }
+.agent-step { position: relative; display: flex; gap: 10px; padding: 0 0 12px; animation: chat-arrive 220ms var(--ease) backwards; }
 .agent-step:not(:last-child)::before { content: ""; position: absolute; left: 10px; top: 24px; bottom: 2px; width: 1px; background: var(--workspace-line); }
 .agent-step-icon { width: 21px; height: 21px; flex-shrink: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--workspace-raised); border: 1px solid var(--workspace-line); color: var(--workspace-secondary); }
 .agent-step.is-error .agent-step-icon { color: var(--workspace-danger); }
@@ -353,9 +347,9 @@
 .agent-step-items a:hover { color: var(--workspace-ink); border-color: var(--workspace-line-strong); }
 .agent-spinner { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--workspace-line-strong); border-top-color: var(--workspace-accent-strong); animation: agent-spin 800ms linear infinite; }
 /* Streaming text: new blocks glide in once as they mount, and a soft caret trails the newest words. */
-.chat-prose.is-revealing { animation: chat-stream-in 140ms ease-out both; }
+.chat-prose.is-revealing { animation: chat-stream-in 140ms ease-out backwards; }
 .chat-prose.is-revealing > :is(p, h1, h2, h3, h4, blockquote, .markdown-list-line, .markdown-task-line, .markdown-code-block, .chat-table-container, .synapse-math-block) {
-  animation: chat-block-in 190ms var(--ease) both;
+  animation: chat-block-in 190ms var(--ease) backwards;
 }
 .chat-prose.is-revealing > :nth-last-child(1 of :not(.h-2\.5)):is(p, h1, h2, h3, h4, blockquote)::after,
 .chat-prose.is-revealing > :nth-last-child(1 of :not(.h-2\.5)).markdown-list-line > :last-child::after {
@@ -374,7 +368,7 @@
 @keyframes agent-status-in { from { opacity: .4; } to { opacity: 1; } }
 @keyframes agent-ring { 0% { transform: scale(.5); opacity: .9; } 100% { transform: scale(1.25); opacity: 0; } }
 @keyframes agent-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .agent-loader i { animation: none; opacity: calc(.3 + (2 - var(--d)) * .3); } .chat-assistant-avatar-wrap.is-typing::after, .chat-prose.is-revealing ::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .chat-prose.is-revealing ::after { animation: none; } }
 .chat-assistant-message.is-continued, .chat-assistant-message.is-continued .agent-step, .chat-assistant-message.is-continued .agent-status { animation: none; }
 
 /* Agentic actions applied to the workspace */
@@ -385,7 +379,7 @@
   background: var(--workspace-panel);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
   overflow: hidden;
-  animation: chat-arrive 260ms var(--ease) both;
+  animation: chat-arrive 260ms var(--ease) backwards;
 }
 
 .action-applied-header {
@@ -559,7 +553,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  animation: chat-arrive 200ms var(--ease) both;
+  animation: chat-arrive 200ms var(--ease) backwards;
 }
 
 .action-diff-section {

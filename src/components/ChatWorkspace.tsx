@@ -110,11 +110,13 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
       element.scrollTop = element.scrollHeight;
     }
   }, [active]);
-  const scheduleBottom = useCallback(() => {
+  const busyRef = useRef(conversation.busy);
+  busyRef.current = conversation.busy;
+  const scheduleBottom = useCallback((glide = false) => {
     if (!active || bottomFrame.current) return;
     bottomFrame.current = requestAnimationFrame(() => {
       bottomFrame.current = 0;
-      if (pinned.current) bottom();
+      if (pinned.current) bottom(glide);
     });
   }, [active, bottom]);
   useEffect(() => () => {
@@ -148,7 +150,11 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
   }, [last?.id, last?.content, conversation.busy]);
   useEffect(() => {
     if (!active || !viewport.current || !content.current) return;
-    const observer = new ResizeObserver(() => { if (pinned.current) scheduleBottom(); });
+    // While text streams, follow it exactly each frame. When the transcript grows after a reply (its actions,
+    // suggested replies) it glides into view instead of snapping by the full height.
+    const observer = new ResizeObserver(entries => {
+      if (pinned.current) scheduleBottom(!busyRef.current && entries.every(entry => entry.target === content.current));
+    });
     observer.observe(viewport.current);
     observer.observe(content.current);
     return () => observer.disconnect();

@@ -8,7 +8,7 @@
   border-radius: 14px;
   background: var(--iris-card-surface);
   container-type: inline-size;
-  animation: iris-card-in 240ms var(--ease) both;
+  animation: iris-card-in 240ms var(--ease) backwards;
 }
 .chat-prose .iris-card h3 { margin: 0; font-size: 14px; font-weight: 600; line-height: 20px; color: var(--workspace-ink); }
 .chat-prose .iris-card p { margin: 0; }
@@ -46,7 +46,7 @@
 .iris-primary:disabled, .iris-secondary:disabled { opacity: 0.4; cursor: default; }
 .iris-card :is(button):focus-visible, .iris-choices button:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: -2px; }
 
-.iris-choices { margin: 14px 0; animation: iris-card-in 240ms var(--ease) both; }
+.iris-choices { margin: 14px 0; animation: iris-card-in 240ms var(--ease) backwards; }
 .chat-prose .iris-choices p { margin: 0 0 8px; font-size: 14px; line-height: 20px; color: var(--workspace-secondary); }
 .iris-choices > div { display: flex; flex-wrap: wrap; gap: 8px; }
 .iris-choices button { background: var(--iris-pane, transparent); display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 8px 12px; border: 1px solid var(--workspace-line-strong); border-radius: 10px; font-size: 14px; line-height: 20px; text-align: left; color: var(--workspace-ink); transition: background-color 150ms var(--ease), border-color 150ms var(--ease), opacity 150ms var(--ease); }
@@ -97,15 +97,24 @@
   margin: 12px 0;
   border: 1px solid var(--chat-border, var(--workspace-line));
   border-radius: 14px;
-  background: linear-gradient(105deg, var(--iris-pane, var(--workspace-raised)) 30%, color-mix(in srgb, var(--workspace-raised) 50%, var(--workspace-panel)) 50%, var(--iris-pane, var(--workspace-raised)) 70%);
-  background-size: 220% 100%;
+  position: relative;
+  overflow: hidden;
+  background: var(--iris-pane, var(--workspace-raised));
   color: var(--workspace-muted);
   font-size: 12.5px;
+}
+.iris-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(105deg, transparent 30%, color-mix(in srgb, var(--workspace-ink) 6%, transparent) 50%, transparent 70%);
+  transform: translateX(-100%);
   animation: chat-shimmer 1.35s ease-in-out infinite;
 }
 .iris-skeleton svg { color: var(--workspace-accent); animation: chat-breathe 1.6s ease-in-out infinite; }
 .chat-prose .iris-unavailable { margin: 12px 0; font-size: 13px; line-height: 20px; color: var(--workspace-muted); }
-@keyframes iris-card-in { from { opacity: 0; transform: translateY(6px) scale(0.99); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes iris-card-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .iris-skeleton, .iris-skeleton svg, .iris-card, .iris-choices { animation: none; } }
 
 /* Rows that hold their own controls: live records, schedules and steps. */

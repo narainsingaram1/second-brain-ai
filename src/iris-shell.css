@@ -59,9 +59,15 @@
     linear-gradient(151deg, #28363a, #182627 45%, #1c302f 69%, #172427);
 }
 
-.synapse-app { background: var(--iris-atmosphere), var(--workspace-canvas); }
+/* The grain is a background layer blended once with the gradients beneath it. A mix-blend-mode overlay
+   made the browser re-blend the whole window whenever anything in the app repainted. The 10% opacity is
+   baked into the image's alpha. */
+.synapse-app {
+  background: url("/iris-grain-soft.png") repeat, var(--iris-atmosphere), var(--workspace-canvas);
+  /* One value per layer: a shorter list would repeat and blend the gradients too. */
+  background-blend-mode: soft-light, normal, normal, normal, normal, normal, normal, normal, normal;
+}
 
-.synapse-app::before,
 .iris-voice-backdrop::before {
   content: "";
   position: absolute;
@@ -87,17 +93,9 @@
 .sidebar-brand-row { flex-shrink: 0; margin: 0 0 3px; padding-left: 6px; }
 .is-collapsed .sidebar-brand-row { justify-content: center; padding-left: 0; }
 .iris-brand { font-size: 17px; font-weight: 600; gap: 11px; }
-.iris-brand .iris-mark,
-.chat-assistant-avatar {
-  width: 22px;
-  height: 22px;
-  background:
-    radial-gradient(circle at 32% 22%, var(--workspace-ink), var(--workspace-accent) 32%, transparent 70%),
-    radial-gradient(circle at 65% 73%, var(--workspace-accent), var(--workspace-tint) 70%);
-  border: 1px solid var(--workspace-line-strong);
-  box-shadow: 0 0 15px var(--iris-orb-light);
-  animation: none;
-}
+/* Iris's dotted orb (logo, chat avatar, live status): dots take the accent through `color`. */
+.ai-orb { display: block; flex-shrink: 0; color: var(--workspace-accent-strong); }
+.dark .ai-orb { color: var(--workspace-accent); }
 .sidebar-capture, .dark .sidebar-capture {
   flex-shrink: 0;
   height: 38px;
@@ -210,7 +208,7 @@
   font-size: 10px;
 }
 
-.workspace-page { animation: iris-page-in 180ms var(--ease) both; }
+.workspace-page { animation: iris-page-in 180ms var(--ease) backwards; }
 @keyframes iris-page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 .workspace-card, .workspace-dialog { border-color: var(--workspace-line); }
 .workspace-dialog { background: var(--workspace-panel); }

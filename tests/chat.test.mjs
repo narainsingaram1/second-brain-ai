@@ -186,7 +186,7 @@ test('activity renders a live status while working and an expandable summary whe
   const now = Date.now();
   const live = renderToStaticMarkup(React.createElement(AgentActivity, { live: true, steps: [
     { id: 'a', kind: 'think', label: 'Thinking', detail: 'Checking the notes first.', status: 'running', startedAt: now }] }));
-  assert.match(live, /agent-loader is-think/); assert.match(live, /Checking the notes first/);
+  assert.match(live, /class="ai-orb agent-orb" data-state="solving"/); assert.match(live, /Checking the notes first/);
   const done = renderToStaticMarkup(React.createElement(AgentActivity, { steps: [
     { id: 'a', kind: 'think', label: 'Thought for 2s', detail: 'Plan', status: 'done', startedAt: now - 9000, endedAt: now - 7000 },
     { id: 'b', kind: 'web', label: 'Searched the web for “x”', items: ['Wiki|https://w.org'], status: 'done', startedAt: now - 7000, endedAt: now },

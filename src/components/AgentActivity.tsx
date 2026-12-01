@@ -3,6 +3,8 @@ import { AlertCircle, Ban, BookMarked, Brain, CalendarDays, Check, ChevronDown, 
 import type { AgentPlanItem, AgentStep, AgentStepKind } from "../types";
 import { splitStepItem } from "../services/agentActivity";
 import { describeTimings } from "../services/agentTrace";
+import { AiOrb, orbStateFor } from "./AiOrb";
+import { useReportAiActivity } from "../utils/aiActivity";
 
 const ICONS: Record<AgentStepKind, typeof Brain> = {
   think: Brain, prepare: Database, records: Search, web: Globe, email: Mail, calendar: CalendarDays, change: SquarePen,
@@ -72,14 +74,6 @@ function useSteady(value: string, holdMs: number): string {
   return shown;
 }
 
-export type LoaderPhase = "think" | "work" | "write";
-/** An abstract 3×3 dot matrix whose motion follows the phase: a diagonal ripple while thinking, a scan while using tools. */
-export function AgentLoader({ phase }: { phase: LoaderPhase }) {
-  return <span className={`agent-loader is-${phase}`} aria-hidden="true">
-    {Array.from({ length: 9 }, (_, i) => <i key={i} style={{ "--r": Math.floor(i / 3), "--c": i % 3, "--d": Math.abs(Math.floor(i / 3) - 1) + Math.abs((i % 3) - 1) } as React.CSSProperties} />)}
-  </span>;
-}
-
 function useElapsed(live: boolean, since: number) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -113,16 +107,18 @@ export const AgentActivity = React.memo(function AgentActivity({ steps, live = f
   const idle = phrases[Math.min(phrases.length - 1, Math.floor(Math.max(0, Date.now() - phraseSince) / PHRASE_MS))];
   const headline = !settled && current?.kind === "think" ? thoughtHeadline(current.detail || "") : "";
   const liveStatus = useSteady(!thinking ? current!.label : current?.kind === "write" ? current.label : headline || idle, 450);
+  // The orb shows what kind of work is running; held like the status so quick steps don't flicker it.
+  const orb = orbStateFor(useSteady(current?.kind ?? "think", 450) as AgentStepKind);
+  useReportAiActivity(live ? (settled && writing ? "composing" : orb) : null);
   if (!live && !visible.length && !plan) return null;
 
   const status = settled ? (visible.length ? summary(visible, live ? Date.now() : undefined) : "Writing") : liveStatus;
-  const phase: LoaderPhase = !thinking ? "work" : current?.kind === "write" ? "write" : "think";
   const others = visible.filter(s => s.kind !== "think").length;
 
   return <div className={`agent-activity ${live ? "is-live" : ""} ${settled ? "is-settled" : ""} ${open ? "is-open" : ""}`}>
     <button type="button" className="agent-activity-toggle" onClick={() => setTimeline(open ? "closed" : "open")} aria-expanded={open} disabled={!visible.length}
       aria-label={`${status}. ${open ? "Hide" : "Show"} steps`}>
-      {settled ? <Brain size={14} aria-hidden="true" /> : <AgentLoader phase={phase} />}
+      {settled ? <Brain size={14} aria-hidden="true" /> : <AiOrb state={orb} size={16} className="agent-orb" />}
       <span key={status} className="agent-status">{status}</span>
       {!settled && duration(elapsed) && <span className="agent-elapsed">{duration(elapsed)}</span>}
       {settled && others > 0 && <span className="agent-count">{others} step{others === 1 ? "" : "s"}</span>}
