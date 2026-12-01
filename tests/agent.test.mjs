@@ -1200,3 +1200,64 @@ test('stepped history compaction keeps earlier turn prefixes stable, coerces obj
   assert.equal(rVision.usage.outputTokens, 50);
 });
 
+
+test('a voice turn ends its context with the spoken-reply reminder; other turns do not', async () => {
+  const requests = [];
+  mockProvider([response('You have two things today.')], requests);
+  await AutonomousBrainAgent.execute('What is on today?', state(), undefined, undefined, { voice: true });
+  const context = turnContext(requests[0]);
+  assert.match(context, /## Voice reply[\s\S]*Never read the context back/);
+  assert.match(context, /No markdown\.\s*<\/synapse_context>\s*$/, 'the reminder is the last thing before the user\'s words');
+  mockProvider([response('Two things.')], requests);
+  await AutonomousBrainAgent.execute('What is on today?', state());
+  assert.doesNotMatch(turnContext(requests[1]), /## Voice reply/);
+});
+
+const GROQ = { base: 'https://api.groq.com/openai/v1', key: 'gsk_test', model: 'meta-llama/llama-4-scout-17b-16e-instruct', lean: true, label: 'Groq' };
+
+test('a Groq voice turn sends compact, plain requests to Groq with its own key', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, opts) => { calls.push({ url, auth: opts.headers.Authorization, body: JSON.parse(opts.body) }); return Response.json(response('You have two things today.')); };
+  const result = await AutonomousBrainAgent.execute('What is on today?', state(), 'or-key', 'anthropic/claude-sonnet-5.5', { voice: true, chatProvider: GROQ });
+  assert.equal(result.queryAnswer, 'You have two things today.');
+  assert.equal(calls.length, 1);
+  const [{ url, auth, body }] = calls;
+  assert.equal(url, 'https://api.groq.com/openai/v1/chat/completions');
+  assert.equal(auth, 'Bearer gsk_test');
+  assert.equal(body.model, GROQ.model);
+  assert.match(body.messages[0].content, /talking with them out loud/);
+  assert.doesNotMatch(body.messages[0].content, /## Getting multi-step work done/, 'the full instructions are not sent');
+  assert.ok(body.messages.every(m => typeof m.content === 'string' || m.content === null), 'content is plain text');
+  assert.ok(body.tools.length <= 12, `compact tool set (${body.tools.length})`);
+  assert.ok(body.tools.some(t => t.function.name === 'load_tools'));
+  assert.ok(!('usage' in body), 'no OpenRouter-only fields');
+});
+
+test('a Groq voice turn falls back to the regular provider when Groq refuses', async () => {
+  const calls = [];
+  globalThis.fetch = async (url, opts) => {
+    calls.push({ url, auth: opts.headers.Authorization, model: JSON.parse(opts.body).model });
+    if (url.startsWith('https://api.groq.com')) return Response.json({ error: { message: 'Rate limit reached' } }, { status: 429 });
+    return Response.json(response('Here is your day.'));
+  };
+  const progress = [];
+  const result = await AutonomousBrainAgent.execute('What is on today?', state(), 'or-key', 'anthropic/claude-sonnet-5.5',
+    { voice: true, chatProvider: GROQ, onProgress: m => progress.push(m) });
+  assert.equal(result.queryAnswer, 'Here is your day.');
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].url, /openrouter\.ai/);
+  assert.equal(calls[1].auth, 'Bearer or-key');
+  assert.equal(calls[1].model, 'anthropic/claude-sonnet-5.5');
+  assert.ok(progress.some(p => /Groq is busy/.test(p)));
+});
+
+test('load_tools adds a tool to a compact turn from the next step', async () => {
+  const bodies = [];
+  const replies = [response(null, [call('load_tools', { tools: ['create_note'] })]), response('Ready.')];
+  globalThis.fetch = async (_url, opts) => { bodies.push(JSON.parse(opts.body)); return Response.json(replies.shift()); };
+  await AutonomousBrainAgent.execute('Make a note about the lab', state(), 'or-key', 'x/y', { voice: true, chatProvider: GROQ });
+  const names = b => b.tools.map(t => t.function.name);
+  assert.ok(!names(bodies[0]).includes('create_note'));
+  assert.ok(names(bodies[0]).find(n => n === 'load_tools'));
+  assert.ok(names(bodies[1]).includes('create_note'), 'loaded for the next step');
+});

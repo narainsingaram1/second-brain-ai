@@ -19,19 +19,23 @@ export interface IrisVoicePrefs {
   autoSendSilence: boolean;
   silenceMs: number;
   handsFreeLoop: boolean;
+  /** Keep listening while Iris talks, and stop her when the user starts speaking. */
+  bargeIn: boolean;
 }
 
 const PREFS_KEY = "synapse.iris.voicePrefs";
 
 /** Fast, free models that answer quickly enough for a spoken back-and-forth ("" = the chat model). */
 export const VOICE_MODELS = [
+  { id: "groq", name: "Groq", desc: "Free, near-instant (your free key)" },
   { id: "nvidia/nemotron-3.5-lightning:free", name: "Nemotron 3.5 Lightning", desc: "Free, built for speed" },
   { id: "google/gemma-4-26b-a4b-it:free", name: "Gemma 4 26B", desc: "Free, quick" },
   { id: "google/gemini-3.8-flash", name: "Gemini 3.8 Flash", desc: "Very fast, low cost" },
   { id: "anthropic/claude-haiku-5.5", name: "Claude Haiku 5.5", desc: "Fast, low cost" },
   { id: "", name: "Same as chat", desc: "Slower, deepest answers" },
 ] as const;
-export const DEFAULT_VOICE_MODEL = VOICE_MODELS[0].id;
+/** Works with no setup; Groq needs the user's own key first. */
+export const DEFAULT_VOICE_MODEL = "nvidia/nemotron-3.5-lightning:free";
 
 export const DEFAULT_IRIS_VOICE_PREFS: IrisVoicePrefs = {
   voiceMode: "always",
@@ -39,11 +43,14 @@ export const DEFAULT_IRIS_VOICE_PREFS: IrisVoicePrefs = {
   neuralVoice: DEFAULT_NEURAL_VOICE,
   voiceName: "",
   voiceModel: DEFAULT_VOICE_MODEL,
-  rate: 1.02,
+  rate: 1,
   autoSendSilence: true,
-  silenceMs: 1250,
+  silenceMs: 800,
   handsFreeLoop: true,
+  bargeIn: true,
 };
+/** The pause the first voice mode waited for; saved preferences still carrying it move to the quicker default. */
+const OLD_DEFAULT_SILENCE_MS = 1250;
 
 const VALID_MODES = new Set<IrisVoiceMode>(["always", "mic", "off"]);
 
@@ -62,7 +69,7 @@ export function clampSpeechRate(rate: unknown): number {
 export function clampSilenceMs(ms: unknown): number {
   const n = typeof ms === "number" ? ms : Number(ms);
   if (!Number.isFinite(n)) return DEFAULT_IRIS_VOICE_PREFS.silenceMs;
-  return Math.min(3000, Math.max(800, Math.round(n / 100) * 100));
+  return Math.min(3000, Math.max(500, Math.round(n / 100) * 100));
 }
 
 export function loadIrisVoicePrefs(): IrisVoicePrefs {
@@ -83,11 +90,14 @@ export function loadIrisVoicePrefs(): IrisVoicePrefs {
         typeof parsed.autoSendSilence === "boolean"
           ? parsed.autoSendSilence
           : DEFAULT_IRIS_VOICE_PREFS.autoSendSilence,
-      silenceMs: clampSilenceMs(parsed.silenceMs),
+      silenceMs: parsed.silenceMs === OLD_DEFAULT_SILENCE_MS
+        ? DEFAULT_IRIS_VOICE_PREFS.silenceMs
+        : clampSilenceMs(parsed.silenceMs),
       handsFreeLoop:
         typeof parsed.handsFreeLoop === "boolean"
           ? parsed.handsFreeLoop
           : DEFAULT_IRIS_VOICE_PREFS.handsFreeLoop,
+      bargeIn: typeof parsed.bargeIn === "boolean" ? parsed.bargeIn : DEFAULT_IRIS_VOICE_PREFS.bargeIn,
     };
   } catch {
     return { ...DEFAULT_IRIS_VOICE_PREFS };
@@ -105,6 +115,7 @@ export function saveIrisVoicePrefs(prefs: IrisVoicePrefs): IrisVoicePrefs {
     autoSendSilence: Boolean(prefs.autoSendSilence),
     silenceMs: clampSilenceMs(prefs.silenceMs),
     handsFreeLoop: Boolean(prefs.handsFreeLoop),
+    bargeIn: prefs.bargeIn !== false,
   };
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(normalized));
@@ -292,7 +303,8 @@ export function pickPreferredVoice<T extends VoiceLike>(voices: T[], preferredNa
 }
 
 const CLAUSE_BREAK = /[,;:\u2014\u2013]\s|\s-\s/g;
-const LONG_CHUNK = 220;
+/** Longest spoken line: short lines start sooner and read better as subtitles. */
+const LONG_CHUNK = 140;
 
 /** Splits a long sentence at clause breaks so each spoken piece stays short (faster to synthesize, easier to read). */
 function splitLong(sentence: string): string[] {

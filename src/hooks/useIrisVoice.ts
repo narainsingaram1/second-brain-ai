@@ -23,6 +23,7 @@ import {
   pickPreferredVoice,
   saveIrisVoicePrefs,
 } from "../utils/irisVoice";
+import { speakable } from "../utils/speakable";
 
 export type IrisVoiceStatus = "idle" | "listening" | "transcribing" | "speaking";
 
@@ -43,9 +44,16 @@ export interface UseIrisVoiceOptions {
   active?: boolean;
   onTranscriptCommit?: (text: string, viaMic: boolean) => void;
   onSpeakComplete?: () => void;
+  /** The user started talking over Iris; she has stopped and is listening. */
+  onBargeIn?: () => void;
 }
 
 const BAND_COUNT = 24;
+/** Words, lowercased without punctuation, for telling the user's speech apart from Iris's own echo. */
+function wordsOf(text: string): string[] {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, " ").split(/\s+/).filter(Boolean);
+}
+
 /** Browser voices speak about this many characters per second at rate 1. */
 const BROWSER_CHARS_PER_SECOND = 14.5;
 
@@ -97,6 +105,7 @@ export function useIrisVoice({
   active = false,
   onTranscriptCommit,
   onSpeakComplete,
+  onBargeIn,
 }: UseIrisVoiceOptions) {
   const [prefs, setPrefsState] = useState<IrisVoicePrefs>(loadIrisVoicePrefs);
   const prefsRef = useRef(prefs);
@@ -138,6 +147,10 @@ export function useIrisVoice({
   onCommitRef.current = onTranscriptCommit;
   const onSpeakCompleteRef = useRef(onSpeakComplete);
   onSpeakCompleteRef.current = onSpeakComplete;
+  const onBargeInRef = useRef(onBargeIn);
+  onBargeInRef.current = onBargeIn;
+  const activeRef = useRef(active);
+  activeRef.current = active;
 
   const browserTts = typeof window !== "undefined" && "speechSynthesis" in window;
   const neuralSupported = neuralVoiceSupported();
@@ -202,6 +215,13 @@ export function useIrisVoice({
   const playAnalyserRef = useRef<AnalyserNode | null>(null);
   const playSourceRef = useRef<AudioBufferSourceNode | null>(null);
   const finishPlaybackRef = useRef<(() => void) | null>(null);
+  // --- Barge-in: a recognizer that runs while Iris speaks ---
+  const bargeRecRef = useRef<any>(null);
+  /** What Iris has said recently, to ignore her own voice picked up by the mic. */
+  const recentSpeechRef = useRef<string[]>([]);
+  /** Words the user said over Iris; they start the next transcript. */
+  const prefixRef = useRef("");
+  const startListeningRef = useRef<((prefix?: string) => Promise<void>) | null>(null);
 
   const stopMeter = useCallback(() => {
     if (rafRef.current) {
@@ -331,7 +351,68 @@ export function useIrisVoice({
     [stopSpeakMeter],
   );
 
+  const stopBargeIn = useCallback(() => {
+    const rec = bargeRecRef.current;
+    bargeRecRef.current = null;
+    if (!rec) return;
+    rec.onresult = null;
+    rec.onend = null;
+    rec.onerror = null;
+    try {
+      rec.abort();
+    } catch {
+      /* Already stopped */
+    }
+  }, []);
+
+  const startBargeIn = useCallback(() => {
+    if (bargeRecRef.current || !prefsRef.current.bargeIn || !activeRef.current) return;
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) return;
+    let rec: any;
+    try {
+      rec = new Ctor();
+    } catch {
+      return;
+    }
+    rec.lang = navigator.language || "en-US";
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.onresult = (event: any) => {
+      if (bargeRecRef.current !== rec) return;
+      let heard = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) heard += ` ${event.results[i][0]?.transcript || ""}`;
+      const words = wordsOf(heard);
+      if (words.length < 2) return;
+      // The mic also hears Iris. Only words she hasn't just said count as the user talking.
+      const said = new Set(recentSpeechRef.current.flatMap(wordsOf));
+      const fresh = words.filter((w) => !said.has(w));
+      if (fresh.length < 2 || fresh.length / words.length < 0.6) return;
+      stopBargeIn();
+      stopSpeakingRef.current?.();
+      onBargeInRef.current?.();
+      // Give the recognizer a moment to release the mic before the real listening session starts.
+      window.setTimeout(() => void startListeningRef.current?.(heard.trim()), 120);
+    };
+    rec.onerror = () => {};
+    rec.onend = () => {
+      if (bargeRecRef.current !== rec) return;
+      bargeRecRef.current = null;
+      // Browsers end recognition after a while; keep it going for as long as Iris is talking.
+      if (playingRef.current || queueRef.current.length) window.setTimeout(startBargeIn, 50);
+    };
+    bargeRecRef.current = rec;
+    try {
+      rec.start();
+    } catch {
+      bargeRecRef.current = null;
+    }
+  }, [stopBargeIn]);
+
+  const stopSpeakingRef = useRef<(() => void) | null>(null);
+
   const stopSpeaking = useCallback(() => {
+    stopBargeIn();
     speakGenRef.current++;
     queueRef.current = [];
     streamTtsRef.current = null;
@@ -363,7 +444,8 @@ export function useIrisVoice({
     if (statusRef.current === "speaking") {
       setStatusBoth("idle");
     }
-  }, [browserTts, setStatusBoth, stopSpeakMeter]);
+  }, [browserTts, setStatusBoth, stopBargeIn, stopSpeakMeter]);
+  stopSpeakingRef.current = stopSpeaking;
 
   /** Plays neural audio; resolves when it ends (or is interrupted). */
   const playAudio = useCallback(
@@ -440,11 +522,12 @@ export function useIrisVoice({
       stopSpeakMeter();
       if (statusRef.current === "speaking") setStatusBoth("idle");
       if (stream && !stream.finalized) return; // More of the reply is still streaming in.
+      stopBargeIn();
       setSpeakingMessageId(null);
       setSpeechActive(false);
       onSpeakCompleteRef.current?.();
     },
-    [setStatusBoth, stopSpeakMeter],
+    [setStatusBoth, stopBargeIn, stopSpeakMeter],
   );
 
   const pump = useCallback(async () => {
@@ -465,6 +548,8 @@ export function useIrisVoice({
       setStatusBoth("speaking");
       if (segment.messageId) setSpeakingMessageId(segment.messageId);
       startSpeakMeter(!!audio);
+      recentSpeechRef.current = [...recentSpeechRef.current.slice(-3), segment.text];
+      startBargeIn();
       setCaptions((prev) => [
         ...prev.map((c) => (c.state === "speaking" ? { ...c, state: "done" as const } : c)),
         {
@@ -485,14 +570,17 @@ export function useIrisVoice({
     playingRef.current = false;
     if (queueRef.current.length) void pump();
     else finishIfDrained(gen);
-  }, [browserTts, finishIfDrained, playAudio, playBrowser, setStatusBoth, startSpeakMeter]);
+  }, [browserTts, finishIfDrained, playAudio, playBrowser, setStatusBoth, startBargeIn, startSpeakMeter]);
 
   const enqueue = useCallback(
     (chunks: string[], messageId: string | null, gen: number) => {
       if (!ttsSupported || !chunks.length) return;
       const useNeural =
         prefsRef.current.engine === "neural" && neuralSupported && getNeuralVoiceState().status !== "error";
-      for (const text of chunks) {
+      for (const chunk of chunks) {
+        // Said the way a person would say it; the subtitle shows the same words.
+        const text = speakable(chunk);
+        if (!text) continue;
         const segment: Segment = { id: ++segmentIdRef.current, text, gen, messageId };
         if (useNeural) {
           segment.audio = synthesizeNeural(text, prefsRef.current.neuralVoice, prefsRef.current.rate).catch(
@@ -684,10 +772,11 @@ export function useIrisVoice({
     [releaseMicResources, setStatusBoth, transcribeFallbackAudio],
   );
 
-  const startListening = useCallback(async () => {
+  const startListening = useCallback(async (prefix?: string) => {
     setError("");
     stopSpeaking();
     primeAudio();
+    const seed = typeof prefix === "string" ? prefix.trim() : "";
     transcribeAbortRef.current?.abort();
 
     if (statusRef.current === "listening") {
@@ -696,11 +785,12 @@ export function useIrisVoice({
     }
 
     const session = ++listenSessionRef.current;
-    finalRef.current = "";
+    prefixRef.current = seed;
+    finalRef.current = seed;
     interimRef.current = "";
-    setFinalTranscript("");
+    setFinalTranscript(seed);
     setInterimTranscript("");
-    heardSpeechRef.current = false;
+    heardSpeechRef.current = !!seed;
     lastSpeechAtRef.current = Date.now();
     commitOnStopRef.current = true;
     pcmChunksRef.current = [];
@@ -819,9 +909,11 @@ export function useIrisVoice({
             heardSpeechRef.current = true;
             lastSpeechAtRef.current = Date.now();
           }
-          finalRef.current = finals;
+          // Words the user said over Iris (barge-in) lead the transcript.
+          const allFinals = [prefixRef.current, finals].filter(Boolean).join(" ");
+          finalRef.current = allFinals;
           interimRef.current = interims;
-          setFinalTranscript(finals);
+          setFinalTranscript(allFinals);
           setInterimTranscript(interims);
         };
 
@@ -892,6 +984,7 @@ export function useIrisVoice({
       }
     }, 60);
   }, [hasAudioInput, primeAudio, releaseMicResources, setStatusBoth, stopListening, stopSpeaking]);
+  startListeningRef.current = startListening;
 
   const cancelListening = useCallback(() => {
     listenSessionRef.current++;

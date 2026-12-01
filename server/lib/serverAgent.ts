@@ -48,6 +48,8 @@ export interface AgentRequest {
   askBeforeChanges?: boolean;
   /** Tools this turn may not use. */
   excludeTools?: string[];
+  /** The reply will be spoken aloud (Iris voice mode). */
+  voice?: boolean;
   /** Learn memories from the exchange afterwards (default true). Off for routines: the request is not the user's own words. */
   learn?: boolean;
   /** Limits for the turn, when they differ from a conversation's. */
@@ -131,6 +133,7 @@ export async function runServerAgent(store: ServerStore, key: string, input: Age
     channelNote: input.channelNote,
     providerBase: input.providerBase,
     excludeTools: input.excludeTools,
+    voice: input.voice,
     budget: input.budget,
     externalTools: combineToolsets(web ? webToolset(web, key, state.selectedModel, input.providerBase) : undefined, externalTools),
     retrieval: {

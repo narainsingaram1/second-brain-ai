@@ -43,7 +43,7 @@ export function parseAgentRequest(body: Record<string, unknown>): AgentRequest {
     temporary: body.temporary === true,
     timeZone: validTimeZone(body.timeZone),
     providerBase: text(body.providerBase, 300),
-    ...(body.voice === true ? { channelNote: IRIS_VOICE_CHANNEL_NOTE, excludeTools: VOICE_EXCLUDED_TOOLS } : {}),
+    ...(body.voice === true ? { voice: true, channelNote: IRIS_VOICE_CHANNEL_NOTE, excludeTools: VOICE_EXCLUDED_TOOLS } : {}),
   };
 }
 

@@ -8,7 +8,7 @@ interface IrisSubtitlesProps {
 }
 
 /** How many earlier lines stay on screen above the one being spoken. */
-const HISTORY = 2;
+const HISTORY = 1;
 
 /**
  * Live subtitles for Iris's voice. Each line mounts the moment its audio starts, and its words reveal on a CSS

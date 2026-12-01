@@ -15,7 +15,6 @@ import {
   Keyboard,
   MessageCircle,
   Mic,
-  MicOff,
   RotateCcw,
   SlidersHorizontal,
   Volume2,
@@ -29,6 +28,8 @@ import { type IrisVoiceMode, VOICE_MODELS } from "../utils/irisVoice";
 import { NEURAL_VOICES } from "../services/neuralVoice";
 import { DEFAULT_PROVIDER_BASE, providerBase } from "../services/providerTransport";
 import { IrisSubtitles } from "./IrisSubtitles";
+import { GroqVoiceSettings } from "./GroqVoiceSettings";
+import { GROQ_BASE, GROQ_VOICE_MODEL, getGroqKey, getGroqModel } from "../services/groq";
 import type { ChatSource } from "../utils/chatPresentation";
 import { repairLeakedToolCalls } from "../utils/irisUi";
 import { DialogBackdrop } from "./workspace/DialogBackdrop";
@@ -106,6 +107,13 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
       if (!isOpenRef.current || !text.trim()) return;
       void runPromptRef.current(text.trim(), true);
     },
+    onBargeIn: () => {
+      // The user talked over Iris: drop the rest of this reply and let them speak.
+      shouldSpeakTurnRef.current = false;
+      setVoiceTurn(false);
+      window.clearTimeout(handsFreeTimer.current);
+      if (conversationRef.current.busy) conversationRef.current.stop();
+    },
     onSpeakComplete: () => {
       const v = voiceRef.current;
       const c = conversationRef.current;
@@ -122,7 +130,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
           if (isOpenRef.current && current?.prefs.handsFreeLoop && current.status === "idle" && !conversationRef.current.busy && !inputRef.current) {
             void voiceRef.current?.startListening();
           }
-        }, 280);
+        }, 100);
       }
     },
   });
@@ -145,13 +153,17 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
       setVoiceTurn(willSpeak);
       voice.clearCaptions();
       if (willSpeak) voice.primeAudio();
-      // Voice turns use a fast model; another provider's model names may differ, so it keeps the chat model there.
-      const voiceModel = willSpeak && providerBase() === DEFAULT_PROVIDER_BASE ? voice.prefs.voiceModel : "";
+      // Voice turns use a fast model. Groq runs on the user's own key (falling back to the chat model); an OpenRouter
+      // model is only used with OpenRouter, since another provider's model names may differ.
+      const groqKey = willSpeak && voice.prefs.voiceModel === GROQ_VOICE_MODEL ? getGroqKey() : "";
+      const voiceModel = willSpeak && !groqKey && voice.prefs.voiceModel !== GROQ_VOICE_MODEL
+        && providerBase() === DEFAULT_PROVIDER_BASE ? voice.prefs.voiceModel : "";
 
       try {
         await conversation.run(prompt, {
           ...(willSpeak ? { voice: true } : {}),
           ...(voiceModel ? { model: voiceModel } : {}),
+          ...(groqKey ? { chatProvider: { base: GROQ_BASE, key: groqKey, model: getGroqModel(), lean: true, label: "Groq" } } : {}),
         });
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not complete request.");
@@ -540,6 +552,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                     </select>
                   </label>
 
+                  {voice.prefs.voiceModel === GROQ_VOICE_MODEL && <GroqVoiceSettings />}
+
                   <label className="iris-popover-field">
                     <div className="flex items-center justify-between">
                       <span>Speed</span>
@@ -564,6 +578,15 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                       onChange={(e) => voice.updatePrefs({ handsFreeLoop: e.target.checked })}
                     />
                     <span>Continuous hands-free conversation</span>
+                  </label>
+
+                  <label className="iris-popover-check">
+                    <input
+                      type="checkbox"
+                      checked={voice.prefs.bargeIn}
+                      onChange={(e) => voice.updatePrefs({ bargeIn: e.target.checked })}
+                    />
+                    <span>Interrupt Iris by talking</span>
                   </label>
 
                   <label className="iris-popover-check">
@@ -765,10 +788,10 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
               className={`iris-ctrl-primary ${voice.isListening ? "is-listening" : ""}`}
               onClick={handleMicToggle}
               disabled={conversation.busy || voice.isTranscribing}
-              aria-label={voice.isListening ? "Send recording" : "Start microphone"}
-              title={voice.isListening ? "Send recording" : "Start microphone"}
+              aria-label={voice.isListening ? "Send now" : "Talk"}
+              title={voice.isListening ? "Send now (or just pause)" : "Talk"}
             >
-              {voice.isListening ? <Mic size={22} /> : <MicOff size={22} />}
+              <Mic size={22} />
             </button>
 
             <button

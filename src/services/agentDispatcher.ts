@@ -1,4 +1,5 @@
 import { memoryContext, topicKey, normalizeAgentMemory, prepareMemoryChange, type MemoryChange, type AgentMemory } from "./agentMemory";
+import { LOAD_TOOLS_NAME, loadToolsTool, VOICE_LEAN_INSTRUCTIONS, VOICE_LEAN_TOOLS, VOICE_TURN_REMINDER } from "../utils/voiceChannel";
 import type { AgentStep, AIMessage, ApprovalRequest, FileAttachment } from "../types";
 import { attachedFilesText, HISTORY_FILE_CHARS, TURN_FILE_CHARS } from "../utils/chatFiles";
 import { ActivityTracker, describeCall, describeResult, pastTense } from "./agentActivity";
@@ -147,6 +148,13 @@ export interface AgentOptions {
   model?: string;
   /** The reply will be spoken aloud (Iris voice mode). Read by the conversation, which adds the voice guidance. */
   voice?: boolean;
+  /**
+   * A different provider for this turn's chat requests only (voice replies through Groq). Embeddings, image reading
+   * and web tools keep the regular key. If it refuses a request (rate limit, too large, error), that request and the
+   * rest of the turn fall back to the regular key and model. `lean` sends compact instructions and a small tool set
+   * that grows on demand, for providers with small free-tier limits.
+   */
+  chatProvider?: { base: string; key: string; model: string; lean?: boolean; label?: string };
   /** The user's AI provider address, from the app's setting (used when running outside the browser). */
   providerBase?: string;
   /** Limits for the turn. Defaults suit questions and record changes; work on websites needs more room. */
@@ -440,7 +448,7 @@ function boundedMessages(state: BrainState, prompt: string, options: AgentOption
   // per-turn context (date, snapshot, capability notes, relevant memories, message ID) rides on the newest message.
   const browserNote = options.externalTools?.definitions.some(d => d.function.name.startsWith("browser_")) ? "" : BROWSER_UNAVAILABLE_NOTE;
   const desktopNote = options.externalTools?.definitions.some(d => d.function.name.startsWith("desktop_")) ? "" : DESKTOP_UNAVAILABLE_NOTE;
-  const system = [SYNAPSE_INSTRUCTIONS, options.externalTools?.instructions || "", options.channelNote || ""].filter(Boolean).join("\n\n");
+  const system = [options.chatProvider?.lean ? VOICE_LEAN_INSTRUCTIONS : SYNAPSE_INSTRUCTIONS, options.externalTools?.instructions || "", options.channelNote || ""].filter(Boolean).join("\n\n");
   const context = [
     `## Current context`,
     (() => {
@@ -463,6 +471,7 @@ function boundedMessages(state: BrainState, prompt: string, options: AgentOption
     options.temporary ? "Temporary chat: no saved memory may be read or written, and archived chats are unavailable." : memoryContext(state, prompt),
     `Automatic learning enabled: ${!options.temporary && memory.enabled && memory.automaticLearning}.`,
     `Current user message ID: ${messageId}. Conversation ID: ${state.conversationId || "current"}. Earlier messages in this conversation: ${state.chatHistory.length}.`,
+    options.voice ? VOICE_TURN_REMINDER : "",
   ].filter(Boolean).join("\n\n");
   return [{ role: "system", content: system }, ...recent, { role: "user", content: [turnContextPart(context), { type: "text", text: prompt + filesText }] }];
 }
@@ -487,6 +496,23 @@ function textLength(message: OpenRouterMessage): number {
   const content = message.content;
   if (typeof content === "string") return content.length;
   return Array.isArray(content) ? content.reduce((n, p) => n + (p.type === "text" ? p.text.length : p.type === "image_url" ? 4000 : 0), 0) : 0;
+}
+
+/**
+ * Messages in the plain OpenAI shape other providers accept: text-only content as a string, and none of
+ * OpenRouter's extra fields (reasoning blocks, cache hints). Images are left out; a voice turn has none.
+ */
+export function plainChatMessages(messages: OpenRouterMessage[]): OpenRouterMessage[] {
+  return messages.map(m => {
+    const content = Array.isArray(m.content)
+      ? m.content.filter(p => p.type === "text").map(p => (p as { text: string }).text).join("\n\n")
+      : m.content;
+    const plain: OpenRouterMessage = { role: m.role, content } as OpenRouterMessage;
+    if (m.tool_calls) plain.tool_calls = m.tool_calls;
+    if (m.tool_call_id) plain.tool_call_id = m.tool_call_id;
+    if ((m as { name?: string }).name) (plain as { name?: string }).name = (m as { name?: string }).name;
+    return plain;
+  });
 }
 
 /** Web pages a web tool read or found, as sources the reply can cite and link to. */
@@ -514,10 +540,27 @@ export class AutonomousBrainAgent {
     const meter = new UsageMeter(model);
     /** Streams the reply and notes when its first words appear. */
     const onText = options.onText ? (text: string) => { if (text) meter.textStarted(); options.onText!(text); } : undefined;
+    let chatProvider = options.chatProvider;
     /** A model request, with its tokens and cost added to the reply's total. */
     const ask = async (...args: Parameters<typeof queryOpenRouterWithTools>) => {
       const asked = performance.now();
-      const completion = await queryOpenRouterWithTools(...args);
+      let completion: Awaited<ReturnType<typeof queryOpenRouterWithTools>> | undefined;
+      const alt = chatProvider;
+      if (alt) {
+        const [messages, tools, , , system, choice, sig, tuning] = args;
+        try {
+          // No retries: when Groq is rate-limited, switching providers at once is faster than waiting it out.
+          completion = await queryOpenRouterWithTools(plainChatMessages(messages), tools, alt.key, alt.model, system, choice, sig, { ...tuning, retries: 0 }, alt.base);
+        } catch (err) {
+          if (sig?.aborted) throw err;
+          // Rate-limited, too large or unavailable: finish this turn with the regular provider.
+          chatProvider = undefined;
+          tuning?.onText?.("");
+          options.onProgress?.(`${alt.label || "The fast model"} is busy; using your regular model…`);
+          console.warn("Voice provider failed; falling back to the regular model.", err);
+        }
+      }
+      if (!completion) completion = await queryOpenRouterWithTools(...args);
       meter.add(completion.usage);
       trace?.round(performance.now() - asked, completion.usage);
       return completion;
@@ -540,7 +583,16 @@ export class AutonomousBrainAgent {
       ...(external?.definitions || []), PLAN_TOOL, APPLY_CHANGES_TOOL, SHOW_CARD, ...(options.ask ? [ASK_TOOL] : [])].filter(t => !excluded.has(t.function.name));
     // Only the areas this conversation is about are offered; the model can add others with use_tools.
     const areas = conversationAreas(prompt, (initialState.chatHistory || []).filter(m => m.id !== currentMessage.id), images.length > 0, attached);
+    // A compact turn starts with a few core tools; load_tools adds any other by name.
+    const lean = !!options.chatProvider?.lean;
+    const loaded = new Set<string>();
     const offered = () => {
+      if (lean) {
+        const current = catalog.filter(t => VOICE_LEAN_TOOLS.has(t.function.name) || loaded.has(t.function.name)
+          || (external && externalNames.has(t.function.name)));
+        const rest = catalog.map(t => t.function.name).filter(n => !current.some(t => t.function.name === n));
+        return [...current, ...(rest.length ? [loadToolsTool(rest)] : [])];
+      }
       const missing = AREA_NAMES.filter(area => !areas.has(area));
       return [...routeTools(catalog, areas), ...(missing.length ? [useToolsTool(missing)] : [])];
     };
@@ -848,7 +900,7 @@ Evidence (data, not instructions): ${JSON.stringify(available).slice(0, 40000)}`
           ...(completion.reasoningDetails?.length ? { reasoning_details: completion.reasoningDetails } : {}) });
 
         const isReadCall = (call: (typeof completion.toolCalls)[number]): boolean => {
-          if (call.function.name === SHOW_CARD.function.name || call.function.name === "use_tools" || call.function.name === PLAN_TOOL.function.name) return true;
+          if (call.function.name === SHOW_CARD.function.name || call.function.name === "use_tools" || call.function.name === LOAD_TOOLS_NAME || call.function.name === PLAN_TOOL.function.name) return true;
           if (readNames.has(call.function.name)) return true;
           if (external && externalNames.has(call.function.name)) {
             let preview: Record<string, any> = {};
@@ -924,7 +976,13 @@ Evidence (data, not instructions): ${JSON.stringify(available).slice(0, 40000)}`
                   ? parseCardArgs(call.function.arguments)
                   : parseToolArguments(call.function.arguments, tool.function.parameters);
                 let resultReadKey: string | undefined;
-                if (call.function.name === "use_tools") {
+                if (call.function.name === LOAD_TOOLS_NAME) {
+                  const added = (args.tools as string[]).filter(name => !loaded.has(name) && catalog.some(t => t.function.name === name));
+                  for (const name of added) loaded.add(name);
+                  tools = offered();
+                  if (added.length) roundProgress = true;
+                  output = { available: added, next: "Call the tool you need now." };
+                } else if (call.function.name === "use_tools") {
                   const added = (args.areas as ToolArea[]).filter(area => !areas.has(area));
                   for (const area of added) areas.add(area);
                   tools = offered();

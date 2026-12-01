@@ -24,7 +24,7 @@
     radial-gradient(ellipse 60% 38% at 83% 20%, #bfd5dda6, transparent),
     linear-gradient(128deg, #f3f7f4, #e6efea 50%, #e5eef0);
   --iris-orb-light: rgb(66 175 140 / .3);
-  --iris-voice-glass: radial-gradient(ellipse at 50% 46%, rgb(225 245 234 / .77), rgb(238 246 241 / .88) 70%);
+  --iris-voice-glass: radial-gradient(ellipse at 50% 46%, rgb(225 245 234 / .94), rgb(238 246 241 / .97) 70%);
 }
 
 :root.dark {
@@ -50,7 +50,7 @@
   --iris-sheen: rgb(204 241 230 / .13);
   --iris-grain-opacity: .10;
   --iris-orb-light: rgb(95 207 173 / .43);
-  --iris-voice-glass: radial-gradient(ellipse at 46% 42%, rgb(16 38 36 / .50), rgb(9 21 24 / .79) 79%);
+  --iris-voice-glass: radial-gradient(ellipse at 46% 42%, rgb(16 38 36 / .86), rgb(9 21 24 / .95) 79%);
   --iris-atmosphere:
     radial-gradient(ellipse 52% 35% at 33% 80%, #709c6566, transparent 94%),
     radial-gradient(ellipse 49% 41% at 19% 77%, #397e716d, transparent),

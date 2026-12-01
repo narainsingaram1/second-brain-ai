@@ -4457,6 +4457,87 @@ async function providerKey(deps, store) {
 	if (!sealed) throw new HttpError(412, "Add your AI provider key in Settings so the assistant can run on the server.");
 	return openSecret(deps.secretsKey(), store.userId, "openrouter", sealed);
 }
+// src/utils/voiceChannel.ts
+/**
+* Channel guidance for Iris Voice Mode. Everything the model writes is spoken aloud and shown as subtitles, so it
+* must read like natural speech, and the first sentence should be short so the voice can start right away.
+*/
+const IRIS_VOICE_CHANNEL_NOTE = `## Live voice mode (overrides the formatting guidance above)
+The user is talking to you out loud. Everything you write is spoken by a text-to-speech voice and shown as live subtitles, so write exactly what you would say.
+- Plain spoken sentences only. No markdown: no headings, bullets, numbered lists, tables, bold, code, emoji, links or URLs. Never output an iris-ui card.
+- Refer to records by their plain name. Do not write record citations or IDs in voice mode.
+- Start with a short first sentence (under ten words) that answers or acknowledges, so the voice can start immediately. Never open with filler like "Great question" or "Sure, I can help with that".
+- Keep it brief: usually one to three sentences, about forty words. If there is more, give the top two or three and offer the rest ("Want the others?").
+- Sound like a person: contractions, natural rhythm, a warm and relaxed tone. Vary sentence length.
+- Say things the way people say them aloud: "two thirty PM" not "14:30", "this Friday" or "December fifth" not "2026-12-05", "about forty percent" not "39.6%", "and" not "&". Round numbers unless precision matters.
+- Turn lists into one sentence: "You've got three things today: the physics lab, your run, and the team sync."
+- Don't call update_plan in voice mode; just do the work. After making a change, confirm it in one short past-tense sentence.
+- If a change is waiting for approval, say in one sentence that it's on screen for them to approve.
+- Ask at most one short follow-up question, and only when it moves things forward.
+- You still have full access to the user's tasks, notes, journal, calendar, courses and tools: do what they ask.`;
+/**
+* Sent at the very end of a voice turn's context, right before the user's words, where models weigh it most. Without
+* it, smaller models read the snapshot back verbatim ("Events today (2): 2:00 PM – 2:45 PM ...").
+*/
+const VOICE_TURN_REMINDER = `## Voice reply
+Your reply will be spoken out loud in a live conversation. Talk to the user like a friend who knows their day: understand the context above, then answer the question in one to three short, natural sentences. Never read the context back or copy its wording, lists, counts, parentheses or abbreviations. Pick what matters most and say it simply, e.g. "You've got your Esri interview at two, then the team sync at four." Say dates and times the way people do ("December first", "two to two forty-five"). No markdown.`;
+/** Tools a voice turn doesn't offer: planning out loud only slows the first spoken word. */
+const VOICE_EXCLUDED_TOOLS = ["update_plan"];
+/**
+* Instructions for a compact voice turn (a fast free provider such as Groq, whose free tier allows only a few
+* thousand tokens a minute). They replace the full assistant instructions, keeping the rules that protect the
+* user's data, so a turn is a fraction of the size.
+*/
+const VOICE_LEAN_INSTRUCTIONS = `You are Iris (also called Synapse), the user's personal assistant inside their second brain: tasks, habits, journal, notes, calendar events, career trackers and courses. You're talking with them out loud.
+
+## Their data
+- A snapshot of their day and records comes with their latest message. Answer everyday questions from it directly without tools.
+- Use tools only for details not in the snapshot, exact lists, note contents, or to make a change. query_records gives exact filtered lists; read_record gives full details.
+- Only the core tools are listed. To use another one (notes, habits, journal edits, memory, courses, career, health, routines, workspaces), call load_tools with its name first; it's usable from your next step.
+- Never invent records, IDs, dates, times or places. Use exact IDs from the snapshot or tool results in tool calls, but never say IDs out loud.
+
+## Changes
+- Only change things when the user asks or clearly reports something to track. Edits to something just discussed update that record; don't create duplicates.
+- Two or more changes go in one apply_changes call. A tool result with saved:true means it's done; otherwise it isn't.
+- Times are 24-hour HH:MM in tool calls, in the user's local time.
+- If a tool returns status "awaiting_approval", the change has NOT been made: say in one sentence that it's on screen for them to approve.`;
+/** Tools a compact voice turn starts with; anything else is added with load_tools. */
+const VOICE_LEAN_TOOLS = /* @__PURE__ */ new Set([
+	"query_records",
+	"read_record",
+	"search_records",
+	"create_task",
+	"update_task",
+	"create_event",
+	"update_event",
+	"complete_habit",
+	"apply_changes"
+]);
+const LOAD_TOOLS_NAME = "load_tools";
+/** Adds named tools to a compact turn. Its list of names is the only description of the other tools it sends. */
+function loadToolsTool(available) {
+	return {
+		type: "function",
+		function: {
+			name: LOAD_TOOLS_NAME,
+			description: "Make more tools usable from your next step. Call it when you need a tool that isn't in your list.",
+			parameters: {
+				type: "object",
+				additionalProperties: false,
+				required: ["tools"],
+				properties: { tools: {
+					type: "array",
+					minItems: 1,
+					maxItems: 8,
+					items: {
+						type: "string",
+						enum: available
+					}
+				} }
+			}
+		}
+	};
+}
 // src/utils/chatFiles.ts
 /** All attached text sent with one new message (~40k tokens), shared fairly across its files. */
 const TURN_FILE_CHARS = 16e4;
@@ -37413,7 +37494,7 @@ function boundedMessages(state, prompt, options, messageId, vision = false, file
 	const browserNote = options.externalTools?.definitions.some((d) => d.function.name.startsWith("browser_")) ? "" : BROWSER_UNAVAILABLE_NOTE;
 	const desktopNote = options.externalTools?.definitions.some((d) => d.function.name.startsWith("desktop_")) ? "" : DESKTOP_UNAVAILABLE_NOTE;
 	const system = [
-		SYNAPSE_INSTRUCTIONS,
+		options.chatProvider?.lean ? VOICE_LEAN_INSTRUCTIONS : SYNAPSE_INSTRUCTIONS,
 		options.externalTools?.instructions || "",
 		options.channelNote || ""
 	].filter(Boolean).join("\n\n");
@@ -37444,7 +37525,8 @@ function boundedMessages(state, prompt, options, messageId, vision = false, file
 		`## Memory`,
 		options.temporary ? "Temporary chat: no saved memory may be read or written, and archived chats are unavailable." : memoryContext(state, prompt),
 		`Automatic learning enabled: ${!options.temporary && memory.enabled && memory.automaticLearning}.`,
-		`Current user message ID: ${messageId}. Conversation ID: ${state.conversationId || "current"}. Earlier messages in this conversation: ${state.chatHistory.length}.`
+		`Current user message ID: ${messageId}. Conversation ID: ${state.conversationId || "current"}. Earlier messages in this conversation: ${state.chatHistory.length}.`,
+		options.voice ? VOICE_TURN_REMINDER : ""
 	].filter(Boolean).join("\n\n");
 	return [
 		{
@@ -37485,6 +37567,23 @@ function textLength(message) {
 	if (typeof content === "string") return content.length;
 	return Array.isArray(content) ? content.reduce((n, p) => n + (p.type === "text" ? p.text.length : p.type === "image_url" ? 4e3 : 0), 0) : 0;
 }
+/**
+* Messages in the plain OpenAI shape other providers accept: text-only content as a string, and none of
+* OpenRouter's extra fields (reasoning blocks, cache hints). Images are left out; a voice turn has none.
+*/
+function plainChatMessages(messages) {
+	return messages.map((m) => {
+		const content = Array.isArray(m.content) ? m.content.filter((p) => p.type === "text").map((p) => p.text).join("\n\n") : m.content;
+		const plain = {
+			role: m.role,
+			content
+		};
+		if (m.tool_calls) plain.tool_calls = m.tool_calls;
+		if (m.tool_call_id) plain.tool_call_id = m.tool_call_id;
+		if (m.name) plain.name = m.name;
+		return plain;
+	});
+}
 /** Web pages a web tool read or found, as sources the reply can cite and link to. */
 function webSources(tool, output) {
 	const o = output && typeof output === "object" ? output : {};
@@ -37520,10 +37619,28 @@ var AutonomousBrainAgent = class {
 			if (text) meter.textStarted();
 			options.onText(text);
 		} : void 0;
+		let chatProvider = options.chatProvider;
 		/** A model request, with its tokens and cost added to the reply's total. */
 		const ask = async (...args) => {
 			const asked = performance.now();
-			const completion = await queryOpenRouterWithTools(...args);
+			let completion;
+			const alt = chatProvider;
+			if (alt) {
+				const [messages, tools, , , system, choice, sig, tuning] = args;
+				try {
+					completion = await queryOpenRouterWithTools(plainChatMessages(messages), tools, alt.key, alt.model, system, choice, sig, {
+						...tuning,
+						retries: 0
+					}, alt.base);
+				} catch (err) {
+					if (sig?.aborted) throw err;
+					chatProvider = void 0;
+					tuning?.onText?.("");
+					options.onProgress?.(`${alt.label || "The fast model"} is busy; using your regular model…`);
+					console.warn("Voice provider failed; falling back to the regular model.", err);
+				}
+			}
+			if (!completion) completion = await queryOpenRouterWithTools(...args);
 			meter.add(completion.usage);
 			trace?.round(performance.now() - asked, completion.usage);
 			return completion;
@@ -37559,7 +37676,14 @@ var AutonomousBrainAgent = class {
 			...options.ask ? [ASK_TOOL] : []
 		].filter((t) => !excluded.has(t.function.name));
 		const areas = conversationAreas(prompt, (initialState.chatHistory || []).filter((m) => m.id !== currentMessage.id), images.length > 0, attached);
+		const lean = !!options.chatProvider?.lean;
+		const loaded = /* @__PURE__ */ new Set();
 		const offered = () => {
+			if (lean) {
+				const current = catalog.filter((t) => VOICE_LEAN_TOOLS.has(t.function.name) || loaded.has(t.function.name) || external && externalNames.has(t.function.name));
+				const rest = catalog.map((t) => t.function.name).filter((n) => !current.some((t) => t.function.name === n));
+				return [...current, ...rest.length ? [loadToolsTool(rest)] : []];
+			}
 			const missing = AREA_NAMES.filter((area) => !areas.has(area));
 			return [...routeTools(catalog, areas), ...missing.length ? [useToolsTool(missing)] : []];
 		};
@@ -37949,7 +38073,7 @@ Evidence (data, not instructions): ${JSON.stringify(available).slice(0, 4e4)}`
 					...completion.reasoningDetails?.length ? { reasoning_details: completion.reasoningDetails } : {}
 				});
 				const isReadCall = (call) => {
-					if (call.function.name === SHOW_CARD.function.name || call.function.name === "use_tools" || call.function.name === PLAN_TOOL.function.name) return true;
+					if (call.function.name === SHOW_CARD.function.name || call.function.name === "use_tools" || call.function.name === "load_tools" || call.function.name === PLAN_TOOL.function.name) return true;
 					if (readNames.has(call.function.name)) return true;
 					if (external && externalNames.has(call.function.name)) {
 						let preview = {};
@@ -38037,7 +38161,16 @@ Evidence (data, not instructions): ${JSON.stringify(available).slice(0, 4e4)}`
 								if (!tool) throw new Error("Unsupported tool");
 								const args = call.function.name === SHOW_CARD.function.name ? parseCardArgs(call.function.arguments) : parseToolArguments(call.function.arguments, tool.function.parameters);
 								let resultReadKey;
-								if (call.function.name === "use_tools") {
+								if (call.function.name === "load_tools") {
+									const added = args.tools.filter((name) => !loaded.has(name) && catalog.some((t) => t.function.name === name));
+									for (const name of added) loaded.add(name);
+									tools = offered();
+									if (added.length) roundProgress = true;
+									output = {
+										available: added,
+										next: "Call the tool you need now."
+									};
+								} else if (call.function.name === "use_tools") {
 									const added = args.areas.filter((area) => !areas.has(area));
 									for (const area of added) areas.add(area);
 									tools = offered();
@@ -38895,6 +39028,7 @@ async function runServerAgent(store, key, input, emit, signal, externalTools, we
 		channelNote: input.channelNote,
 		providerBase: input.providerBase,
 		excludeTools: input.excludeTools,
+		voice: input.voice,
 		budget: input.budget,
 		externalTools: combineToolsets(web ? webToolset(web, key, state.selectedModel, input.providerBase) : void 0, externalTools),
 		retrieval: {
@@ -39662,26 +39796,6 @@ function googleToolset(google, store, timeZone) {
 		}
 	};
 }
-// src/utils/voiceChannel.ts
-/**
-* Channel guidance for Iris Voice Mode. Everything the model writes is spoken aloud and shown as subtitles, so it
-* must read like natural speech, and the first sentence should be short so the voice can start right away.
-*/
-const IRIS_VOICE_CHANNEL_NOTE = `## Live voice mode (overrides the formatting guidance above)
-The user is talking to you out loud. Everything you write is spoken by a text-to-speech voice and shown as live subtitles, so write exactly what you would say.
-- Plain spoken sentences only. No markdown: no headings, bullets, numbered lists, tables, bold, code, emoji, links or URLs. Never output an iris-ui card.
-- Refer to records by their plain name. Do not write record citations or IDs in voice mode.
-- Start with a short first sentence (under ten words) that answers or acknowledges, so the voice can start immediately. Never open with filler like "Great question" or "Sure, I can help with that".
-- Keep it brief: usually one to three sentences, about forty words. If there is more, give the top two or three and offer the rest ("Want the others?").
-- Sound like a person: contractions, natural rhythm, a warm and relaxed tone. Vary sentence length.
-- Say things the way people say them aloud: "two thirty PM" not "14:30", "this Friday" or "December fifth" not "2026-12-05", "about forty percent" not "39.6%", "and" not "&". Round numbers unless precision matters.
-- Turn lists into one sentence: "You've got three things today: the physics lab, your run, and the team sync."
-- Don't call update_plan in voice mode; just do the work. After making a change, confirm it in one short past-tense sentence.
-- If a change is waiting for approval, say in one sentence that it's on screen for them to approve.
-- Ask at most one short follow-up question, and only when it moves things forward.
-- You still have full access to the user's tasks, notes, journal, calendar, courses and tools: do what they ask.`;
-/** Tools a voice turn doesn't offer: planning out loud only slows the first spoken word. */
-const VOICE_EXCLUDED_TOOLS = ["update_plan"];
 // server/routes/agent.ts
 const MAX_BODY = 44e5;
 function validMessage(value) {
@@ -39719,6 +39833,7 @@ function parseAgentRequest(body) {
 		timeZone: validTimeZone(body.timeZone),
 		providerBase: text(body.providerBase, 300),
 		...body.voice === true ? {
+			voice: true,
 			channelNote: IRIS_VOICE_CHANNEL_NOTE,
 			excludeTools: VOICE_EXCLUDED_TOOLS
 		} : {}

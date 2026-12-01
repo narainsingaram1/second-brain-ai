@@ -247,3 +247,49 @@ test("TopHeader exposes Voice and its Cmd+K shortcut", () => {
   assert.match(html, /aria-keyshortcuts="Meta\+K Control\+K"/);
   assert.doesNotMatch(html, /<kbd|>Chat<\//);
 });
+
+test("speakable says dates, times and shorthand the way people talk", async () => {
+  const { speakable } = await server.ssrLoadModule("/src/utils/speakable.ts");
+  const now = new Date("2026-12-01T12:00:00");
+  assert.equal(
+    speakable("Tuesday, Dec 1: Events today (2): 2:00 PM – 2:45 PM: Esri SDE Intern Interview with Krishaan & David (Hub Discovery).", now),
+    "Tuesday, December first, Events today, 2 PM to 2:45 PM, Esri SDE Intern Interview with Krishaan and David, Hub Discovery.",
+  );
+  assert.equal(speakable("Your exam is on 2026-12-05 at 14:30.", now), "Your exam is on December fifth at 2:30 PM.");
+  assert.equal(speakable("Tue, Dec 8 from 9am-11am w/ the team, approx. 2 hrs.", now),
+    "Tuesday, December eighth from 9 AM to 11 AM with the team, about 2 hours.");
+  assert.equal(speakable("Lunch at 12:00 PM, then gym Mon-Fri.", now), "Lunch at noon, then gym Monday to Friday.");
+  assert.equal(speakable("Office hours are 1 Dec at 4pm.", now), "Office hours are December first at 4 PM.");
+  assert.equal(speakable("You're 40% done, e.g. the lab.", now), "You're 40 percent done, for example, the lab.");
+  assert.equal(speakable("Plain sentences stay as they are.", now), "Plain sentences stay as they are.");
+});
+
+test("voice preferences move the old slow pause to the quicker default and keep barge-in on", () => {
+  const prev = globalThis.localStorage;
+  const store = new Map([["synapse.iris.voicePrefs", JSON.stringify({ silenceMs: 1250 })]]);
+  globalThis.localStorage = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, v) };
+  try {
+    const prefs = loadIrisVoicePrefs();
+    assert.equal(prefs.silenceMs, DEFAULT_IRIS_VOICE_PREFS.silenceMs);
+    assert.ok(prefs.silenceMs < 1000);
+    assert.equal(prefs.bargeIn, true);
+    saveIrisVoicePrefs({ ...prefs, bargeIn: false, silenceMs: 1500 });
+    assert.equal(loadIrisVoicePrefs().bargeIn, false);
+    assert.equal(loadIrisVoicePrefs().silenceMs, 1500, "a pause the user chose is kept");
+  } finally {
+    globalThis.localStorage = prev;
+  }
+});
+
+test("Groq helpers keep chat models, best first, and recognize keys", async () => {
+  const groq = await server.ssrLoadModule("/src/services/groq.ts");
+  const sorted = groq.sortGroqModels(["whisper-large-v3", "qwen/qwen3-32b", "llama-3.3-70b-versatile", "zeta-model",
+    "meta-llama/llama-4-scout-17b-16e-instruct", "playai-tts", "meta-llama/llama-guard-4-12b", "llama-3.3-70b-versatile"]);
+  assert.deepEqual(sorted, ["meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.3-70b-versatile", "qwen/qwen3-32b", "zeta-model"]);
+  assert.equal(groq.chooseGroqModel(sorted, "qwen/qwen3-32b"), "qwen/qwen3-32b", "a saved choice is kept");
+  assert.equal(groq.chooseGroqModel(sorted, "retired-model"), sorted[0], "a retired choice moves to the best available");
+  assert.equal(groq.looksLikeGroqKey("gsk_" + "a".repeat(40)), true);
+  assert.equal(groq.looksLikeGroqKey("sk-or-v1-abc"), false);
+  const { VOICE_MODELS } = await server.ssrLoadModule("/src/utils/irisVoice.ts");
+  assert.ok(VOICE_MODELS.some((m) => m.id === "groq"));
+});
