@@ -3,7 +3,7 @@ import "./memory.css";
 import { renameTaskIcon } from "./utils/taskAppearance";
 import { followSubsectionRename } from "./utils/study";
 import { authSession as managedAuthSession, localManagedUser, managedAuthEnabled } from "./services/managedAuth";
-import { cloudEnabled, cloudStatus, refreshCloud, REMOTE_CHANGE_EVENT } from "./services/cloudSync";
+import { cloudEnabled, cloudHasUnsavedChanges, cloudStatus, refreshCloud, REMOTE_CHANGE_EVENT } from "./services/cloudSync";
 import { useBrainConversation } from "./hooks/useBrainConversation";
 import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from "react";
 import { BrainState, Task, Habit, JournalEntry, KnowledgeItem, AuthSession, AuditLogEntry, TaskStatus, NoteFolder, CalendarEvent } from "./types";
@@ -286,8 +286,9 @@ export const App: React.FC = () => {
       const unsaved = !!pendingSave.current || savesInFlight.current > 0 || heldEdits;
       flushSave();
       if (unsaved && latestSaveState.current) writeEmergencySnapshot(latestSaveState.current);
-      // "Connecting…" with nothing edited is the cached copy still waiting for the cloud: nothing to lose.
-      if (cloudEnabled && (unsaved || !["Synced", "Connecting…"].includes(cloudStatus()))) {
+      // Prompt only for edits that would actually be lost. Sync status text (a sticky error, "Saving…") is not
+      // enough: that used to prompt on every reload until the next successful save.
+      if (cloudEnabled && (unsaved || cloudHasUnsavedChanges())) {
         event.preventDefault();
         event.returnValue = "";
       }

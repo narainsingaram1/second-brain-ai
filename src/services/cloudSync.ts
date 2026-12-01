@@ -11,11 +11,15 @@ let saved = "";
 let dirty = false;
 let pending = 0;
 let status = "Connecting…";
+/** True after a save failed and has not succeeded since: those edits are not on the cloud yet. */
+let failedSave = false;
 /** Per-record sync for hosted accounts once the database supports it; otherwise the whole-snapshot path below. */
 let records: RecordSync | undefined;
 /** Asks the app to refresh now, e.g. after a save found records changed on another device. */
 export const REMOTE_CHANGE_EVENT = "synapse-remote-change";
 export const cloudStatus = () => status;
+/** Whether cloud copies of recent edits are missing (a save is running, queued, or failed). Not the same as the status text. */
+export const cloudHasUnsavedChanges = () => failedSave || dirty || pending > 0;
 let notice = "";
 /** Informational sync note, e.g. records replaced by another device's newer version. Not an error. */
 export const cloudNotice = () => notice;
@@ -78,8 +82,10 @@ export async function saveCloud(state: BrainState) {
     try {
       await engine.save(sharedState(state));
       if (runGeneration !== generation) throw new Error("Account changed during save. Reload before editing.");
+      failedSave = false;
       report("Synced");
     } catch (error) {
+      failedSave = true;
       report(error instanceof Error ? error.message : "Sync failed");
       throw error;
     } finally { pending--; }
@@ -98,8 +104,10 @@ export async function saveCloud(state: BrainState) {
     revision = data.revision;
     saved = text;
     dirty = false;
+    failedSave = false;
     report("Synced");
   } catch (error) {
+    failedSave = true;
     report(error instanceof Error ? error.message : "Sync failed");
     throw error;
   } finally { pending--; }
