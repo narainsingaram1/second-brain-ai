@@ -107,6 +107,11 @@ function Fixture() {
     <div data-test-controls className="fixed left-0 bottom-0 z-50 flex gap-1 p-1 text-[9px] bg-white border rounded">
       <button type="button" onClick={() => setState(prev => prev && ({ ...prev, chatHistory: Array.from({ length: 12 }, (_, i) => [makeMessage("user", `Review my week, question ${i + 1}`), makeMessage("assistant", answer)]).flat() }))}>Load long thread</button>
       <button type="button" onClick={() => setState(prev => prev && ({ ...prev, chatHistory: [...prev.chatHistory, makeMessage("assistant", "A new answer arrived while you were reading earlier messages.")] }))}>Add incoming</button>
+      <button type="button" onClick={() => setState(prev => prev && ({ ...prev, chatHistory: [...prev.chatHistory, makeMessage("user", "Mark the presentation done and add a lab task"), { ...makeMessage("assistant", "Done. The presentation is marked complete and the lab task is added."), sources: undefined, actions: [
+        { action: "update_task", type: "task", id: tasks[0].id, title: tasks[0].title, summary: `Update task "${tasks[0].title}"`, details: ["Status: in_progress → completed"] },
+        { action: "create_task", type: "task", id: tasks[1].id, title: "Read the LC-3 TRAP chapter before lab", summary: "Create task", details: ["Due date: — → 2026-11-12", "Priority: — → high", "Section: — → Academic", "Subsection: — → CS 2110"] },
+        { action: "delete_task", type: "task", id: "gone", title: "Old reminder", summary: "Delete task", remove: true },
+      ] }] }))}>Add changes</button>
       <button type="button" onClick={toggleTheme}>Dark</button>
     </div>
     <Sidebar activeTab="home" setActiveTab={() => {}} collapsed={collapsed} onToggleCollapse={() => setCollapsed(!collapsed)}

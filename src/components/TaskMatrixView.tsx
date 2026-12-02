@@ -632,7 +632,7 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
                                   const isCompleted = status === "completed";
                                   const due = dueLabel(task.dueDate, todayStr, isCompleted);
                                   return (
-                                    <li key={task.id} className={`tl-row ${isCompleted ? "is-done" : ""}`}>
+                                    <li key={task.id} data-task-id={task.id} className={`tl-row ${isCompleted ? "is-done" : ""}`}>
                                       <button type="button" onClick={(e) => handleCheckboxClick(e, task)}
                                         className={`tl-check ${isCompleted ? "is-checked" : ""}`}
                                         aria-label={`${task.title}: mark as ${isCompleted ? "uncompleted" : "completed"}`}>

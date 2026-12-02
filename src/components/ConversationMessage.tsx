@@ -333,11 +333,7 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
       </li>)}</ul> : null}
       {!streaming && message.approvals?.map(approval => <ApprovalCard key={approval.id} approval={approval} onDecide={onDecide ? decision => onDecide(approval.id, decision) : undefined} />)}
       {!streaming && message.actions?.length ? (
-        <ActionPreviewCard
-          actions={message.actions}
-          state={state}
-          onOpenRecord={(type, id, title) => setSelected({ type, id, title })}
-        />
+        <ActionPreviewCard actions={message.actions} state={state} />
       ) : null}
       {!streaming && <SourceReferences sources={message.sources} state={state} onSelect={setSelected} />}
       {message.memoryNotice && <p className="memory-chat-notice" role="status">Memory: {message.memoryNotice}</p>}

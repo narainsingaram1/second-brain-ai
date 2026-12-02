@@ -198,7 +198,7 @@ test('activity renders a live status while working and an expandable summary whe
   assert.deepEqual(tracker.list(), []);
 });
 
-test('agentic actions render preview card with badges, details and change inspector', () => {
+test('agentic actions render one row per change that opens the record and lists what changed', () => {
   const msgWithActions = {
     ...message,
     actions: [
@@ -213,13 +213,13 @@ test('agentic actions render preview card with badges, details and change inspec
     ],
   };
   const html = renderToStaticMarkup(React.createElement(ConversationMessage, { message: msgWithActions, state }));
-  assert.match(html, /action-applied-container/);
-  assert.match(html, /Action executed in your workspace/);
+  assert.match(html, /class="action-list"/);
   assert.match(html, /Created/);
   assert.match(html, /Prepare presentation/);
-  assert.match(html, /Preview change/);
-  assert.match(html, /View record/);
-  assert.match(html, /Go to in app/);
+  assert.match(html, /aria-label="Open Prepare presentation in Tasks › /);
+  assert.match(html, /<span class="action-change-field">Due date<\/span><span class="action-change-value">2026-11-02<\/span>/);
+  assert.match(html, /<span class="action-change-field">Priority<\/span><span class="action-change-value">High<\/span>/);
+  assert.doesNotMatch(html, /Preview change|View record|Go to in app/);
 });
 
 test('tracker actions render direct navigation to workspace and job application UI preview', async () => {
@@ -245,7 +245,7 @@ test('tracker actions render direct navigation to workspace and job application 
   const loc = getRecordLocation(careerState, 'tracker', 'tracker-epic-1');
   assert.equal(loc.tab, 'workspace:ws-career');
   assert.equal(loc.panel, 'job_application');
-  assert.equal(loc.breadcrumb, 'Career Workspace › Job Applications');
+  assert.equal(loc.breadcrumb, 'Career › Job applications');
 
   const trackerMsg = {
     ...message,
@@ -261,8 +261,7 @@ test('tracker actions render direct navigation to workspace and job application 
   };
 
   const html = renderToStaticMarkup(React.createElement(ConversationMessage, { message: trackerMsg, state: careerState }));
-  assert.match(html, /Go to in app/);
-  assert.match(html, /View record/);
+  assert.match(html, /aria-label="Open AI Programmer Intern \(Research Engineering Intern\) in Career › Job applications"/);
   assert.match(html, /AI Programmer Intern \(Research Engineering Intern\)/);
 });
 

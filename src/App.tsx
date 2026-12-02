@@ -27,7 +27,7 @@ import type { SettingsSectionId } from "./components/SettingsView";
 import { clearVectorVaultDB } from "./services/database";
 import { accessToken, finishGoogleConnect, getStoredKey, serverFeatures } from "./services/serverApi";
 import { isServerHeldKey, SERVER_HELD_KEY, setProviderProxyAuth } from "./services/providerTransport";
-import { Plus, CheckSquare, Flame, BookOpen, FolderPlus, X, Zap, FileText } from "lucide-react";
+import { Plus, CheckSquare, Flame, BookOpen, FolderPlus, X, Zap, FileText, ArrowLeft } from "lucide-react";
 import { AppSkeleton, PageLoading } from "./components/AppSkeleton";
 import { rememberedTab, rememberTab, rememberTheme } from "./utils/startupMemory";
 import { getRecordLocation, type RecordLocation } from "./utils/recordNavigation";
@@ -166,7 +166,15 @@ export const App: React.FC = () => {
   }, []);
 
   // Destination toast when navigating directly to a record
-  const [navToast, setNavToast] = useState<{ title: string; breadcrumb: string; id: string } | null>(null);
+  // After jumping to a record (from a chat action, a reference, a recording), a small bar names where you
+  // are and takes you straight back to where you came from.
+  const [navToast, setNavToast] = useState<{ title: string; breadcrumb: string; id: string; tab: string; from: string } | null>(null);
+  const activeTabRef = useRef(activeTab);
+  activeTabRef.current = activeTab;
+  // Leaving the destination some other way ends the round trip.
+  useEffect(() => {
+    if (navToast && activeTab !== navToast.tab) setNavToast(null);
+  }, [activeTab, navToast]);
 
   useEffect(() => {
     const handleNavigate = (event: Event) => {
@@ -184,11 +192,15 @@ export const App: React.FC = () => {
       setActiveTab(loc.tab);
       closeVoice();
 
-      setNavToast({
+      const from = activeTabRef.current;
+      setNavToast(previous => ({
         title: detail.title || referenceTitle(detail.type, detail.id, undefined, state),
         breadcrumb: loc.breadcrumb,
         id: detail.id,
-      });
+        tab: loc.tab,
+        // Jumping again from the destination keeps the original way back.
+        from: previous && previous.tab === from ? previous.from : from,
+      }));
 
       const attemptScroll = (retries = 12) => {
         const selector = `[data-record-id="${detail.id}"], [data-task-id="${detail.id}"], [data-tracker-id="${detail.id}"]`;
@@ -1611,19 +1623,19 @@ export const App: React.FC = () => {
         titleOf={id => { const n = state.knowledgeItems.find(k => k.id === id); return n?.title || n?.subject || "Note"; }}
         onOpen={id => window.dispatchEvent(new CustomEvent("synapse-navigate-to-record", { detail: { type: "knowledge", id } }))}
       />
-      {navToast && (
+      {navToast && navToast.tab === activeTab && (
         <div className="nav-destination-toast" role="status" aria-live="polite">
-          <span className="nav-toast-pin" aria-hidden="true">📍</span>
+          {navToast.from !== navToast.tab && (
+            <button type="button" className="nav-toast-back" onClick={() => { const back = navToast.from; setNavToast(null); setActiveTab(back); }}>
+              <ArrowLeft size={15} aria-hidden="true" />
+              <span>{navToast.from === "home" || navToast.from === "copilot" ? "Back to chat" : "Back"}</span>
+            </button>
+          )}
           <div className="nav-toast-text">
-            <span className="nav-toast-eyebrow">Jumped to record in</span>
-            <strong className="nav-toast-destination">{navToast.breadcrumb}</strong>
+            <strong className="nav-toast-destination" title={navToast.title}>{navToast.title}</strong>
+            <span className="nav-toast-eyebrow">{navToast.breadcrumb}</span>
           </div>
-          <button
-            type="button"
-            className="nav-toast-dismiss"
-            onClick={() => setNavToast(null)}
-            aria-label="Dismiss toast"
-          >
+          <button type="button" className="nav-toast-dismiss" onClick={() => setNavToast(null)} aria-label="Dismiss">
             <X size={14} />
           </button>
         </div>

@@ -6,23 +6,15 @@ import {
   Box,
   Briefcase,
   CalendarClock,
-  Check,
   CheckSquare,
-  ChevronDown,
-  ChevronUp,
-  Compass,
-  Eye,
   FileText,
   Flame,
   Folder,
   GraduationCap,
-  Trash2,
   type LucideIcon,
 } from "lucide-react";
 import type { AppliedAction, BrainState } from "../types";
-import { findRecord } from "../utils/chatPresentation";
-import { RecordUiPreview } from "./RecordUiPreview";
-import { navigateToRecord } from "../utils/recordNavigation";
+import { getRecordLocation, navigateToRecord } from "../utils/recordNavigation";
 
 const TYPE_ICONS: Record<string, LucideIcon> = {
   task: CheckSquare,
@@ -40,146 +32,100 @@ const TYPE_ICONS: Record<string, LucideIcon> = {
   section: Folder,
 };
 
-function actionBadge(action: AppliedAction) {
-  if (action.remove) {
-    return { label: "Deleted", className: "action-badge is-deleted" };
-  }
-  if (action.action.startsWith("create_") || action.action.startsWith("log_")) {
-    return { label: "Created", className: "action-badge is-created" };
-  }
-  if (action.action.startsWith("update_") || action.action.startsWith("rename_") || action.action.startsWith("set_") || action.action.startsWith("record_")) {
-    return { label: "Updated", className: "action-badge is-updated" };
-  }
-  return { label: "Applied", className: "action-badge is-applied" };
+type Verb = "created" | "updated" | "deleted" | "applied";
+function actionVerb(action: AppliedAction): Verb {
+  if (action.remove) return "deleted";
+  if (action.action.startsWith("create_") || action.action.startsWith("log_")) return "created";
+  if (/^(update|rename|set|record)_/.test(action.action)) return "updated";
+  return "applied";
+}
+const VERB_LABEL: Record<Verb, string> = { created: "Created", updated: "Updated", deleted: "Deleted", applied: "Changed" };
+
+/** "Status: in_progress → completed" → { field: "Status", value: "completed" }. */
+function splitDetail(detail: string): { field: string; value: string } {
+  const colon = detail.indexOf(":");
+  if (colon < 0) return { field: "", value: detail };
+  const field = detail.slice(0, colon).trim();
+  const rest = detail.slice(colon + 1).trim();
+  const arrow = rest.lastIndexOf("→");
+  return { field, value: readableValue(arrow >= 0 ? rest.slice(arrow + 1).trim() : rest) };
 }
 
-export function ActionPreviewCard({
-  actions,
-  state,
-  onOpenRecord,
-}: {
-  actions: AppliedAction[];
-  state?: BrainState | null;
-  onOpenRecord?: (type: string, id: string, title: string) => void;
-}) {
-  const [expandedIndex, setExpandedIndex] = useState<number | null>(null);
+const VALUE_WORDS: Record<string, string> = { completed: "Done", in_progress: "In progress", not_started: "To do", true: "Yes", false: "No" };
+/** Stored values read as words: "in_progress" → "In progress", "high" → "High". */
+function readableValue(value: string): string {
+  const clean = value.replace(/^["']|["']$/g, "");
+  if (VALUE_WORDS[clean]) return VALUE_WORDS[clean];
+  if (/^[a-z]+(_[a-z]+)*$/.test(clean)) {
+    const words = clean.replace(/_/g, " ");
+    return words.charAt(0).toUpperCase() + words.slice(1);
+  }
+  return clean;
+}
 
+const SHOWN_DETAILS = 3;
+
+/**
+ * What the assistant changed, one row per record. Each row says where the record lives and opens it in
+ * the app in one click; the app then offers a way straight back to the chat.
+ */
+export function ActionPreviewCard({ actions, state }: { actions: AppliedAction[]; state?: BrainState | null }) {
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
   if (!actions.length) return null;
 
   return (
-    <div className="action-applied-container" aria-label="Changes made by assistant">
-      <div className="action-applied-header">
-        <div className="action-applied-title">
-          <span className="action-applied-icon-wrap" aria-hidden="true">
-            <Check size={13} strokeWidth={2.4} />
+    <ul className="action-list" aria-label="Changes made by assistant">
+      {actions.map((action, index) => {
+        const Icon = TYPE_ICONS[action.type] || FileText;
+        const verb = actionVerb(action);
+        const location = getRecordLocation(state, action.type, action.id);
+        const details = (action.details || []).map(splitDetail).filter(d => d.value);
+        const showAll = expanded.has(index);
+        const shown = showAll ? details : details.slice(0, SHOWN_DETAILS);
+        const body = <>
+          <span className={`action-row-icon is-${verb}`} aria-hidden="true"><Icon size={15} /></span>
+          <span className="action-row-text">
+            <span className="action-row-title">
+              <strong title={action.title}>{action.title}</strong>
+              <span className={`action-row-verb is-${verb}`}>{VERB_LABEL[verb]}</span>
+            </span>
+            <span className="action-row-where">{verb === "deleted" ? "Undo from Activity history" : location.breadcrumb}</span>
           </span>
-          <span className="action-applied-heading">
-            {actions.length === 1 ? "Action executed in your workspace" : `${actions.length} actions executed in your workspace`}
-          </span>
-        </div>
-      </div>
-
-      <div className="action-applied-list">
-        {actions.map((action, index) => {
-          const Icon = TYPE_ICONS[action.type] || FileText;
-          const badge = actionBadge(action);
-          const isExpanded = expandedIndex === index;
-          const record = findRecord(state, action.type, action.id);
-
-          return (
-            <div key={`${action.type}-${action.id}-${index}`} className="action-applied-item">
-              <div className="action-item-main">
-                <div className="action-item-left">
-                  <span className="action-item-type-icon" aria-hidden="true">
-                    <Icon size={14} />
+          {verb !== "deleted" && (
+            <span className="action-row-open" aria-hidden="true">Open<ArrowUpRight size={13} /></span>
+          )}
+        </>;
+        return (
+          <li key={`${action.type}-${action.id}-${index}`} className="action-row">
+            {verb === "deleted"
+              ? <div className="action-row-main is-static">{body}</div>
+              : <button type="button" className="action-row-main"
+                  onClick={() => navigateToRecord(action.type, action.id, action.title, state)}
+                  aria-label={`Open ${action.title} in ${location.breadcrumb}`} title={`Open in ${location.breadcrumb}`}>
+                  {body}
+                </button>}
+            {shown.length > 0 && (
+              <div className="action-row-changes">
+                {shown.map((detail, i) => (
+                  <span key={i} className="action-change">
+                    {detail.field && <span className="action-change-field">{detail.field}</span>}
+                    <span className="action-change-value">{detail.value}</span>
                   </span>
-                  <span className={badge.className}>{badge.label}</span>
-                  <span className="action-item-title" title={action.title}>
-                    {action.title}
-                  </span>
-                </div>
-
-                <div className="action-item-actions">
-                  <button
-                    type="button"
-                    className="action-btn action-preview-btn"
-                    onClick={() => setExpandedIndex(isExpanded ? null : index)}
-                    aria-expanded={isExpanded}
-                    title={isExpanded ? "Hide change preview" : "Preview change details"}
-                  >
-                    <Eye size={12} />
-                    <span>{isExpanded ? "Hide details" : "Preview change"}</span>
-                    {isExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                ))}
+                {details.length > SHOWN_DETAILS && (
+                  <button type="button" className="action-change-more" onClick={() => setExpanded(previous => {
+                    const next = new Set(previous);
+                    if (next.has(index)) next.delete(index); else next.add(index);
+                    return next;
+                  })}>
+                    {showAll ? "Show less" : `+${details.length - SHOWN_DETAILS} more`}
                   </button>
-
-                  {!action.remove && (
-                    <>
-                      <button
-                        type="button"
-                        className="action-btn action-goto-btn"
-                        onClick={() => navigateToRecord(action.type, action.id, action.title, state)}
-                        title={`Go to ${action.title} in application`}
-                      >
-                        <Compass size={12} />
-                        <span>Go to in app</span>
-                        <ArrowUpRight size={12} />
-                      </button>
-
-                      {onOpenRecord && (
-                        <button
-                          type="button"
-                          className="action-btn action-open-btn"
-                          onClick={() => onOpenRecord(action.type, action.id, action.title)}
-                          title="Open full record in workspace"
-                        >
-                          <span>View record</span>
-                          <ArrowUpRight size={12} />
-                        </button>
-                      )}
-                    </>
-                  )}
-                </div>
+                )}
               </div>
-
-              <div className="action-item-summary">
-                <span>{action.summary}</span>
-              </div>
-
-              {isExpanded && (
-                <div className="action-expanded-panel">
-                  {action.details && action.details.length > 0 && (
-                    <div className="action-diff-section">
-                      <div className="action-diff-title">Modified fields:</div>
-                      <ul className="action-diff-list">
-                        {action.details.map((detail, dIdx) => (
-                          <li key={dIdx} className="action-diff-item">
-                            {detail}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-
-                  {action.remove ? (
-                    <div className="action-record-removed">
-                      <Trash2 size={13} className="text-red-500 shrink-0" />
-                      <span>This record was removed. You can undo this deletion in the audit log.</span>
-                    </div>
-                  ) : record ? (
-                    <RecordUiPreview
-                      type={action.type}
-                      id={action.id}
-                      title={action.title}
-                      state={state}
-                      onNavigate={() => navigateToRecord(action.type, action.id, action.title, state)}
-                    />
-                  ) : null}
-                </div>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

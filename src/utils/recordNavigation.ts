@@ -32,7 +32,7 @@ export function getRecordLocation(
       const kind = tracker?.kind || "job_application";
       const isJob = kind === "job_application";
       const panel = isJob ? "job_application" : "leetcode";
-      const panelLabel = isJob ? "Job Applications" : "LeetCode Practice";
+      const panelLabel = isJob ? "Job applications" : "LeetCode practice";
 
       // Match workspace by ID, or find career template, or fallback to first workspace
       const workspace =
@@ -49,7 +49,7 @@ export function getRecordLocation(
         workspaceName,
         panel,
         panelLabel,
-        breadcrumb: `${workspaceName} Workspace › ${panelLabel}`,
+        breadcrumb: `${workspaceName} › ${panelLabel}`,
         label: isJob ? "Job Application" : "LeetCode Problem",
       };
     }
@@ -72,7 +72,7 @@ export function getRecordLocation(
     case "habit": {
       return {
         tab: "habits",
-        breadcrumb: "Daily Habits & Streaks",
+        breadcrumb: "Habits",
         label: "Habit",
       };
     }
@@ -87,7 +87,7 @@ export function getRecordLocation(
         tab: "knowledge",
         folderId: note?.folderId,
         folderName: folder?.name,
-        breadcrumb: `Notes & Knowledge Vault${folder?.name ? ` › ${folder.name}` : ""}`,
+        breadcrumb: `Notes${folder?.name ? ` › ${folder.name}` : ""}`,
         label: "Note",
       };
     }
@@ -95,7 +95,7 @@ export function getRecordLocation(
     case "journal": {
       return {
         tab: "journal",
-        breadcrumb: "Reflections & Journal",
+        breadcrumb: "Journal",
         label: "Journal Entry",
       };
     }
@@ -103,7 +103,7 @@ export function getRecordLocation(
     case "event": {
       return {
         tab: "events",
-        breadcrumb: "Calendar & Events",
+        breadcrumb: "Calendar",
         label: "Event",
       };
     }
@@ -134,7 +134,7 @@ export function getRecordLocation(
         workspaceName,
         panel: "study",
         panelLabel: "Course Materials",
-        breadcrumb: `${workspaceName} Workspace › Course Materials`,
+        breadcrumb: `${workspaceName} › Course materials`,
         label: type === "course" ? "Course" : type === "deck" ? "Flashcards" : "Quiz",
       };
     }
@@ -171,7 +171,7 @@ export function getRecordLocation(
         panel: "overview",
         healthView,
         panelLabel,
-        breadcrumb: `${workspaceName} Workspace › ${panelLabel}`,
+        breadcrumb: `${workspaceName} › ${panelLabel}`,
         label:
           type === "progress_photo"
             ? "Progress Photo"
