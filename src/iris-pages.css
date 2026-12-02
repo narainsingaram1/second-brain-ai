@@ -184,7 +184,7 @@
 /* Let the existing atmosphere show through page cards, lists and inset controls. */
 .workspace-page :is(
   .workspace-card, .events-day-list, .events-empty, .routines-template, .stat-strip, .tally-sheet,
-  .nx-side, .note-editor-docked, .nx-card, .nx-folder, .nx-rows, .nx-empty, .journal-panel, .task-glass-panel,
+  .note-editor-docked, .nx-card, .nx-folder, .nx-rows, .nx-empty, .journal-panel, .task-glass-panel,
   .ws-hero, .ws-workspace-card, .ws-panel, .ws-stat, .ws-table-wrap, .ws-board-card,
   .ac-course-card, .ac-flashcard, .hl-card, .hl-day-meta, .hl-targets-strip, .hl-photo-card,
   .nu-meal-card, .nu-facts-card, .nu-food-card, .tr-ex, .tr-template,
@@ -226,7 +226,7 @@
 .workspace-page .events-day-list .events-row { padding-block: 14px; }
 .workspace-page .routines-heading { margin-top: 24px; }
 .workspace-page .nx-main { gap: 18px; }
-.workspace-page .nx-side { padding: 12px; border: 1px solid var(--iris-page-edge); border-radius: 12px; }
+.workspace-page .nx-side { padding: 2px 0 16px; border: 0; border-radius: 0; background: none; }
 .workspace-page .settings-nav { max-width: 100%; min-width: 0; }
 .workspace-page .settings-nav-item[aria-selected="true"] { background: var(--iris-pane); box-shadow: inset 0 1px var(--iris-sheen); }
 .workspace-page .settings-card { box-shadow: inset 0 1px var(--iris-pane); }

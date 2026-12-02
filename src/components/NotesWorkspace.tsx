@@ -102,6 +102,8 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   const [sort, setSort] = useState<Sort>(() => store.get(`${prefix}sort`, "updated"));
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(store.get<string[]>("expanded", [])));
   const [sideOpen, setSideOpen] = useState(false);
+  // Wide screens: the folder sidebar can be hidden to give notes the full width.
+  const [sideCollapsed, setSideCollapsed] = useState<boolean>(() => store.get(`${prefix}sideCollapsed`, false));
   const [renaming, setRenaming] = useState<{ id: string; where: "tree" | "grid" } | null>(null);
   const renamingId = renaming?.id ?? null;
   const setRenamingId = (id: string | null, where: "tree" | "grid" = "grid") => setRenaming(id ? { id, where } : null);
@@ -118,6 +120,11 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   useEffect(() => store.set(`${prefix}layout`, layout), [layout, prefix]);
   useEffect(() => store.set(`${prefix}sort`, sort), [sort, prefix]);
   useEffect(() => store.set("expanded", [...expanded]), [expanded]);
+  useEffect(() => store.set(`${prefix}sideCollapsed`, sideCollapsed), [sideCollapsed, prefix]);
+  const toggleSidebar = () => {
+    if (typeof window !== "undefined" && window.matchMedia("(max-width: 960px)").matches) setSideOpen(v => !v);
+    else setSideCollapsed(v => !v);
+  };
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
   useEffect(() => {
@@ -570,8 +577,8 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   const empty = !notes.length && !subfolders.length && !matchingFolders.length;
 
   return (
-    <div className={`nx ${scoped ? "nx-scoped" : ""} ${drag ? "is-dragging" : ""}`}>
-      <aside className={`nx-side ${sideOpen ? "is-open" : ""}`} aria-label="Folders">
+    <div className={`nx ${scoped ? "nx-scoped" : ""} ${drag ? "is-dragging" : ""} ${sideCollapsed ? "is-side-collapsed" : ""}`}>
+      <aside className={`nx-side ${sideOpen ? "is-open" : ""}`} aria-label="Folders" id={`${prefix}notes-sidebar`}>
         <label className="nx-search">
           <Search size={15} />
           <input type="search" placeholder={scoped ? "Search these notes" : "Search notes"} value={query} onChange={e => setQuery(e.target.value)} />
@@ -619,6 +626,11 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
 
       <main className="nx-main">
         <header className="nx-head">
+          <button type="button" className="nx-side-toggle" onClick={toggleSidebar}
+            aria-controls={`${prefix}notes-sidebar`} aria-label="Toggle folders sidebar"
+            title={sideCollapsed ? "Show sidebar" : "Hide sidebar"}>
+            <PanelLeft size={17} />
+          </button>
           <div className="nx-head-text">
             {crumbs.length > (scoped ? 1 : 0) && !query && view.kind === "folder" && (
               <nav className="nx-crumbs" aria-label="Folder path">
@@ -645,31 +657,25 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
             </p>
           </div>
           <div className="nx-head-actions">
-            <button type="button" className="nx-btn nx-side-toggle" aria-expanded={sideOpen} onClick={() => setSideOpen(v => !v)}>
-              <PanelLeft size={15} /> Folders
-            </button>
-            {brainState && !scoped && (
-              <div className="nx-view-switch" role="group" aria-label="Notes or graph">
-                <button
-                  type="button"
-                  aria-pressed={view.kind !== "graph"}
-                  onClick={() => { if (view.kind === "graph") setView({ kind: "folder", id: scopeRoot }); }}
-                >
-                  Notes
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={view.kind === "graph"}
-                  onClick={() => setView({ kind: "graph" })}
-                >
-                  <Network size={13} /> Graph
-                </button>
+            {view.kind !== "graph" && <>
+              <label className="nx-sort">
+                <span className="sr-only">Sort notes</span>
+                <select value={sort} onChange={e => setSort(e.target.value as Sort)}>
+                  <option value="updated">Last edited</option>
+                  <option value="created">Date created</option>
+                  <option value="title">Title</option>
+                </select>
+              </label>
+              <div className="nx-seg" role="group" aria-label="Layout">
+                <button type="button" aria-pressed={layout === "grid"} aria-label="Cards" title="Cards" onClick={() => setLayout("grid")}><LayoutGrid size={15} /></button>
+                <button type="button" aria-pressed={layout === "list"} aria-label="List" title="List" onClick={() => setLayout("list")}><ListIcon size={15} /></button>
               </div>
-            )}
+              <span className="nx-head-divider" aria-hidden="true" />
+            </>}
             {view.kind === "folder" && !query && (
-              <button type="button" className="nx-btn" onClick={() => createFolder(currentId)}><FolderPlus size={15} /> New folder</button>
+              <button type="button" className="nx-btn nx-btn-quiet nx-btn-icon" onClick={() => createFolder(currentId)} aria-label="New folder" title="New folder"><FolderPlus size={16} /></button>
             )}
-            <button type="button" className="nx-btn" onClick={recordNote} title="New note that records a lecture or meeting and writes notes from it"><Mic size={15} /> Record</button>
+            <button type="button" className="nx-btn nx-btn-quiet" onClick={recordNote} title="New note that records a lecture or meeting and writes notes from it"><Mic size={15} /> Record</button>
             <button type="button" className="nx-btn nx-btn-primary" onClick={createNote}><Plus size={15} /> New note</button>
           </div>
         </header>
@@ -683,21 +689,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
             />
           </Suspense>
         ) : <>
-        <div className="nx-toolbar">
-          <span className="nx-hint">{drag ? "Drop on a folder to move it there" : "Drag notes and folders onto a folder to move them"}</span>
-          <label className="nx-sort">
-            <span className="sr-only">Sort notes</span>
-            <select value={sort} onChange={e => setSort(e.target.value as Sort)}>
-              <option value="updated">Last edited</option>
-              <option value="created">Date created</option>
-              <option value="title">Title</option>
-            </select>
-          </label>
-          <div className="nx-seg" role="group" aria-label="Layout">
-            <button type="button" aria-pressed={layout === "grid"} aria-label="Cards" onClick={() => setLayout("grid")}><LayoutGrid size={15} /></button>
-            <button type="button" aria-pressed={layout === "list"} aria-label="List" onClick={() => setLayout("list")}><ListIcon size={15} /></button>
-          </div>
-        </div>
+        {drag && <p className="nx-hint" role="status">Drop on a folder to move it there</p>}
 
         {!query && view.kind === "folder" && currentId === null && !scoped && subfolders.some(f => f.workspaceId) && (
           <section className="nx-section">

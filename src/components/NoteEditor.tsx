@@ -47,6 +47,8 @@ import {
   Network,
   Sigma,
   Sparkles,
+  ChevronDown,
+  MoreHorizontal,
 } from "lucide-react";
 
 interface NoteEditorProps {
@@ -123,6 +125,18 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [isAILoading, setIsAILoading] = useState(false);
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!aiMenuOpen && !mathMenuOpen) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !(event.target as Element | null)?.closest?.("[data-note-menu]")) {
+        setAiMenuOpen(false);
+        setMathMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
+  }, [aiMenuOpen, mathMenuOpen]);
   const autocompletePreference = `synapse.noteAutocomplete:${brainState?.userId || "local"}`;
   const [autocompleteAccount, setAutocompleteAccount] = useState(() => {
     try { return localStorage.getItem(autocompletePreference) === "1" ? autocompletePreference : null; }
@@ -548,293 +562,153 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       style={{ "--note-font-size": `${textSize}px` } as React.CSSProperties}
       className={`note-editor w-full flex flex-col ${isFullscreen ? "note-editor-fullscreen" : "note-editor-docked"}`}
     >
-      {/* Top Navigation & Action Bar */}
+      {/* Top bar: back and folder on the left; view, tools and a More menu on the right. */}
       <div className="note-toolbar">
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            onClick={() => { flushSave(); onBack(); }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 transition-colors"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back</span>
+        <div className="note-bar-start">
+          <button type="button" className="note-bar-btn" onClick={() => { flushSave(); onBack(); }} aria-label="Back to notes" title="Back to notes">
+            <ArrowLeft size={16} />
           </button>
-
-          {/* Folder Selector Dropdown */}
-          <div className="flex items-center gap-1.5 bg-raised px-2.5 py-1 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-300">
-            <FolderIcon className="w-3.5 h-3.5 text-muted" />
+          <label className="note-folder-select" title="Move to folder">
+            <FolderIcon size={14} aria-hidden="true" />
             <select
               aria-label="Note folder"
               value={folderId || ""}
               onChange={(e) => handleFolderChange(e.target.value ? e.target.value : null)}
-              className="bg-transparent focus:outline-none cursor-pointer max-w-[110px] sm:max-w-[140px] truncate"
             >
               <option value="">No folder</option>
               {folders
                 .map((f) => ({ id: f.id, label: folderPath(folders, f.id).map((p) => p.name).join(" / ") }))
                 .sort((a, b) => a.label.localeCompare(b.label))
                 .map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.label}
-                  </option>
+                  <option key={f.id} value={f.id}>{f.label}</option>
                 ))}
             </select>
-          </div>
-
-          {/* Pin & Favorite Buttons */}
-          <button
-            onClick={handleTogglePin}
-            className={`p-1.5 rounded-xl text-xs transition-colors ${
-              pinned
-                ? "bg-raised text-muted dark:text-slate-400 font-bold"
-                : "text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700"
-            }`}
-            title={pinned ? "Unpin note" : "Pin note to top"}
-          >
-            <Pin className={`w-3.5 h-3.5 ${pinned ? "fill-current" : ""}`} />
-          </button>
-
-          <button
-            onClick={handleToggleFavorite}
-            className={`p-1.5 rounded-xl text-xs transition-colors ${
-              favorite
-                ? "bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400"
-                : "text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700"
-            }`}
-            title={favorite ? "Remove from favorites" : "Mark as favorite"}
-          >
-            <Star className={`w-3.5 h-3.5 ${favorite ? "fill-current" : ""}`} />
-          </button>
+            <ChevronDown size={13} aria-hidden="true" />
+          </label>
+          {(pinned || favorite) && (
+            <span className="note-bar-flags">
+              {pinned && <Pin size={13} className="fill-current" aria-label="Pinned" />}
+              {favorite && <Star size={13} className="fill-current is-favorite" aria-label="Favorite" />}
+            </span>
+          )}
         </div>
 
-        {/* Right Action Tools: Modes, Autosave Status, AI, Fullscreen */}
-        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium text-slate-400 dark:text-slate-500" title="Notes save automatically. Sync issues appear in Workspace & Sync.">
-            <div className="w-1.5 h-1.5 rounded-full bg-slate-300 dark:bg-slate-600" />
-            <span>Autosave on</span>
+        <div className="note-bar-end">
+          <span className="note-save-state" title="Notes save automatically. Sync issues appear in Workspace & Sync.">Saved</span>
+
+          <div className="note-mode-switch" role="group" aria-label="Editor mode">
+            {([
+              ["write", "Edit", Edit3, "Edit with live formatting"],
+              ["source", "Markdown", Code, "Edit Markdown source"],
+              ["preview", "Preview", Eye, "Reading view"],
+            ] as const).map(([id, label, Icon, hint]) => (
+              <button key={id} type="button" aria-pressed={mode === id} title={hint}
+                onClick={() => { currentContent(); setMode(id); }}>
+                <Icon size={13} aria-hidden="true" />
+                <span>{label}</span>
+              </button>
+            ))}
           </div>
 
-          {/* View Mode Switcher */}
-          <div className="flex items-center bg-raised p-0.5 rounded-xl">
-            <button
-              onClick={() => { currentContent(); setMode("write"); }}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                mode === "write"
-                  ? "bg-panel text-ink shadow-xs"
-                  : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-              }`}
-              title="Edit with live formatting"
-            >
-              <Edit3 className="w-3 h-3" />
-              <span className="hidden md:inline">Edit</span>
-            </button>
-            <button
-              onClick={() => { currentContent(); setMode("source"); }}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                mode === "source"
-                  ? "bg-panel text-ink shadow-xs"
-                  : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-              }`}
-              title="Edit Markdown source"
-            >
-              <Code className="w-3 h-3" />
-              <span className="hidden md:inline">Markdown</span>
-            </button>
-            <button
-              onClick={() => { currentContent(); setMode("preview"); }}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                mode === "preview"
-                  ? "bg-panel text-ink shadow-xs"
-                  : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-              }`}
-              title="Preview Mode"
-            >
-              <Eye className="w-3 h-3" />
-              <span className="hidden md:inline">Preview</span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={toggleContextRail}
-            aria-pressed={contextOpen}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${contextOpen ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900" : "bg-raised text-muted hover:bg-slate-100 dark:hover:bg-slate-800"}`}
-            title="Show connected graph, backlinks, and related context"
-          >
-            <Network className="w-3.5 h-3.5" />
+          <button type="button" onClick={toggleContextRail} aria-pressed={contextOpen}
+            className="note-bar-btn has-label" title="Show connected graph, backlinks, and related context">
+            <Network size={15} />
             <span>Context</span>
-            {connectionCount > 0 && <span className="text-[10px] font-mono opacity-80">({connectionCount})</span>}
+            {connectionCount > 0 && <em>{connectionCount}</em>}
           </button>
 
-          <button
-            type="button"
-            onClick={() => setRecorderOpen(open => !open)}
-            aria-pressed={!!session || recorderOpen}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${session?.status === "recording" ? "bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-300" : "bg-raised text-muted hover:bg-slate-100 dark:hover:bg-slate-800"}`}
-            title="Record a lecture or meeting into this note"
-          >
-            <Mic className="w-3.5 h-3.5" />
-            <span>{session?.status === "recording" ? "Recording" : session ? "Recording paused" : "Record"}</span>
+          <button type="button" onClick={() => setRecorderOpen(open => !open)} aria-pressed={!!session || recorderOpen}
+            className={`note-bar-btn has-label ${session?.status === "recording" ? "is-recording" : ""}`}
+            title="Record a lecture or meeting into this note">
+            <Mic size={15} />
+            <span>{session?.status === "recording" ? "Recording" : session ? "Paused" : "Record"}</span>
           </button>
 
-          {/* AI Note Assistant Dropdown */}
-          <div className="relative">
-            <button
-              onClick={() => setAiMenuOpen(!aiMenuOpen)}
-              disabled={isAILoading}
-              aria-expanded={aiMenuOpen}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-raised hover:bg-slate-100 dark:bg-raised dark:hover:bg-slate-800 text-muted dark:text-slate-400 text-xs font-bold transition-colors shadow-xs"
-            >
-              {isAILoading ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <PenLine className="w-3.5 h-3.5 text-muted" />
-              )}
+          <div className="relative" data-note-menu>
+            <button type="button" onClick={() => { setAiMenuOpen(!aiMenuOpen); setMathMenuOpen(false); }} disabled={isAILoading}
+              aria-expanded={aiMenuOpen} className="note-bar-btn has-label is-ai" title="AI writing tools">
+              {isAILoading ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
               <span>AI</span>
             </button>
-
             {aiMenuOpen && (
-              <div className="absolute right-0 mt-2 w-56 max-w-[calc(100vw-32px)] bg-panel rounded-2xl border border-line shadow-xl p-1.5 z-40 flex flex-col gap-1 text-xs font-semibold animate-fade-in">
-                <button
-                  type="button"
-                  onClick={toggleAutocomplete}
-                  disabled={!autocompleteKey && !autocompleteEnabled}
-                  aria-pressed={autocompleteEnabled}
-                  className="flex items-start gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors disabled:opacity-60"
-                >
-                  <Sparkles className="w-3.5 h-3.5 text-muted shrink-0" />
+              <div className="note-menu" role="menu">
+                <button type="button" role="menuitemcheckbox" onClick={toggleAutocomplete} disabled={!autocompleteKey && !autocompleteEnabled} aria-checked={autocompleteEnabled} className="has-detail">
+                  <Sparkles size={14} />
                   <span>
                     Autocomplete{autocompleteEnabled ? " · On" : " · Off"}
-                    <span className="block mt-1 font-normal text-muted">
-                      {autocompleteKey ? "Uses Gemma 4 on OpenRouter’s free tier. Sends relevant excerpts as you write. Tab accepts a suggestion." : "Configure OpenRouter in AI Settings."}
-                    </span>
+                    <small>{autocompleteKey ? "Uses Gemma 4 on OpenRouter’s free tier. Sends relevant excerpts as you write. Tab accepts a suggestion." : "Configure OpenRouter in AI Settings."}</small>
                   </span>
                 </button>
-                <button
-                  onClick={() => runAIAssistant("summarize")}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors"
-                >
-                  <PenLine className="w-3.5 h-3.5 text-muted" />
-                  <span>Summarize takeaways</span>
-                </button>
-                <button
-                  onClick={() => runAIAssistant("tasks")}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors"
-                >
-                  <CheckSquare className="w-3.5 h-3.5 text-muted" />
-                  <span>Extract action tasks</span>
-                </button>
-                <button
-                  onClick={() => runAIAssistant("polish")}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors"
-                >
-                  <Edit3 className="w-3.5 h-3.5 text-[var(--workspace-success)]" />
-                  <span>Polish & clean grammar</span>
-                </button>
-                <button
-                  onClick={() => runAIAssistant("expand")}
-                  className="flex items-center gap-2 px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors"
-                >
-                  <List className="w-3.5 h-3.5 text-muted" />
-                  <span>Continue / expand note</span>
-                </button>
+                <div className="note-menu-sep" />
+                <button type="button" role="menuitem" onClick={() => runAIAssistant("summarize")}><PenLine size={14} /><span>Summarize takeaways</span></button>
+                <button type="button" role="menuitem" onClick={() => runAIAssistant("tasks")}><CheckSquare size={14} /><span>Extract action tasks</span></button>
+                <button type="button" role="menuitem" onClick={() => runAIAssistant("polish")}><Edit3 size={14} /><span>Polish & clean grammar</span></button>
+                <button type="button" role="menuitem" onClick={() => runAIAssistant("expand")}><List size={14} /><span>Continue / expand note</span></button>
               </div>
             )}
           </div>
 
-          {/* More Actions: Math format, Copy, Export, Fullscreen, Delete */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setMathMenuOpen(open => !open)}
-              className="flex items-center gap-1 px-2 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 text-xs font-semibold transition-colors"
-              title="Convert or copy LaTeX math format"
-              aria-label="Math LaTeX format options"
-              aria-expanded={mathMenuOpen}
-            >
-              <Sigma className="w-3.5 h-3.5" />
-              <span className="hidden lg:inline">LaTeX</span>
+          <div className="relative" data-note-menu>
+            <button type="button" className="note-bar-btn" onClick={() => { setMathMenuOpen(open => !open); setAiMenuOpen(false); }}
+              aria-label="More note options" title="More" aria-expanded={mathMenuOpen}>
+              <MoreHorizontal size={17} />
             </button>
             {mathMenuOpen && (
-              <div className="absolute right-0 mt-2 w-64 max-w-[calc(100vw-32px)] bg-panel rounded-2xl border border-line shadow-xl p-1.5 z-40 flex flex-col gap-1 text-xs font-semibold animate-fade-in">
-                <button
-                  type="button"
-                  onClick={() => convertNoteMathStyle("dollar")}
-                  className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors"
-                >
-                  <span>Normalize to $...$ / $$...$$</span>
-                  <span className="text-[10px] font-mono text-muted">MD</span>
+              <div className="note-menu is-wide" role="menu">
+                <button type="button" role="menuitem" onClick={() => { handleTogglePin(); setMathMenuOpen(false); }}>
+                  <Pin size={14} /><span>{pinned ? "Unpin note" : "Pin to top"}</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => convertNoteMathStyle("latex")}
-                  className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors"
-                >
-                  <span>Convert to \(...\) / \[...\]</span>
-                  <span className="text-[10px] font-mono text-muted">TeX</span>
+                <button type="button" role="menuitem" onClick={() => { handleToggleFavorite(); setMathMenuOpen(false); }}>
+                  <Star size={14} /><span>{favorite ? "Remove from favorites" : "Add to favorites"}</span>
                 </button>
-                <div className="my-0.5 border-t border-line" />
-                <button
-                  type="button"
-                  onClick={() => copyNoteWithMathStyle("dollar")}
-                  className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors"
-                >
-                  <span>Copy with $...$ / $$...$$</span>
-                  <Copy className="w-3 h-3 text-muted" />
+                <div className="note-menu-sep" />
+                <div className="note-menu-row">
+                  <span>Text size</span>
+                  <div className="note-size-switch" role="group" aria-label="Note text size">
+                    {[16, 18, 20, 22].map(size => (
+                      <button key={size} type="button" aria-pressed={textSize === size} onClick={() => setTextSize(size)}>{size}</button>
+                    ))}
+                  </div>
+                </div>
+                <div className="note-menu-sep" />
+                <button type="button" role="menuitem" onClick={() => { void handleCopy(); setMathMenuOpen(false); }}>
+                  {isCopied ? <Check size={14} /> : <Copy size={14} />}<span>Copy Markdown</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => copyNoteWithMathStyle("latex")}
-                  className="flex items-center justify-between px-3 py-2 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 text-left transition-colors"
-                >
-                  <span>Copy with \(...\) / \[...\]</span>
-                  <Copy className="w-3 h-3 text-muted" />
+                <button type="button" role="menuitem" onClick={() => { handleExport(); setMathMenuOpen(false); }}>
+                  <Download size={14} /><span>Export as Markdown file</span>
+                </button>
+                <div className="note-menu-sep" />
+                <p className="note-menu-label"><Sigma size={12} aria-hidden="true" /> Math (LaTeX)</p>
+                <button type="button" role="menuitem" onClick={() => convertNoteMathStyle("dollar")}><span>Normalize to $…$ / $$…$$</span></button>
+                <button type="button" role="menuitem" onClick={() => convertNoteMathStyle("latex")}><span>Convert to \(…\) / \[…\]</span></button>
+                <button type="button" role="menuitem" onClick={() => copyNoteWithMathStyle("dollar")}><span>Copy with $…$</span><Copy size={13} className="note-menu-trail" /></button>
+                <button type="button" role="menuitem" onClick={() => copyNoteWithMathStyle("latex")}><span>Copy with \(…\)</span><Copy size={13} className="note-menu-trail" /></button>
+                <div className="note-menu-sep" />
+                <button type="button" role="menuitem" className="is-danger" onClick={() => {
+                  setMathMenuOpen(false);
+                  if (confirm(`Delete note "${title || "Untitled"}"?`)) {
+                    deletedRef.current = true;
+                    pendingSaveRef.current = null;
+                    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+                    onDelete(note.id);
+                    onBack();
+                  }
+                }}>
+                  <Trash2 size={14} /><span>Delete note</span>
                 </button>
               </div>
             )}
           </div>
-
-          <button
-            onClick={handleCopy}
-            className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 transition-colors"
-            title="Copy Markdown"
-          >
-            {isCopied ? <Check className="w-3.5 h-3.5 text-[var(--workspace-success)]" /> : <Copy className="w-3.5 h-3.5" />}
-          </button>
-
-          <button
-            onClick={handleExport}
-            className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 transition-colors"
-            title="Export as Markdown File"
-          >
-            <Download className="w-3.5 h-3.5" />
-          </button>
 
           <button
             ref={fullscreenButtonRef}
             aria-label={isFullscreen ? "Exit full screen" : "Full screen"}
             aria-pressed={isFullscreen}
             onClick={() => setIsFullscreen(!isFullscreen)}
-            className="note-fullscreen-button"
+            className="note-bar-btn note-fullscreen-button"
             title={isFullscreen ? "Exit full screen (Esc)" : "Full screen"}
           >
-            {isFullscreen ? <Minimize2 aria-hidden="true" /> : <Maximize2 aria-hidden="true" />}
-            <span className="hidden sm:inline">{isFullscreen ? "Exit full screen" : "Full screen"}</span>
-          </button>
-
-          <button
-            onClick={() => {
-              if (confirm(`Delete note "${title || "Untitled"}"?`)) {
-                deletedRef.current = true;
-                pendingSaveRef.current = null;
-                if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-                onDelete(note.id);
-                onBack();
-              }
-            }}
-            className="p-1.5 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-400 hover:text-rose-600 transition-colors"
-            title="Delete note"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
+            {isFullscreen ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
           </button>
         </div>
       </div>
@@ -872,26 +746,25 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       <div className={`note-workspace-layout ${contextOpen && brainState ? "has-context-rail" : ""}`}>
         <div className="note-workspace-primary">
           <div className="note-document-header">
-            <div className="note-document-eyebrow">Note</div>
             {/* Note Title Input */}
-            <div className="pt-4 pb-2">
+            <div className="pb-1">
               <input
                 type="text"
                 aria-label="Note title"
                 placeholder="Untitled Note..."
                 value={title}
                 onChange={(e) => handleTitleChange(e.target.value)}
-                className="w-full text-2xl sm:text-4xl font-bold tracking-tight text-ink bg-transparent focus:outline-none placeholder:text-slate-300 dark:placeholder:text-slate-600"
+                className="note-title-input w-full bg-transparent focus:outline-none"
               />
             </div>
 
             {/* Tags Chips & Add Tag */}
-            <div className="flex items-center gap-1.5 flex-wrap py-2 border-b border-slate-100 dark:border-slate-800/80 mb-3">
-              <Tag className="w-3 h-3 text-slate-400 mr-1" />
+            <div className="note-tags">
+              <Tag className="w-3.5 h-3.5" aria-hidden="true" />
               {tags.map((t) => (
                 <span
                   key={t}
-                  className="group flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-raised text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                  className="note-tag"
                 >
                   <span>#{t}</span>
                   <button
@@ -906,7 +779,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               <div className="flex items-center">
                 <input
                   type="text"
-                  placeholder="+ Add tag..."
+                  placeholder="Add tag"
                   value={newTagInput}
                   onChange={(e) => setNewTagInput(e.target.value)}
                   onKeyDown={(e) => {
@@ -915,7 +788,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                       handleAddTag();
                     }
                   }}
-                  className="text-[11px] font-medium bg-transparent text-slate-700 dark:text-slate-300 placeholder:text-slate-400 focus:outline-none w-20 px-1"
+                  aria-label="Add tag"
+                  className="note-tag-input"
                 />
               </div>
             </div>
@@ -930,15 +804,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           {pane === "transcript" && hasTranscript ? (
             <TranscriptView transcript={note.transcript!} durationSec={note.recording?.durationSec} generating={generating} onRegenerate={regenerate} onDelete={deleteTranscript} />
           ) : <>
-          <div className="note-reading-controls">
-            {mode === "write" && !generating ? <span role="status">{autocompleteLabel}</span>
-              : <span>{mode === "source" ? "Markdown source" : mode === "preview" ? "Reading view" : "Generating notes…"}</span>}
-            <label>Text size
-              <select aria-label="Note text size" value={textSize} onChange={e => setTextSize(Number(e.target.value))}>
-                <option value="16">16</option><option value="18">18</option><option value="20">20</option><option value="22">22</option>
-              </select>
-            </label>
-          </div>
+          {mode === "write" && !generating && autocompleteEnabled && autocompleteKey && (
+            <div className="note-reading-controls"><span role="status">{autocompleteLabel}</span></div>
+          )}
+          {generating && <div className="note-reading-controls"><span role="status">Generating notes…</span></div>}
           <div className={`note-content-workspace flex-1 min-h-[260px] sm:min-h-[450px] ${generating ? "note-generating" : ""}`} aria-busy={generating || undefined}>
             {mode === "source" ? <textarea
               aria-label="Markdown source"
@@ -993,7 +862,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             />
           )}
 
-          <div className="note-editor-footer"><span>{words} words · {prose.length.toLocaleString()} characters · {readTime || 1} min read</span><span>{isFullscreen ? "Esc to exit full screen" : "Autosave on"}</span></div>
+          <div className="note-editor-footer"><span>{words} words · {prose.length.toLocaleString()} characters · {readTime || 1} min read</span><span>{isFullscreen ? "Esc to exit full screen" : "Saved automatically"}</span></div>
         </div>
 
         {contextOpen && brainState && (

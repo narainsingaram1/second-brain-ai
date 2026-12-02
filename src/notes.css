@@ -1267,3 +1267,76 @@
   .nx-graph-controls { max-width: calc(100% - 24px); overflow-x: auto; }
   .nx-graph-inspector { border-left: 0; border-top: 1px solid var(--workspace-line); max-height: 320px; }
 }
+
+/* ---- Cleaner notes home: one header row, a sidebar that can be hidden, quieter controls ------- */
+.nx { transition: grid-template-columns 220ms var(--ease), gap 220ms var(--ease); }
+.nx-head { align-items: center; flex-wrap: nowrap; padding-bottom: 18px; border-bottom: 1px solid var(--iris-page-edge, var(--workspace-line)); }
+.nx-head-text { flex: 1; }
+.nx-head h1 { font-size: 26px; font-weight: 600; letter-spacing: -0.022em; }
+.nx-head p { margin-top: 4px; }
+.nx-side-toggle {
+  display: grid; place-items: center; align-self: flex-start;
+  width: 32px; height: 32px; margin-top: 2px; flex-shrink: 0;
+  border-radius: 8px;
+  color: var(--workspace-muted) !important;
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+.nx-side-toggle:hover { background: var(--workspace-hover); color: var(--workspace-ink) !important; }
+.nx-head:has(.nx-crumbs) .nx-side-toggle { margin-top: 0; }
+.nx-head-actions { flex-wrap: nowrap; gap: 6px; }
+.nx-head-divider { width: 1px; height: 20px; margin: 0 4px; background: var(--iris-page-edge, var(--workspace-line)); }
+.nx-btn { height: 34px; border-radius: 10px; }
+.nx-btn-quiet { border-color: transparent; background: transparent; color: var(--workspace-secondary) !important; }
+.nx-btn-quiet:hover { background: var(--workspace-hover); }
+.nx-btn-icon { width: 34px; padding: 0; }
+.nx-sort select {
+  height: 32px; padding: 0 24px 0 10px;
+  border: 0; border-radius: 9px;
+  background-color: transparent;
+  color: var(--workspace-secondary);
+  font-size: 13px;
+}
+.nx-sort select:hover { background-color: var(--workspace-hover); color: var(--workspace-ink); }
+.nx-seg { padding: 2px; border: 0; border-radius: 10px; background: var(--iris-page-inset, var(--workspace-raised)); }
+.nx-seg button { width: 30px; height: 28px; border-radius: 8px; }
+.nx-seg button[aria-pressed="true"] { background: var(--workspace-panel); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.nx-hint { flex: none; margin: -6px 0 0; color: var(--workspace-accent); font-size: 12.5px; }
+
+/* Sidebar: flush with the page instead of a boxed panel. */
+.nx-side { gap: 20px; }
+.nx-search { height: 34px; border-color: transparent; border-radius: 10px; background: var(--iris-page-inset, var(--workspace-raised)); }
+.nx-search:focus-within { border-color: var(--workspace-line-strong); box-shadow: none; }
+.nx-nav-row, .nx-tree-row { border-radius: 8px; }
+.nx-nav-row.is-active, .nx-tree-row.is-active { background: var(--workspace-tint); }
+.nx-side-group h2 { padding-inline: 10px; }
+
+/* Folder tiles and note cards */
+.nx-main { gap: 22px; }
+.nx-section > h2 { font-size: 12.5px; color: var(--workspace-muted); }
+.nx-folders { gap: 10px; }
+.nx-folder { gap: 11px; padding: 10px 10px 10px 10px; border-radius: 12px; }
+.nx-folder-icon { width: 32px; height: 32px; border-radius: 9px; }
+.nx-folder-text strong { font-size: 13.5px; }
+.nx-cards { gap: 14px; }
+.nx-card { min-height: 136px; padding: 16px 14px 12px 16px; border-radius: 14px; }
+.nx-card h3 { font-size: 14.5px; font-weight: 600; letter-spacing: -0.006em; }
+.nx-card p { font-size: 13px; line-height: 1.6; color: var(--workspace-muted); }
+
+@media (min-width: 961px) {
+  .nx.is-side-collapsed { grid-template-columns: 0 minmax(0, 1fr); gap: 0; }
+  .nx.is-side-collapsed .nx-side { visibility: hidden; overflow: hidden; }
+  .nx:not(.is-side-collapsed) .nx-side { animation: nx-side-in 200ms var(--ease); }
+}
+@keyframes nx-side-in { from { opacity: 0; transform: translateX(-6px); } to { opacity: 1; transform: none; } }
+@media (max-width: 960px) {
+  .nx-head { flex-wrap: wrap; }
+  .nx-head-actions { flex-wrap: wrap; }
+  .nx-side { border: 1px solid var(--iris-page-edge, var(--workspace-line)) !important; border-radius: 14px !important; padding: 12px !important; background: var(--iris-page-surface, var(--workspace-panel)) !important; }
+}
+@media (max-width: 560px) {
+  .nx-head-actions { width: 100%; }
+  .nx-head-actions .nx-btn-primary { margin-left: auto; }
+}
+@media (prefers-reduced-motion: reduce) { .nx, .nx-side { transition: none; animation: none !important; } }
+.workspace-page .nx .nx-btn.nx-btn-quiet { border-color: transparent; background: transparent; box-shadow: none; }
+.workspace-page .nx .nx-btn.nx-btn-quiet:hover:not(:disabled) { border-color: transparent; background: var(--workspace-hover); }

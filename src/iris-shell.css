@@ -168,9 +168,9 @@
 .sidebar-history .chat-history-title { font-size: 12.5px; }
 
 .synapse-header {
-  height: 56px;
-  min-height: 56px;
-  padding-inline: 24px;
+  height: 48px;
+  min-height: 48px;
+  padding-inline: 20px 16px;
   gap: 12px;
   border-bottom: 0;
   background: transparent;
@@ -182,42 +182,46 @@
   text-overflow: ellipsis;
 }
 .header-location h1 { font-size: 14px; font-weight: 550; }
+/* Voice, theme, activity and account: plain icons that stay out of the way, no container. */
 .header-actions {
   flex-shrink: 0;
   gap: 2px;
   margin-inline-start: auto;
-  padding: 3px;
-  border: 1px solid var(--iris-sheen);
-  border-radius: 11px;
-  background: linear-gradient(150deg, var(--iris-pane), transparent), var(--iris-glass);
-  box-shadow: inset 0 1px var(--iris-pane), 0 4px 12px rgb(10 23 25 / .07);
-}
-.header-actions .workspace-search {
-  width: auto;
-  height: 28px;
-  flex: 0 0 auto;
-  margin: 0 2px 0 0;
-  padding: 0 8px;
-  gap: 6px;
+  padding: 0;
   border: 0;
-  border-radius: 7px;
-  background: var(--iris-pane);
-  color: var(--workspace-ink);
-  font-size: 12px;
-  font-weight: 550;
+  background: none;
+  box-shadow: none;
 }
+.header-actions :is(.workspace-search, .icon-control) {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--workspace-muted);
+  transition: background-color 150ms var(--ease), color 150ms var(--ease);
+}
+.header-actions .workspace-search span { display: none; }
 .header-actions .workspace-search svg { color: var(--workspace-accent); }
-.header-actions .workspace-search:hover, .header-actions .icon-control:hover { background: var(--workspace-hover); }
-.header-actions .icon-control { width: 29px; height: 28px; border-radius: 7px; }
+.header-actions :is(.workspace-search, .icon-control):hover { background: var(--workspace-hover); color: var(--workspace-ink); }
 .header-actions .account-avatar-btn {
-  width: 25px;
-  height: 25px;
-  margin: 0 2px;
+  width: 26px;
+  height: 26px;
+  margin: 0 0 0 6px;
   background: var(--workspace-tint);
-  border: 1px solid var(--iris-sheen);
-  color: var(--workspace-ink);
+  border: 0;
+  color: var(--workspace-secondary);
   font-size: 10px;
+  transition: box-shadow 150ms var(--ease);
 }
+.header-actions .account-avatar-btn:hover { opacity: 1; box-shadow: 0 0 0 2px var(--workspace-line-strong); }
+.header-actions button:focus:not(:focus-visible) { outline: none; }
 
 .workspace-page { animation: iris-page-in 180ms var(--ease) backwards; }
 @keyframes iris-page-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
@@ -467,9 +471,8 @@
     gap: 6px;
   }
   .header-location { display: flex; flex: 1; }
-  .header-menu-btn { border: 1px solid var(--iris-sheen); background: var(--iris-glass); }
-  .header-actions .workspace-search, .header-actions .icon-control { height: 32px; }
-  .header-actions .icon-control { width: 32px; }
+  .header-menu-btn { border: 0; background: transparent; }
+  .header-actions :is(.workspace-search, .icon-control) { width: 36px; height: 36px; }
   .chat-workspace { --chat-gutter: 12px; }
   .chat-transcript .chat-assistant-message { column-gap: 10px; }
   .chat-transcript .chat-prose { font-size: 15px; }
