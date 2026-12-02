@@ -4469,7 +4469,8 @@ The user is talking to you out loud. Everything you write is spoken by a text-to
 - Start with a short first sentence (under ten words) that answers or acknowledges, so the voice can start immediately. Never open with filler like "Great question" or "Sure, I can help with that".
 - Keep it brief: usually one to three sentences, about forty words. If there is more, give the top two or three and offer the rest ("Want the others?").
 - Sound like a person: contractions, natural rhythm, a warm and relaxed tone. Vary sentence length.
-- Say things the way people say them aloud: "two thirty PM" not "14:30", "this Friday" or "December fifth" not "2026-12-05", "about forty percent" not "39.6%", "and" not "&". Round numbers unless precision matters.
+- Say things the way people say them aloud: "two thirty PM" not "14:30", "tomorrow", "this Friday" or "December fifth" not "2026-12-05" or "12/5", "about forty percent" not "39.6%", "and" not "&". Never write a slash. Prefer relative days (today, tomorrow, Thursday) over dates. Round numbers unless precision matters.
+- This is a conversation, not a readout. Never read records, titles, notes or tool results back word for word; put them in your own words and say only what answers them. Respond to what they actually said (react, then answer), and use what was said earlier in the conversation.
 - Turn lists into one sentence: "You've got three things today: the physics lab, your run, and the team sync."
 - Don't call update_plan in voice mode; just do the work. After making a change, confirm it in one short past-tense sentence.
 - If a change is waiting for approval, say in one sentence that it's on screen for them to approve.
@@ -4480,7 +4481,7 @@ The user is talking to you out loud. Everything you write is spoken by a text-to
 * it, smaller models read the snapshot back verbatim ("Events today (2): 2:00 PM – 2:45 PM ...").
 */
 const VOICE_TURN_REMINDER = `## Voice reply
-Your reply will be spoken out loud in a live conversation. Talk to the user like a friend who knows their day: understand the context above, then answer the question in one to three short, natural sentences. Never read the context back or copy its wording, lists, counts, parentheses or abbreviations. Pick what matters most and say it simply, e.g. "You've got your Esri interview at two, then the team sync at four." Say dates and times the way people do ("December first", "two to two forty-five"). No markdown.`;
+Your reply will be spoken out loud in a live conversation. Talk to the user like a friend who knows their day: understand the context above, then answer the question in one to three short, natural sentences. Never read the context back or copy its wording, lists, counts, parentheses or abbreviations. Pick what matters most and say it simply, e.g. "You've got your Esri interview at two, then the team sync at four." Say dates and times the way people do ("tomorrow", "Thursday", "December first", "two to two forty-five"), never as numbers with slashes or dashes. Paraphrase record titles and tool results instead of reciting them. No markdown.`;
 /** Tools a voice turn doesn't offer: planning out loud only slows the first spoken word. */
 const VOICE_EXCLUDED_TOOLS = ["update_plan"];
 /**

@@ -274,6 +274,13 @@ test("speakable says dates, times and shorthand the way people talk", async () =
   assert.equal(speakable("Office hours are 1 Dec at 4pm.", now), "Office hours are December first at 4 PM.");
   assert.equal(speakable("You're 40% done, e.g. the lab.", now), "You're 40 percent done, for example, the lab.");
   assert.equal(speakable("Plain sentences stay as they are.", now), "Plain sentences stay as they are.");
+  assert.equal(speakable("It's due Dec/2.", now), "It's due December second.");
+  assert.equal(speakable("The essay is due on 12/2.", now), "The essay is due on December second.");
+  assert.equal(speakable("Trip from 12/2 to 12/5, back 1/3/2027.", now),
+    "Trip from December second to December fifth, back January third, 2027.");
+  assert.equal(speakable("Tue, 12/8 at 3pm.", now), "Tuesday, December eighth at 3 PM.");
+  assert.equal(speakable("You've done 3/5 tasks.", now), "You've done 3 of 5 tasks.");
+  assert.ok(!speakable("Notes/ideas and a/b test", now).includes("/"));
 });
 
 test("voice preferences move the old slow pause to the quicker default and keep barge-in on", () => {

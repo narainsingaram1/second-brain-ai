@@ -54,6 +54,29 @@ export function speakable(input: string, now: Date = new Date()): string {
     return Number(y) === now.getFullYear() ? `${month} ${day}` : `${month} ${day}, ${y}`;
   });
 
+  // Slash dates: "12/2/2026" -> "December second, 2026"; "Dec/2" -> "December second"; "on 12/2" -> "on December
+  // second". A bare "12/2" with nothing date-like around it is left for the counts rule below ("2 of 5").
+  const slashDate = (mo: string, d: string, y?: string) => {
+    const month = MONTH_NAMES[Number(mo) - 1];
+    const day = ORDINALS[Number(d)];
+    if (!month || !day) return null;
+    const year = y ? (y.length === 2 ? 2000 + Number(y) : Number(y)) : now.getFullYear();
+    return year === now.getFullYear() ? `${month} ${day}` : `${month} ${day}, ${year}`;
+  };
+  text = text.replace(/\b(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})\b/g, (all, mo, d, y) => slashDate(mo, d, y) ?? all);
+  text = text.replace(new RegExp(`\\b(${MONTH_WORD})\\.?\\s*\\/\\s*(\\d{1,2})\\b`, "g"),
+    (all, m: string, d: string) => (ORDINALS[Number(d)] ? `${fullMonth(m)} ${ORDINALS[Number(d)]}` : all));
+  // "12/2 to 12/5", "12/2-12/5": both ends of a date range.
+  text = text.replace(/\b(\d{1,2})\/(\d{1,2})\s*(?:[–—-]|to)\s*(\d{1,2})\/(\d{1,2})\b/g, (all, m1, d1, m2, d2) => {
+    const a = slashDate(m1, d1); const b = slashDate(m2, d2);
+    return a && b ? `${a} to ${b}` : all;
+  });
+  text = text.replace(
+    /\b(on|by|due|from|until|till|before|after|since|starting|through|thru|(?:Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)[a-z]*,?)\s+(\d{1,2})\/(\d{1,2})\b(?!\/)/gi,
+    (all, lead: string, mo, d) => { const said = slashDate(mo, d); return said ? `${lead} ${said}` : all; });
+  // Any other "3/5" is a count: "3 of 5".
+  text = text.replace(/\b(\d+)\s*\/\s*(\d+)\b/g, "$1 of $2");
+
   // Weekday abbreviations next to a date or comma: "Tue, Dec 1" -> "Tuesday, December first".
   text = text.replace(/\b(Mon|Tues?|Wed|Thu(?:rs?)?|Fri|Sat|Sun)\.?(?=,|\s+(?:\d|the\b|[A-Z][a-z]{2}))/g,
     (all, d: string) => DAYS[d.toLowerCase()] || all);
@@ -98,6 +121,7 @@ export function speakable(input: string, now: Date = new Date()): string {
     .replace(/\b(\d+)\s*hrs?\b/gi, (_, n) => `${n} ${n === "1" ? "hour" : "hours"}`)
     .replace(/\b(\d+)\s*mins?\b/gi, (_, n) => `${n} ${n === "1" ? "minute" : "minutes"}`)
     .replace(/\s*\/\s*(?=[a-z])/gi, " or ")
+    .replace(/\s*\/\s*/g, " ")
     .replace(/\s*[–—]\s*/g, ", ")
     .replace(/\s+-\s+/g, ", ")
     .replace(/[|•·]/g, ", ");

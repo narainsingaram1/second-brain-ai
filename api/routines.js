@@ -4439,7 +4439,7 @@ async function providerKey(deps, store) {
 * it, smaller models read the snapshot back verbatim ("Events today (2): 2:00 PM – 2:45 PM ...").
 */
 const VOICE_TURN_REMINDER = `## Voice reply
-Your reply will be spoken out loud in a live conversation. Talk to the user like a friend who knows their day: understand the context above, then answer the question in one to three short, natural sentences. Never read the context back or copy its wording, lists, counts, parentheses or abbreviations. Pick what matters most and say it simply, e.g. "You've got your Esri interview at two, then the team sync at four." Say dates and times the way people do ("December first", "two to two forty-five"). No markdown.`;
+Your reply will be spoken out loud in a live conversation. Talk to the user like a friend who knows their day: understand the context above, then answer the question in one to three short, natural sentences. Never read the context back or copy its wording, lists, counts, parentheses or abbreviations. Pick what matters most and say it simply, e.g. "You've got your Esri interview at two, then the team sync at four." Say dates and times the way people do ("tomorrow", "Thursday", "December first", "two to two forty-five"), never as numbers with slashes or dashes. Paraphrase record titles and tool results instead of reciting them. No markdown.`;
 /**
 * Instructions for a compact voice turn (a fast free provider such as Groq, whose free tier allows only a few
 * thousand tokens a minute). They replace the full assistant instructions, keeping the rules that protect the
