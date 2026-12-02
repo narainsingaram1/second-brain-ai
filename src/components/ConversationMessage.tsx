@@ -318,9 +318,6 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
   </article>;
   return <article ref={root} data-message-id={message.id} className={`chat-assistant-message ${streaming ? "is-streaming" : ""} ${continued ? "is-continued" : ""}`} aria-busy={streaming || undefined}>
     <header className="chat-assistant-header">
-      <div className={`chat-assistant-avatar-wrap ${streaming ? "is-typing" : ""}`} title="Iris">
-        <span className="chat-assistant-avatar" aria-hidden="true" />
-      </div>
       <div className="chat-assistant-meta">
         <span className="chat-assistant-name">Iris</span>
       </div>
