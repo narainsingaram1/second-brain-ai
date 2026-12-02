@@ -3,6 +3,10 @@ import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../../src/index.css";
 import "../../src/redesign.css";
+import "../../src/pages.css";
+import "../../src/forms.css";
+import "../../src/iris-shell.css";
+import "../../src/iris-pages.css";
 import { renameTaskIcon } from "../../src/utils/taskAppearance";
 import { TaskMatrixView } from "../../src/components/TaskMatrixView";
 import type { Task, TaskAppearance } from "../../src/types";
@@ -19,6 +23,7 @@ function Preview() {
   const [dark, setDark] = useState(false);
   const [subsections, setSubsections] = useState({
     Academic: ["CS 2110", "LMC 3403", "CS 3600"],
+    Career: ["Applications", "Interviews"],
   });
   const [tasks, setTasks] = useState<Task[]>([
     {
@@ -42,9 +47,15 @@ function Preview() {
       status: "in_progress",
       completed: false,
     },
+    { id: "3", title: "Finish the pitch project deck", description: "Major Artifact 3 — slides plus speaker notes", section: "Academic", subsection: "LMC 3403", dueDate: "2026-11-28", priority: "high", status: "in_progress", completed: false },
+    { id: "4", title: "Read chapter 7: memory-mapped I/O", section: "Academic", subsection: "CS 2110", dueDate: "2026-12-03", priority: "low", status: "not_started", completed: false },
+    { id: "5", title: "Homework 5 — TRAP routines", section: "Academic", subsection: "CS 2110", dueDate: "2026-11-20", priority: "high", status: "completed", completed: true },
+    { id: "6", title: "Apply to TASL Lab research", description: "Statement of interest + resume", section: "Career", subsection: "Applications", dueDate: "2026-12-01", priority: "high", status: "not_started", completed: false },
+    { id: "7", title: "Friday OA for Chakra and Snowflake", section: "Career", subsection: "Applications", dueDate: "2026-12-04", priority: "medium", status: "not_started", completed: false },
+    { id: "8", title: "Prep for Esri interview", description: "Behavioral stories, system design warm-up", section: "Career", subsection: "Interviews", dueDate: "2026-12-08", priority: "medium", status: "in_progress", completed: false },
   ]);
   return (
-    <div style={{ padding: "24px", minHeight: "100vh" }}>
+    <div className="synapse-app workspace-page" style={{ padding: "24px 40px", minHeight: "100vh" }}>
       <button
         style={{ marginBottom: "20px" }}
         onClick={() => {
@@ -56,7 +67,7 @@ function Preview() {
       </button>
       <TaskMatrixView
         tasks={tasks}
-        sections={["Academic"]}
+        sections={["Academic", "Career"]}
         subsections={subsections}
         appearance={appearance}
         onAppearanceChange={setAppearance}
@@ -82,7 +93,8 @@ function Preview() {
             renameTaskIcon(current, section, oldName, name),
           );
           setSubsections({
-            Academic: subsections.Academic.map((item) =>
+            ...subsections,
+            [section]: subsections[section as keyof typeof subsections].map((item) =>
               item === oldName ? name : item,
             ),
           });
