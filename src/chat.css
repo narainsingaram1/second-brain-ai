@@ -160,55 +160,46 @@
 .chat-suggestion-icon { flex-shrink: 0; display: grid; place-items: center; color: var(--workspace-accent); }
 .chat-suggestion strong { min-width: 0; font-weight: 500; font-size: 14px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.chat-follow-ups-section { margin-top: 18px; }
-.chat-follow-ups-section > h2 { margin-bottom: 8px; color: var(--workspace-muted); font-size: 12px; font-weight: 500; }
-.chat-follow-ups-list { display: flex; flex-wrap: wrap; gap: 7px; }
+/* Suggested replies: placeholders hold the row's height, then the chips fade in over them. */
+.chat-follow-ups-section { margin-top: 20px; animation: chat-follow-ups-in 320ms var(--ease) backwards; }
+.chat-follow-ups-section > h2 { margin-bottom: 8px; color: var(--workspace-muted); font-size: 12px; font-weight: 500; letter-spacing: .01em; }
+.chat-follow-ups-list { display: flex; flex-wrap: wrap; gap: 8px; min-height: 36px; }
 .chat-follow-up {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 8px;
   min-height: 36px;
   max-width: 100%;
-  padding: 6px 10px;
-  border: 1px solid var(--chat-border, var(--workspace-line));
-  border-radius: 10px;
+  padding: 7px 14px 7px 11px;
+  border: 1px solid color-mix(in srgb, var(--chat-border, var(--workspace-line)) 80%, transparent);
+  border-radius: 18px;
   color: var(--workspace-secondary);
   background: var(--iris-pane, transparent);
-  font-size: 12.5px;
-  line-height: 1.45;
+  font-size: 13px;
+  line-height: 1.4;
   text-align: left;
   overflow-wrap: anywhere;
-  animation: chat-chip-in 260ms var(--ease) backwards;
-  transition: color 150ms var(--ease), background-color 150ms var(--ease), border-color 150ms var(--ease), transform 150ms var(--ease);
+  animation: chat-chip-in 300ms var(--ease) backwards;
+  transition: color 160ms var(--ease), background-color 160ms var(--ease), border-color 160ms var(--ease);
 }
-.chat-follow-up svg { flex-shrink: 0; align-self: center; color: var(--workspace-accent); transition: transform 150ms var(--ease); }
-.chat-follow-up:hover:not(:disabled) { color: var(--workspace-ink); border-color: var(--workspace-line-strong); background: var(--workspace-hover); transform: translateY(-1px); }
+.chat-follow-up svg { flex-shrink: 0; color: var(--workspace-accent); transition: transform 160ms var(--ease); }
+.chat-follow-up:hover:not(:disabled) { color: var(--workspace-ink); border-color: var(--workspace-line-strong); background: var(--workspace-hover); }
 .chat-follow-up:hover:not(:disabled) svg { transform: translate(1px, -1px); }
 .chat-follow-up:active:not(:disabled) { transform: scale(0.985); }
 .chat-follow-up-skeleton {
   display: inline-block;
   height: 36px;
   max-width: 100%;
-  border: 1px solid var(--chat-border, var(--workspace-line));
-  border-radius: 10px;
-  position: relative;
-  overflow: hidden;
+  border-radius: 18px;
   background: var(--iris-pane, var(--workspace-raised));
-}
-/* The sheen slides with transform, which the compositor animates without repainting the chip. */
-.chat-follow-up-skeleton::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(105deg, transparent 30%, color-mix(in srgb, var(--workspace-ink) 7%, transparent) 50%, transparent 70%);
-  transform: translateX(-100%);
-  animation: chat-shimmer 1.35s ease-in-out infinite;
-  animation-delay: inherit;
+  /* Opacity only: the compositor animates it without repainting. */
+  animation: chat-follow-up-pulse 1.6s ease-in-out infinite backwards;
 }
 .chat-follow-up-placeholder-bar { width: min(100%, 180px); height: 28px; border-radius: 7px; background: var(--iris-pane, var(--workspace-raised)); animation: chat-follow-up-pulse 1.3s ease-in-out infinite; }
-@keyframes chat-follow-up-pulse { 50% { opacity: .45; } }
+@keyframes chat-follow-up-pulse { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@keyframes chat-follow-ups-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes chat-shimmer { to { transform: translateX(100%); } }
-@keyframes chat-chip-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes chat-chip-in { from { opacity: .25; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 @keyframes chat-actions-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 .record-overlay { position: fixed; inset: 0; z-index: 100; background: rgba(10, 10, 12, 0.4); padding: 24px; display: flex; align-items: center; justify-content: center; animation: chat-arrive 200ms var(--ease) backwards; }
 .record-dialog { background: var(--workspace-panel); color: var(--workspace-ink); border: 1px solid var(--workspace-line); border-radius: 16px; max-width: 640px; width: 100%; max-height: min(80dvh, 780px); display: flex; flex-direction: column; overflow: hidden; box-shadow: var(--workspace-float); }

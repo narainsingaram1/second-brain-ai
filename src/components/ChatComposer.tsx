@@ -1,5 +1,5 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
-import { ArrowUp, ChevronDown, Mic, MicOff, Paperclip, Square } from "lucide-react";
+import { ArrowUp, AudioLines, ChevronDown, Mic, MicOff, Paperclip, Square } from "lucide-react";
 import type { BrainConversation } from "../hooks/useBrainConversation";
 import { OPENROUTER_MODELS, resolveModel } from "../services/openrouter";
 import { withQuote } from "../utils/chatFiles";
@@ -19,6 +19,8 @@ interface ChatComposerProps {
   error: string;
   selectedModel?: string;
   voiceOpen: boolean;
+  /** Opens hands-free voice mode (a conversation), unlike the mic button, which only dictates text. */
+  onOpenVoice?: () => void;
   run: BrainConversation["run"];
   stop: BrainConversation["stop"];
   onSubmit: () => void;
@@ -29,7 +31,7 @@ interface ChatComposerProps {
 const supportsFieldSizing = typeof window !== "undefined" && window.CSS?.supports?.("field-sizing", "content");
 
 export const ChatComposer = memo(forwardRef<ChatComposerHandle, ChatComposerProps>(function ChatComposer({
-  active, busy, temporary, error, selectedModel, voiceOpen, run, stop, onSubmit, onError, onOpenSettings,
+  active, busy, temporary, error, selectedModel, voiceOpen, onOpenVoice, run, stop, onSubmit, onError, onOpenSettings,
 }, ref) {
   const [input, setInput] = useState("");
   const [recording, setRecording] = useState(false);
@@ -63,7 +65,7 @@ export const ChatComposer = memo(forwardRef<ChatComposerHandle, ChatComposerProp
     const field = textarea.current;
     if (field && !supportsFieldSizing) {
       field.style.height = "auto";
-      field.style.height = `${Math.min(field.scrollHeight, 160)}px`;
+      field.style.height = `${Math.min(field.scrollHeight, 200)}px`;
     }
   }, [input]);
 
@@ -174,18 +176,22 @@ export const ChatComposer = memo(forwardRef<ChatComposerHandle, ChatComposerProp
           </button>
         </div>
         <div className="chat-composer-actions">
-          <span className="chat-compose-shortcut">Shift + Enter for a new line</span>
           <button type="button" onClick={dictate} className={`chat-icon-button ${recording ? "is-recording" : ""}`}
-            aria-label={recording ? "Stop dictation" : "Dictate message"} title={recording ? "Stop dictation" : "Dictate message"} aria-pressed={recording}>
+            aria-label={recording ? "Stop dictation" : "Dictate message"} title={recording ? "Stop dictation" : "Dictate (speech to text)"} aria-pressed={recording}>
             {recording ? <MicOff size={17} strokeWidth={1.8} /> : <Mic size={17} strokeWidth={1.8} />}
           </button>
           {busy ? (
             <button type="button" onClick={stop} className="chat-send is-stop" aria-label="Stop response" title="Stop response">
-              <Square size={13} fill="currentColor" />
+              <Square size={12} fill="currentColor" />
+            </button>
+          ) : canSend || !onOpenVoice ? (
+            <button type="submit" className="chat-send" disabled={!canSend} aria-label="Send message" title="Send message (Enter)">
+              <ArrowUp size={18} strokeWidth={2.2} />
             </button>
           ) : (
-            <button type="submit" className="chat-send" disabled={!canSend} aria-label="Send message" title="Send message (Enter)">
-              <ArrowUp size={19} strokeWidth={2.2} />
+            <button type="button" className="chat-send is-voice" onClick={onOpenVoice} disabled={voiceOpen}
+              aria-label="Start voice mode" title="Voice mode: talk with Iris">
+              <AudioLines size={18} strokeWidth={2} />
             </button>
           )}
         </div>

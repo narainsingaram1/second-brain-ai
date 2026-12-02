@@ -110,18 +110,33 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
       element.scrollTop = element.scrollHeight;
     }
   }, [active]);
-  const busyRef = useRef(conversation.busy);
-  busyRef.current = conversation.busy;
-  const scheduleBottom = useCallback((glide = false) => {
-    if (!active || bottomFrame.current) return;
-    bottomFrame.current = requestAnimationFrame(() => {
-      bottomFrame.current = 0;
-      if (pinned.current) bottom(glide);
-    });
-  }, [active, bottom]);
+  // Follows the newest text by easing toward the bottom each frame, so a wrapped line or a card that
+  // mounts glides into view instead of shoving the transcript up by its full height at once.
+  const followFrame = useRef(0);
+  const follow = useCallback(() => {
+    if (!active || followFrame.current) return;
+    const step = () => {
+      followFrame.current = 0;
+      const element = viewport.current;
+      if (!element || !pinned.current) return;
+      const gap = element.scrollHeight - element.clientHeight - element.scrollTop;
+      if (gap <= 0.5) return;
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { element.scrollTop += gap; return; }
+      scrollingToBottom.current = true;
+      element.scrollTop += gap < 3 ? gap : Math.max(1.5, gap * 0.2);
+      followFrame.current = requestAnimationFrame(step);
+    };
+    followFrame.current = requestAnimationFrame(step);
+  }, [active]);
+  const stopFollowing = useCallback(() => {
+    cancelAnimationFrame(followFrame.current);
+    followFrame.current = 0;
+    scrollingToBottom.current = false;
+  }, []);
   useEffect(() => () => {
     cancelAnimationFrame(bottomFrame.current);
     cancelAnimationFrame(scrollFrame.current);
+    cancelAnimationFrame(followFrame.current);
   }, []);
   useLayoutEffect(() => {
     pinned.current = true;
@@ -145,20 +160,21 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
         pinned.current = near;
         setShowJump(!near);
       }
-    } else if (pinned.current) bottom();
-    else setShowJump(!isNearBottom(element.scrollHeight, element.scrollTop, element.clientHeight));
+    } else if (pinned.current) {
+      if (changed && last?.role === "user") bottom();
+      else follow();
+    } else setShowJump(!isNearBottom(element.scrollHeight, element.scrollTop, element.clientHeight));
   }, [last?.id, last?.content, conversation.busy]);
   useEffect(() => {
     if (!active || !viewport.current || !content.current) return;
-    // While text streams, follow it exactly each frame. When the transcript grows after a reply (its actions,
-    // suggested replies) it glides into view instead of snapping by the full height.
-    const observer = new ResizeObserver(entries => {
-      if (pinned.current) scheduleBottom(!busyRef.current && entries.every(entry => entry.target === content.current));
+    // Any growth (streamed lines, a reply's actions, suggested replies) eases into view.
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) follow();
     });
     observer.observe(viewport.current);
     observer.observe(content.current);
     return () => observer.disconnect();
-  }, [active, scheduleBottom]);
+  }, [active, follow]);
   const pinToLatest = useCallback(() => {
     pinned.current = true;
   }, []);
@@ -274,7 +290,7 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
     <div className="chat-main">
     <div ref={region} className="chat-message-region">
       <div ref={viewport} className="chat-scroll" data-testid="chat-scroll" tabIndex={0} aria-label={active ? "Conversation messages" : "Welcome"}
-        onWheel={() => { scrollingToBottom.current = false; }} onTouchStart={() => { scrollingToBottom.current = false; }} onPointerDown={() => { scrollingToBottom.current = false; }} onKeyDown={() => { scrollingToBottom.current = false; }}
+        onWheel={event => { stopFollowing(); if (event.deltaY < 0) pinned.current = false; }} onTouchStart={stopFollowing} onPointerDown={stopFollowing} onKeyDown={stopFollowing}
         onScroll={event => {
           if (selectionQuoteRef.current) setSelectionQuote(null);
           const element = event.currentTarget;
@@ -344,7 +360,7 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
         )}
         <ChatComposer key={composerThread.key} ref={composer} active={active} temporary={temporary} busy={busy}
           run={conversation.run} stop={conversation.stop} selectedModel={state?.selectedModel} onOpenSettings={onOpenSettings}
-          error={error} onError={setError} voiceOpen={voiceOpen} onSubmit={pinToLatest} />
+          error={error} onError={setError} voiceOpen={voiceOpen} onOpenVoice={onOpenVoice} onSubmit={pinToLatest} />
       </div>
     </div>
     </div>

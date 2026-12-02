@@ -428,22 +428,44 @@ export function useBrainConversation(
       else clearTimeout(replyFrame as ReturnType<typeof setTimeout>);
       replyFrame = undefined;
     };
+    // Text arrives in uneven network bursts. It is revealed at a steady pace that follows the incoming rate,
+    // keeping a small buffer, so words flow evenly instead of bursting in and then stalling.
+    let revealPos = 0;
+    let revealAt = 0;
+    let incomingRate = 0;
+    let lastArrival = 0;
+    let streamDone = false;
+    let drained: (() => void) | undefined;
+    const now = () => typeof performance !== "undefined" ? performance.now() : Date.now();
     const nextShownText = (): string => {
-      if (reducedMotion || !streamedText || !streamedText.startsWith(shownText)) return streamedText;
-      const remaining = streamedText.length - shownText.length;
-      if (remaining <= 28) return streamedText;
-      let targetEnd = shownText.length + Math.max(18, Math.ceil(remaining / 3));
-      if (targetEnd < streamedText.length) {
-        const boundary = streamedText.slice(targetEnd, targetEnd + 10).search(/[\s\n]/);
-        if (boundary >= 0) targetEnd += boundary + 1;
+      if (reducedMotion || !streamedText || !streamedText.startsWith(shownText)) {
+        revealPos = streamedText.length;
+        return streamedText;
       }
-      return streamedText.slice(0, Math.min(targetEnd, streamedText.length));
+      const time = now();
+      const elapsed = revealAt ? Math.min(64, time - revealAt) / 1000 : 1 / 60;
+      revealAt = time;
+      revealPos = Math.max(revealPos, shownText.length);
+      const backlog = streamedText.length - revealPos;
+      if (backlog <= 0) return streamedText;
+      // Characters per second: the incoming pace, plus whatever drains the backlog within ~0.45s
+      // (faster once the stream has ended, so the finished answer never waits long).
+      const rate = Math.max(45, incomingRate * 0.85 + backlog / (streamDone ? 0.22 : 0.45));
+      revealPos = Math.min(streamedText.length, revealPos + rate * elapsed);
+      let end = Math.floor(revealPos);
+      if (end >= streamedText.length) return streamedText;
+      // Whole words only: stop at the last space, unless that would hold back a very long token.
+      const space = streamedText.lastIndexOf(" ", end);
+      const newline = streamedText.lastIndexOf("\n", end);
+      const boundary = Math.max(space, newline);
+      if (boundary > shownText.length && end - boundary < 24) end = boundary;
+      return end > shownText.length ? streamedText.slice(0, end) : shownText;
     };
     const queueReplyUpdate = () => {
       if (replyFrame !== undefined) return;
       const flush = () => {
         replyFrame = undefined;
-        if (!isCurrent() || !live()) return;
+        if (!isCurrent() || !live()) { drained?.(); return; }
         const previous = liveReplies.get(runId);
         const nextText = nextShownText();
         const textChanged = nextText !== (previous.draft?.content ?? "");
@@ -457,6 +479,10 @@ export function useBrainConversation(
         }
         if (shownText.length < streamedText.length && streamedText.startsWith(shownText)) {
           queueReplyUpdate();
+        } else if (drained) {
+          const done = drained;
+          drained = undefined;
+          done();
         }
       };
       if (hasRaf) {
@@ -476,9 +502,30 @@ export function useBrainConversation(
     const onText = (text: string) => {
       options.onText?.(text);
       if (!isCurrent() || text === streamedText) return;
+      const time = now();
+      const added = text.length - streamedText.length;
+      if (added > 0 && text.startsWith(streamedText)) {
+        // Smoothed arrival rate in characters per second; a long pause is not counted as slow typing.
+        if (lastArrival && time - lastArrival < 1500) {
+          const instant = added / Math.max(0.016, (time - lastArrival) / 1000);
+          incomingRate = incomingRate ? incomingRate * 0.75 + instant * 0.25 : instant;
+        }
+        lastArrival = time;
+      } else {
+        revealPos = 0;
+      }
       streamedText = text;
       queueReplyUpdate();
     };
+    /** Lets the streamed text finish revealing before the saved answer replaces it (at most ~0.9s). */
+    const finishReveal = (finalText: string) => new Promise<void>(resolve => {
+      streamDone = true;
+      if (reducedMotion || !shownText || !finalText.startsWith(shownText) || finalText.length === shownText.length) { resolve(); return; }
+      streamedText = finalText;
+      const timer = setTimeout(() => { drained = undefined; resolve(); }, 900);
+      drained = () => { clearTimeout(timer); resolve(); };
+      queueReplyUpdate();
+    });
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     // Strip heavy client-only metadata (`activity`, `usage`, `cardState`) so long chats fit in `/api/agent` requests.
     const leanHistory: AIMessage[] = (initial.chatHistory || []).map(
@@ -803,6 +850,7 @@ export function useBrainConversation(
           },
         },
       ) : await runOnServer();
+      if (isCurrent() && live() && result.status !== "cancelled") await finishReveal(result.queryAnswer);
       const [recordTitle, actionPolicyMod] = await Promise.all([
         local?.tools.recordTitle ?? (isCurrent() && result.actions.length
           ? import("../services/brainTools").then(tools => tools.recordTitle).catch(() => undefined)
