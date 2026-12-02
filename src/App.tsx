@@ -1186,7 +1186,7 @@ export const App: React.FC = () => {
 
   const chatMessages = conversation.messages || state.chatHistory;
   const chatTitle = isChatTab && chatMessages.some(message => message.role === "user")
-    ? conversationTitle(chatMessages)
+    ? (!conversation.temporary && state.conversations?.find(thread => thread.id === (conversation.openId || state.conversationId))?.aiTitle) || conversationTitle(chatMessages)
     : undefined;
   const workspaceTitle = activeTab.startsWith("workspace:")
     ? state.workspaces?.find(workspace => workspace.id === activeTab.slice(10))?.name || "Workspaces"

@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 import { DialogBackdrop } from "./workspace/DialogBackdrop";
 import type { AIMessage, ConversationThread } from "../types";
@@ -29,6 +29,8 @@ export function ChatRunningDot({ label = "Answering" }: { label?: string }) {
 }
 
 const RECENT_COUNT = 8;
+/** The All chats list renders this many rows, then the next batch as the end scrolls into view. */
+export const ARCHIVE_PAGE = 20;
 
 interface HistoryItem {
   id: string;
@@ -41,7 +43,10 @@ interface HistoryItem {
 export const ChatHistoryRail = React.memo(function ChatHistoryRail({ openId, openMessages, archives, runningIds, temporary, onOpen }: ChatHistoryRailProps) {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [shown, setShown] = useState(ARCHIVE_PAGE);
   const search = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLElement>(null);
+  const end = useRef<HTMLDivElement>(null);
   const running = useMemo(() => new Set(runningIds), [runningIds]);
   const items = useMemo<HistoryItem[]>(() => {
     const hasOpenUserMessage = !temporary && !!openId && openMessages.some(message => message.role === "user");
@@ -52,7 +57,7 @@ export const ChatHistoryRail = React.memo(function ChatHistoryRail({ openId, ope
       if (current) seenOpen = true;
       return {
         id: thread.id,
-        title: current && hasOpenUserMessage ? conversationTitle(openMessages) : thread.title,
+        title: thread.aiTitle || (current && hasOpenUserMessage ? conversationTitle(openMessages) : thread.title),
         updatedAt: thread.updatedAt,
         current,
       };
@@ -73,6 +78,19 @@ export const ChatHistoryRail = React.memo(function ChatHistoryRail({ openId, ope
   const term = query.trim().toLocaleLowerCase();
   const matches = archiveOpen ? items.filter(item => item.title.toLocaleLowerCase().includes(term)) : [];
   const busyElsewhere = runningIds.filter(id => id !== openId).length;
+  const more = matches.length > shown;
+  // Each search starts again from the top of the list.
+  useEffect(() => { setShown(ARCHIVE_PAGE); list.current?.scrollTo({ top: 0 }); }, [term, archiveOpen]);
+  // Load the next batch shortly before the last row comes into view.
+  useEffect(() => {
+    const root = list.current, target = end.current;
+    if (!archiveOpen || !more || !root || !target || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setShown(count => count + ARCHIVE_PAGE);
+    }, { root, rootMargin: "0px 0px 240px 0px" });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [archiveOpen, more, shown]);
   if (!items.length) return null;
 
   const select = (id: string) => {
@@ -115,8 +133,9 @@ export const ChatHistoryRail = React.memo(function ChatHistoryRail({ openId, ope
             <X size={17} />
           </button>
         </header>
-        <nav className="page-browser-content chat-archive-list" aria-label="Saved chats">
-          {matches.length ? matches.map(item => row(item, true)) : <p className="page-browser-empty" role="status">No matching chats.</p>}
+        <nav ref={list} className="page-browser-content chat-archive-list" aria-label="Saved chats">
+          {matches.length ? matches.slice(0, shown).map(item => row(item, true)) : <p className="page-browser-empty" role="status">No matching chats.</p>}
+          {more && <div ref={end} className="chat-archive-more" aria-hidden="true" />}
         </nav>
       </div>
     </DialogBackdrop>}

@@ -97,11 +97,13 @@ function upsertConversation(
 ): ConversationThread[] {
   const archived = conversations || [];
   if (!messages.some((m) => m.role === "user")) return archived;
+  const existing = archived.find((t) => t.id === id);
   const thread: ConversationThread = {
     id,
-    title: conversationTitle(messages),
+    title: existing?.aiTitle || conversationTitle(messages),
     messages,
     updatedAt,
+    ...(existing?.aiTitle ? { aiTitle: existing.aiTitle, aiTitleFinal: existing.aiTitleFinal } : {}),
   };
   return boundConversations([thread, ...archived.filter((t) => t.id !== id)]);
 }
@@ -860,6 +862,25 @@ export function useBrainConversation(
         // Temporary chats are never read. Everything else joins the background queue, which batches it.
         if (!temporary && (result.status === "complete" || result.status === "partial"))
           learner.current?.enqueue([{ message: saved, reply: result.queryAnswer, conversationId: initial.conversationId || "current" }]);
+        // Name the conversation from what was actually said, the way other chat apps do. A greeting gets a
+        // provisional name that is rewritten once a real topic comes up, for the first few exchanges.
+        if (!temporary && (result.status === "complete" || result.status === "partial") && initial.openRouterKey?.trim()) {
+          const named = latest.current?.conversations?.find(t => t.id === runId);
+          const exchanges = (named?.messages || []).flatMap((m, i, all) => m.role === "user"
+            ? [{ question: m.content, answer: all.slice(i + 1).find(n => n.role === "assistant")?.content || "" }] : []);
+          if (named && !named.aiTitleFinal && exchanges.length && exchanges.length <= 4)
+            void import("../services/chatSuggestions")
+              .then(({ generateChatTitle }) => generateChatTitle(initial, exchanges, AbortSignal.timeout(15_000)))
+              .catch(() => null)
+              .then(name => {
+                const current = latest.current;
+                if (!name || !current || !isCurrent()) return;
+                const thread = current.conversations?.find(t => t.id === runId);
+                if (!thread || thread.aiTitleFinal) return;
+                const renamed = { ...thread, title: name.title, aiTitle: name.title, aiTitleFinal: name.final };
+                publish({ ...current, conversations: current.conversations!.map(t => t === thread ? renamed : t) });
+              });
+        }
         // Anything waiting on approval already has its next step on screen.
         if (currentOpenId() === runId && (result.status === "complete" || result.status === "partial") && !result.approvals?.length && initial.openRouterKey?.trim()) {
           const request = new AbortController();

@@ -783,6 +783,10 @@ export interface ConversationThread {
   title: string;
   messages: AIMessage[];
   updatedAt: string;
+  /** A short name the fast model wrote from the exchange. Shown instead of the first message when present. */
+  aiTitle?: string;
+  /** The AI title reflects a real topic. Until then (a greeting, small talk) it is rewritten after later turns. */
+  aiTitleFinal?: boolean;
 }
 
 export interface DailyBrief {

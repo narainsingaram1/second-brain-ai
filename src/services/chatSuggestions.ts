@@ -69,7 +69,7 @@ export function localStarters(state: BrainState, services: ConnectedServices = {
   if (services.gmail) picks.push({ kind: "email", title: "Triage my inbox", detail: "What needs a reply or a task", prompt: "Triage my unread email from the last 3 days: what needs a reply, what has a deadline, and what can wait." });
 
   const lastChat = (state.conversations || []).find(t => t.messages.some(m => m.role === "user"));
-  if (lastChat) picks.push({ kind: "idea", title: `Back to ${clip(conversationTitle(lastChat.messages), 34)}`, detail: "Your last conversation", prompt: `Let's pick up where we left off on: ${conversationTitle(lastChat.messages)}` });
+  if (lastChat) picks.push({ kind: "idea", title: `Back to ${clip(lastChat.aiTitle || conversationTitle(lastChat.messages), 34)}`, detail: "Your last conversation", prompt: `Let's pick up where we left off on: ${conversationTitle(lastChat.messages)}` });
 
   if (picks.length < STARTER_COUNT) picks.push(
     { kind: "class", title: "Add my classes", detail: "Materials, flashcards and grades", prompt: "I want to set up my classes. Ask me what I'm taking this term and add them." },
@@ -102,7 +102,7 @@ export function starterContext(state: BrainState, services: ConnectedServices, n
     habits: (state.habits || []).slice(0, 6).map(h => ({ name: h.name, streak: h.streak, doneToday: !!h.history[today] })),
     jobSearch: (state.trackerItems || []).filter(i => i.kind === "job_application" && ["applied", "screening", "onsite"].includes(i.status)).slice(0, 6).map(i => ({ role: clip(i.title, 60), company: i.subject, stage: i.status })),
     recentNotes: [...(state.knowledgeItems || [])].sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || "")).slice(0, 5).map(n => clip(n.title || n.subject, 70)),
-    recentChats: (state.conversations || []).filter(t => t.messages.some(m => m.role === "user")).slice(0, 6).map(t => clip(conversationTitle(t.messages), 70)),
+    recentChats: (state.conversations || []).filter(t => t.messages.some(m => m.role === "user")).slice(0, 6).map(t => clip(t.aiTitle || conversationTitle(t.messages), 70)),
     aboutThem: memory.enabled ? activeMemories(memory).filter(m => !isSensitiveMemory(`${m.topic} ${m.content}`)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 12).map(m => clip(m.content, 140)) : [],
     connected: services,
   };
@@ -206,4 +206,35 @@ export interface FollowUpTurn { question: string; answer: string; earlierQuestio
 export async function generateFollowUps(state: BrainState, turn: FollowUpTurn, signal: AbortSignal): Promise<string[]> {
   const payload = { earlierQuestions: turn.earlierQuestions.slice(-3).map(q => clip(q, 160)), question: clip(turn.question, 800), answer: clip(turn.answer, 1800), changesMade: turn.changes.slice(0, 8) };
   return await askFast(state, FOLLOW_UPS_PROMPT, payload, followUpsTool, 250, signal, args => parseFollowUps(args.followUps, [turn.question, ...turn.earlierQuestions])) || [];
+}
+
+const TITLE_PROMPT = `You name conversations in the chat history sidebar of a personal second-brain assistant called Iris, the way ChatGPT and Claude name chats.
+
+Rules:
+- 2 to 6 words, Title Case or sentence case, naming the topic: "CS 2110 Lab Prep", "Follow-up Email to Stripe", "Weekly Workout Plan".
+- Name what the conversation is about, not what the user typed. Never start with "User", "Question about", "Help with" or "Chat about".
+- No quotes, no emoji, no trailing period.
+- substantive: false when the conversation so far is only a greeting, a mic check or small talk ("hey what's up", "can you hear me") with no real topic yet. Then give a plain title such as "Quick Hello".`;
+
+const titleTool: OpenRouterTool = {
+  type: "function",
+  function: {
+    name: "name_conversation",
+    description: "Record the conversation's title.",
+    parameters: { type: "object", properties: { title: { type: "string" }, substantive: { type: "boolean" } }, required: ["title", "substantive"] },
+  },
+};
+
+export function parseChatTitle(raw: unknown): string {
+  return clean(raw, 80).replace(/^["'“‘]+|["'”’]+$/g, "").replace(/[.!]+$/, "").replace(/\s+/g, " ").trim().slice(0, 60);
+}
+
+export interface ChatTitle { title: string; final: boolean }
+/** A short name for a conversation from its first few exchanges, or null when the fast model is unavailable. */
+export async function generateChatTitle(state: BrainState, exchanges: { question: string; answer: string }[], signal: AbortSignal): Promise<ChatTitle | null> {
+  const payload = { exchanges: exchanges.slice(0, 4).map(e => ({ user: clip(e.question, 500), assistant: clip(e.answer, 700) })) };
+  return askFast(state, TITLE_PROMPT, payload, titleTool, 60, signal, args => {
+    const title = parseChatTitle(args.title);
+    return title ? { title, final: args.substantive !== false } : null;
+  });
 }

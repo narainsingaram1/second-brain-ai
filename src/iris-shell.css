@@ -468,6 +468,7 @@
 }
 .chat-archive-list .chat-history-item { min-height: 39px; }
 .chat-archive-list .chat-history-date { color: var(--workspace-muted); font-size: 11px; white-space: nowrap; }
+.chat-archive-more { height: 1px; flex: none; }
 @supports (field-sizing: content) {
   .chat-composer textarea { field-sizing: content; max-height: 160px; }
 }

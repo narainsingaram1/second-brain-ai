@@ -4,7 +4,7 @@ import { createServer } from 'vite';
 
 const server = await createServer({ cacheDir: '/tmp/synapse-suggestions-test-cache', configFile: false, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
 after(() => server.close());
-const { localStarters, starterContext, starterFingerprint, parseStarters, parseFollowUps, generateFollowUps } = await server.ssrLoadModule('/src/services/chatSuggestions.ts');
+const { localStarters, starterContext, starterFingerprint, parseStarters, parseFollowUps, generateFollowUps, parseChatTitle, generateChatTitle } = await server.ssrLoadModule('/src/services/chatSuggestions.ts');
 
 const today = '2026-11-09';
 const task = (id, dueDate, extra = {}) => ({ id, title: `Task ${id}`, status: 'not_started', completed: false, dueDate, priority: 'medium', section: 'Academic', subsection: 'CS 2110', ...extra });
@@ -63,4 +63,11 @@ test('follow-ups come from the exchange, use the fast model, and fail quietly', 
     assert.match(JSON.stringify(sent.messages[1]), /create_task: Update simplify/);
     assert.deepEqual(await generateFollowUps(base({ openRouterKey: '' }), turn, signal), []);
   } finally { globalThis.fetch = realFetch; }
+});
+
+test('chat titles are cleaned and skipped without a key', async () => {
+  assert.equal(parseChatTitle('"Mitosis vs. Meiosis."'), 'Mitosis vs. Meiosis');
+  assert.equal(parseChatTitle('  Weekly   Workout Plan  '), 'Weekly Workout Plan');
+  assert.equal(parseChatTitle(42), '');
+  assert.equal(await generateChatTitle({ openRouterKey: '' }, [{ question: 'hi', answer: 'hello' }], AbortSignal.timeout(1000)), null);
 });
