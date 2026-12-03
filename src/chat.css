@@ -285,12 +285,22 @@
 
 /* The assistant at work: a live status line, and every step behind a disclosure arrow. */
 .agent-activity { margin: 0 0 10px; font-size: 13px; color: var(--workspace-muted); }
-.agent-activity-toggle { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-height: 28px; padding: 2px 8px 2px 6px; margin-left: -6px; border-radius: 8px; color: var(--workspace-muted); text-align: left; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+.agent-activity-toggle { display: inline-flex; align-items: center; gap: 10px; max-width: 100%; font-size: 15px; min-height: 32px; padding: 2px 8px 2px 6px; margin-left: -6px; border-radius: 8px; color: var(--workspace-muted); text-align: left; transition: background-color 150ms var(--ease), color 150ms var(--ease); }
 .agent-activity-toggle:not(:disabled):hover { background: var(--workspace-raised); color: var(--workspace-ink); }
 .agent-activity-toggle:disabled { opacity: 1 !important; cursor: default !important; }
 .agent-activity-toggle > svg:first-child { flex-shrink: 0; }
-.agent-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: agent-status-in 260ms var(--ease) backwards; }
-.agent-elapsed, .agent-count { flex-shrink: 0; font-family: var(--font-mono); font-size: 11px; color: var(--workspace-muted); font-variant-numeric: tabular-nums; }
+.agent-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; animation: agent-status-in 320ms var(--ease) backwards; }
+/* Live: a soft light sweeps across the status, like the line is thinking. */
+.agent-activity:not(.is-settled) .agent-status {
+  color: transparent;
+  background: linear-gradient(90deg, var(--workspace-muted) 0%, var(--workspace-muted) 40%, var(--workspace-ink) 50%, var(--workspace-muted) 60%, var(--workspace-muted) 100%) 0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: agent-status-in 320ms var(--ease) backwards, agent-shimmer 2.2s linear infinite;
+}
+.agent-done-icon { color: var(--workspace-muted); }
+.agent-elapsed, .agent-count { flex-shrink: 0; font-size: 13px; color: var(--workspace-muted); font-variant-numeric: tabular-nums; opacity: .8; }
+.agent-elapsed::before, .agent-count::before { content: "·"; margin-right: 8px; opacity: .6; }
 .agent-chevron { flex-shrink: 0; transition: transform 220ms var(--ease); }
 .agent-activity.is-open .agent-chevron { transform: rotate(180deg); }
 /* The plan for a multi-step request: a checklist that fills in while the assistant works. */
@@ -317,29 +327,46 @@
   opacity: 1;
   visibility: visible;
 }
-.agent-steps { min-height: 0; overflow: hidden; margin: 0; padding: 0 0 0 1px; list-style: none; }
-.agent-activity.is-open .agent-steps { padding-top: 6px; }
-.agent-step { position: relative; display: flex; gap: 10px; padding: 0 0 12px; animation: chat-arrive 220ms var(--ease) backwards; }
-.agent-step:not(:last-child)::before { content: ""; position: absolute; left: 10px; top: 24px; bottom: 2px; width: 1px; background: var(--workspace-line); }
-.agent-step-icon { width: 21px; height: 21px; flex-shrink: 0; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--workspace-raised); border: 1px solid var(--workspace-line); color: var(--workspace-secondary); }
+.agent-steps { min-height: 0; overflow: hidden; margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
+.agent-activity.is-open .agent-steps { padding-top: 8px; }
+/* Each step: a light icon on a faint guide line, its label, and what it found. No boxes. */
+.agent-step { position: relative; display: flex; gap: 12px; padding: 0 0 14px; animation: chat-arrive 220ms var(--ease) backwards; }
+.agent-step:not(:last-child)::before { content: ""; position: absolute; left: 9.5px; top: 26px; bottom: 4px; width: 1px; background: var(--workspace-line); opacity: .8; }
+.agent-step-icon { width: 20px; height: 22px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--workspace-muted); }
 .agent-step.is-error .agent-step-icon { color: var(--workspace-danger); }
-.agent-step-body { flex: 1; min-width: 0; padding-top: 1px; }
-.agent-step-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--workspace-ink); line-height: 20px; }
+.agent-step-body { flex: 1; min-width: 0; }
+.agent-step-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; color: var(--workspace-secondary); line-height: 22px; }
 .agent-step-head span { min-width: 0; overflow-wrap: anywhere; }
-.agent-step.is-running .agent-step-head span { color: var(--workspace-secondary); }
-.agent-step-head time { flex-shrink: 0; font-family: var(--font-mono); font-size: 11px; color: var(--workspace-muted); }
-.agent-step-detail { margin: 2px 0 0; color: var(--workspace-muted); overflow-wrap: anywhere; }
+.agent-step.is-running .agent-step-head span { color: var(--workspace-ink); }
+.agent-step-head time { flex-shrink: 0; font-size: 12px; color: var(--workspace-muted); font-variant-numeric: tabular-nums; opacity: .8; }
+.agent-step-detail { margin: 2px 0 0; color: var(--workspace-muted); overflow-wrap: anywhere; line-height: 1.55; }
 .agent-step.is-error .agent-step-detail { color: var(--workspace-danger); }
-.agent-step-timing { margin: 2px 0 0; color: var(--workspace-muted); font-size: 11.5px; }
+.agent-step-timing { margin: 4px 0 0; color: var(--workspace-muted); font-size: 11.5px; }
 .agent-step-timing summary { cursor: pointer; width: fit-content; list-style: none; }
 .agent-step-timing summary::-webkit-details-marker { display: none; }
 .agent-step-timing summary:hover { color: var(--workspace-ink); }
 .agent-step-timing p { margin: 2px 0 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.agent-reasoning { margin: 6px 0 0; padding: 8px 10px; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12.5px; line-height: 1.6; color: var(--workspace-secondary); background: var(--workspace-raised); border-radius: 8px; }
-.agent-step-items { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; padding: 0; list-style: none; }
+/* Reasoning: quiet text, no box. Long thoughts fold after four lines with a fade; streaming ones show their newest lines. */
+.agent-reasoning { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; line-height: 1.65; color: var(--workspace-muted); }
+.agent-reasoning-wrap.is-folded .agent-reasoning {
+  max-height: calc(1.65em * 4);
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 55%, transparent);
+  mask-image: linear-gradient(to bottom, #000 55%, transparent);
+}
+.agent-reasoning.is-live { animation: agent-reasoning-in 260ms var(--ease) backwards; }
+.agent-reasoning-more { margin-top: 4px; padding: 0; font-size: 12.5px; color: var(--workspace-secondary); background: none; border: 0; cursor: pointer; }
+.agent-reasoning-more:hover { color: var(--workspace-ink); text-decoration: underline; text-underline-offset: 3px; }
+/* Sources: small site links, not boxes. */
+.agent-step-items { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 0; padding: 0; list-style: none; }
 .agent-step-items li { max-width: 100%; }
-.agent-step-items a, .agent-step-items span { display: inline-block; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: top; padding: 1px 8px; border-radius: 6px; border: 1px solid var(--workspace-line); background: var(--workspace-panel); color: var(--workspace-secondary); font-size: 12px; line-height: 20px; }
-.agent-step-items a:hover { color: var(--workspace-ink); border-color: var(--workspace-line-strong); }
+.agent-step-items a, .agent-step-items span { display: inline-flex; align-items: center; gap: 2px; max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--workspace-muted); font-size: 12.5px; line-height: 20px; }
+.agent-step-items a { text-decoration: none; }
+.agent-step-items a svg { flex-shrink: 0; opacity: .7; transition: transform 150ms var(--ease); }
+.agent-step-items a:hover { color: var(--workspace-ink); }
+.agent-step-items a:hover svg { transform: translate(1px, -1px); }
+/* A step still running: a soft pulsing dot. */
+.agent-pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--workspace-ink); animation: agent-pulse 1.4s ease-in-out infinite; }
 .agent-spinner { width: 11px; height: 11px; border-radius: 50%; border: 1.5px solid var(--workspace-line-strong); border-top-color: var(--workspace-accent-strong); animation: agent-spin 800ms linear infinite; }
 /* Streaming text: new blocks glide in once as they mount, and a soft caret trails the newest words. */
 .chat-prose.is-revealing { animation: chat-stream-in 140ms ease-out backwards; }
@@ -360,10 +387,16 @@
 }
 @keyframes chat-stream-in { from { opacity: .65; } to { opacity: 1; } }
 @keyframes chat-block-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes agent-status-in { from { opacity: .4; } to { opacity: 1; } }
+@keyframes agent-status-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+@keyframes agent-shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+@keyframes agent-pulse { 0%, 100% { opacity: .35; transform: scale(.8); } 50% { opacity: 1; transform: scale(1); } }
+@keyframes agent-reasoning-in { from { opacity: .4; } to { opacity: 1; } }
 @keyframes agent-ring { 0% { transform: scale(.5); opacity: .9; } 100% { transform: scale(1.25); opacity: 0; } }
 @keyframes agent-spin { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .chat-assistant-avatar-wrap.is-typing::after, .chat-prose.is-revealing ::after { animation: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .chat-assistant-avatar-wrap.is-typing::after, .chat-prose.is-revealing ::after, .agent-pulse, .agent-reasoning.is-live { animation: none; }
+  .agent-activity:not(.is-settled) .agent-status { animation: none; color: var(--workspace-muted); background: none; }
+}
 .chat-assistant-message.is-continued, .chat-assistant-message.is-continued .agent-step, .chat-assistant-message.is-continued .agent-status { animation: none; }
 
 /* What the assistant changed: one quiet row per record that opens it in the app. */

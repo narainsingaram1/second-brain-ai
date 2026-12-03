@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AlertCircle, Ban, BookMarked, Brain, CalendarDays, Check, ChevronDown, Circle, CircleDashed, Database, Globe, ImageIcon, ListChecks, Mail, MessageCircleQuestion, MousePointerClick, PenLine, Search, ShieldCheck, SquarePen, Monitor } from "lucide-react";
+import { AlertCircle, ArrowUpRight, Ban, BookMarked, Brain, CalendarDays, Check, ChevronDown, Circle, CircleDashed, Database, Globe, ImageIcon, ListChecks, Mail, MessageCircleQuestion, MousePointerClick, PenLine, Search, ShieldCheck, SquarePen, Monitor } from "lucide-react";
 import type { AgentPlanItem, AgentStep, AgentStepKind } from "../types";
 import { splitStepItem } from "../services/agentActivity";
 import { describeTimings } from "../services/agentTrace";
@@ -116,11 +116,11 @@ export const AgentActivity = React.memo(function AgentActivity({ steps, live = f
   return <div className={`agent-activity ${live ? "is-live" : ""} ${settled ? "is-settled" : ""} ${open ? "is-open" : ""}`}>
     <button type="button" className="agent-activity-toggle" onClick={() => setTimeline(open ? "closed" : "open")} aria-expanded={open} disabled={!visible.length}
       aria-label={`${status}. ${open ? "Hide" : "Show"} steps`}>
-      {settled ? <Brain size={14} aria-hidden="true" /> : <AiOrb state={orb} size={16} className="agent-orb" />}
+      {settled ? <Brain size={17} className="agent-done-icon" aria-hidden="true" /> : <AiOrb state={orb} size={22} className="agent-orb" />}
       <span key={status} className="agent-status">{status}</span>
       {!settled && duration(elapsed) && <span className="agent-elapsed">{duration(elapsed)}</span>}
       {settled && others > 0 && <span className="agent-count">{others} step{others === 1 ? "" : "s"}</span>}
-      {visible.length > 0 && <ChevronDown size={14} className="agent-chevron" aria-hidden="true" />}
+      {visible.length > 0 && <ChevronDown size={17} className="agent-chevron" aria-hidden="true" />}
     </button>
     {plan && <AgentPlan items={plan} live={live} />}
     {timeline !== "unopened" && <div className="agent-steps-wrap" aria-hidden={!open} inert={!open}>
@@ -153,21 +153,48 @@ function AgentPlan({ items, live }: { items: AgentPlanItem[]; live: boolean }) {
   </div>;
 }
 
+/** A labelled duration ("Thought for 3s") already says how long it took; others get it on the right. */
+const SAYS_DURATION = /\bfor \d+(?:m|s)\b/;
+const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
+
 function ActivityStep({ step }: { step: AgentStep }) {
   const Icon = step.status === "error" ? AlertCircle : ICONS[step.kind] || Search;
   const took = step.endedAt ? duration(step.endedAt - step.startedAt) : "";
   const links = (step.items || []).map(splitStepItem);
+  const running = step.status === "running";
   return <li className={`agent-step is-${step.status} kind-${step.kind}`}>
-    <span className="agent-step-icon">{step.status === "running" ? <span className="agent-spinner" aria-label="In progress" /> : <Icon size={13} aria-hidden="true" />}</span>
+    <span className="agent-step-icon">{running ? <span className="agent-pulse" aria-label="In progress" /> : <Icon size={14} aria-hidden="true" />}</span>
     <div className="agent-step-body">
-      <div className="agent-step-head"><span>{step.label}</span>{took && <time>{took}</time>}</div>
-      {step.detail && <p className={step.kind === "think" ? "agent-reasoning" : "agent-step-detail"}>{step.detail}</p>}
+      <div className="agent-step-head"><span>{step.label}</span>{took && !SAYS_DURATION.test(step.label) && <time>{took}</time>}</div>
+      {step.detail && (step.kind === "think" ? <Reasoning text={step.detail} live={running} /> : <p className="agent-step-detail">{step.detail}</p>)}
       {links.length > 0 && <ul className="agent-step-items">{links.map(({ title, url }, i) => <li key={i}>
-        {url ? <a href={url} target="_blank" rel="noreferrer">{title || url}</a> : <span>{title}</span>}
+        {url ? <a href={url} target="_blank" rel="noreferrer" title={title || url}>{hostOf(url)}<ArrowUpRight size={12} aria-hidden="true" /></a>
+          : <span title={title}>{title}</span>}
       </li>)}</ul>}
       {step.timing && <StepTiming timing={step.timing} />}
     </div>
   </li>;
+}
+
+/** Reasoning this long or more is cut to a few lines, with a way to read the rest. */
+const REASONING_FOLD = 320;
+/** While reasoning streams, only its newest part shows, so the line moves with the thought. */
+const LIVE_TAIL = 420;
+
+/** The model's reasoning: quiet text, folded after a few lines; while it streams, its newest lines. */
+function Reasoning({ text, live }: { text: string; live: boolean }) {
+  const [expanded, setExpanded] = useState(false);
+  const long = text.length > REASONING_FOLD;
+  if (live) {
+    const tail = text.length > LIVE_TAIL ? `…${text.slice(-LIVE_TAIL).replace(/^\S*\s/, "")}` : text;
+    return <p className="agent-reasoning is-live">{tail}</p>;
+  }
+  return <div className={`agent-reasoning-wrap ${long && !expanded ? "is-folded" : ""}`}>
+    <p className="agent-reasoning">{text}</p>
+    {long && <button type="button" className="agent-reasoning-more" onClick={() => setExpanded(!expanded)} aria-expanded={expanded}>
+      {expanded ? "Show less" : "Show more"}
+    </button>}
+  </div>;
 }
 
 /** Where a website or app step's time went, behind a small disclosure: for checking the agent's speed. */
