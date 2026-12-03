@@ -70,7 +70,7 @@
 }
 .ws-primary {
   background: var(--workspace-accent-strong);
-  color: #fff;
+  color: var(--workspace-accent-text);
   border-color: var(--workspace-accent-strong);
 }
 .dark .ws-primary {

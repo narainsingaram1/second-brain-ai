@@ -1,4 +1,4 @@
-/* Light mode: flat graphite neutrals with a black accent. Dark mode keeps its green-tinted surfaces. Both are
+/* Light mode: flat graphite neutrals with a black accent. Dark mode: flat near-black with a white accent. Both are
    flat colors: no gradient or grain behind the app. */
 :root:not(.dark) {
   --workspace-canvas: #fafafa;
@@ -25,28 +25,28 @@
 }
 
 :root.dark {
-  --workspace-canvas: #101b18;
-  --workspace-sidebar: #13221d;
-  --workspace-panel: #1a2b25;
-  --workspace-raised: #23382f;
-  --workspace-hover: #243930;
-  --workspace-line: #30473d;
-  --workspace-line-strong: #4b685a;
-  --workspace-ink: #e8f6ef;
-  --workspace-secondary: #c3d8cd;
-  --workspace-muted: #9fb9ab;
-  --workspace-accent: #9ce8cc;
-  --workspace-accent-strong: #246e53;
-  --workspace-accent-text: #ffffff;
-  --iris-action-fill: #9ce8cc;
-  --iris-action-ink: #10271e;
-  --workspace-tint: #284438;
+  --workspace-canvas: #0a0a0a;
+  --workspace-sidebar: #0e0e0e;
+  --workspace-panel: #141414;
+  --workspace-raised: #1c1c1c;
+  --workspace-hover: #1a1a1a;
+  --workspace-line: #262626;
+  --workspace-line-strong: #3a3a3a;
+  --workspace-ink: #f2f2f2;
+  --workspace-secondary: #b8b8b8;
+  --workspace-muted: #8e8e8e;
+  --workspace-accent: #ffffff;
+  --workspace-accent-strong: #ffffff;
+  --workspace-accent-text: #0a0a0a;
+  --iris-action-fill: #ffffff;
+  --iris-action-ink: #0a0a0a;
+  --workspace-tint: #1f1f1f;
   --workspace-danger: #ff9a9a;
-  --iris-glass: rgb(13 26 27 / .57);
-  --iris-pane: rgb(169 218 204 / .085);
-  --iris-sheen: rgb(204 241 230 / .13);
-  --iris-orb-light: rgb(95 207 173 / .43);
-  --iris-voice-glass: rgb(16 27 24 / .96);
+  --iris-glass: rgb(14 14 14 / .72);
+  --iris-pane: rgb(255 255 255 / .05);
+  --iris-sheen: rgb(255 255 255 / .08);
+  --iris-orb-light: rgb(255 255 255 / .16);
+  --iris-voice-glass: rgb(8 8 8 / .96);
 }
 
 .synapse-app {

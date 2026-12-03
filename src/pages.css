@@ -252,7 +252,7 @@ button.events-title:hover { color: var(--workspace-accent); }
 .tally-cell:active { transform: scale(0.94); }
 .tally-cell.is-today { border-style: solid; }
 .tally-cell.is-done { border: 0; background: var(--workspace-accent-strong); }
-.dark .tally-cell.is-done { color: #fff; background: var(--workspace-accent-strong); }
+.dark .tally-cell.is-done { color: var(--workspace-accent-text); background: var(--workspace-accent-strong); }
 @media (max-width: 767px) {
   .stat-strip.is-three { grid-template-columns: minmax(0, 1fr); }
   .stat-strip.is-three > * { border-left: 0; border-top: 1px solid var(--workspace-line); }

@@ -868,7 +868,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={() => onSetTheme("dark")}
                     className="settings-theme-card"
                   >
-                    <span className="settings-theme-swatch bg-[#101b18] text-[#e8f6ef]">
+                    <span className="settings-theme-swatch bg-[#0a0a0a] text-[#f2f2f2]">
                       <Moon size={16} />
                     </span>
                     <div>

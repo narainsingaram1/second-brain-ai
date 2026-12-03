@@ -56,8 +56,8 @@ function dotVertices(): Float32Array {
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
 const LIGHT = rgb("#1c1c1e");
-const DARK = rgb("#8fdcc2");
-const DARK_BRIGHT = rgb("#dcfff0");
+const DARK = rgb("#d4d4d4");
+const DARK_BRIGHT = rgb("#ffffff");
 
 const VERTEX = `
 attribute vec3 aPos;

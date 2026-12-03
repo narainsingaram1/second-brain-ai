@@ -129,7 +129,7 @@ export const KnowledgeTable: React.FC<KnowledgeTableProps> = ({
 
           <button
             onClick={onAddItem}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-primary hover:opacity-90 text-white text-xs font-semibold shadow-sm transition-all"
+            className="flex items-center gap-1.5 px-4 py-2 rounded-full bg-primary hover:opacity-90 text-[var(--workspace-accent-text)] text-xs font-semibold shadow-sm transition-all"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>New note</span>

@@ -1,14 +1,14 @@
 /** @type {import('tailwindcss').Config} */
 
-// Tinted neutrals for legacy utilities across the workspace.
+// Plain neutrals for legacy utilities across the workspace.
 const graphite = {
-  50: "#f8fbf8", 100: "#edf3ef", 200: "#d2e0d7", 300: "#c3d8cd", 400: "#9fb9ab",
-  500: "#567064", 600: "#3e594e", 700: "#30473d", 800: "#23382f", 900: "#1a2b25", 950: "#101b18",
+  50: "#fafafa", 100: "#f4f4f5", 200: "#e4e4e7", 300: "#d4d4d8", 400: "#a1a1aa",
+  500: "#71717a", 600: "#52525b", 700: "#3f3f46", 800: "#27272a", 900: "#18181b", 950: "#0a0a0a",
 };
-// Mint accents for utilities that predate the shared workspace tokens.
+// Accent utilities that predate the shared workspace tokens: monochrome, like the black and white accents.
 const ink = {
-  50: "#e8f6ee", 100: "#d8eee2", 200: "#bde9d4", 300: "#a5e4cd", 400: "#92d4ba",
-  500: "#4ea582", 600: "#246e53", 700: "#1b5b44", 800: "#154737", 900: "#173b30", 950: "#10271e",
+  50: "#f5f5f5", 100: "#ededed", 200: "#d9d9d9", 300: "#c4c4c4", 400: "#a3a3a3",
+  500: "#6b6b6b", 600: "#262626", 700: "#1a1a1a", 800: "#171717", 900: "#111111", 950: "#0a0a0a",
 };
 
 export default {
@@ -28,10 +28,10 @@ export default {
         muted: "var(--workspace-muted)",
         accent: "var(--workspace-accent)",
         tint: "var(--workspace-tint)",
-        primary: "#246e53",
-        canvas: { light: "#edf3ef", dark: "#101b18" },
-        card: { light: "#f8fbf8", dark: "#1a2b25" },
-        inset: { light: "#e2ebe5", dark: "#23382f" },
+        primary: "var(--workspace-accent-strong)",
+        canvas: { light: "#fafafa", dark: "#0a0a0a" },
+        card: { light: "#ffffff", dark: "#141414" },
+        inset: { light: "#f1f1f2", dark: "#1c1c1c" },
         pill: { black: "#171717", border: "#e7e7e9" },
       },
       fontFamily: {

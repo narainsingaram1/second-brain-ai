@@ -522,7 +522,7 @@ kbd {
   transition: background-color 150ms var(--ease), border-color 150ms var(--ease);
 }
 .task-check:hover { border-color: var(--workspace-muted); }
-.task-check[aria-pressed="true"] { color: #fff; border-color: var(--workspace-accent-strong); background: var(--workspace-accent-strong); }
+.task-check[aria-pressed="true"] { color: var(--workspace-accent-text); border-color: var(--workspace-accent-strong); background: var(--workspace-accent-strong); }
 .task-title {
   min-width: 0;
   font-size: 14px;
@@ -705,7 +705,7 @@ kbd {
   border-radius: 4px;
   border: 1.5px dashed var(--workspace-line-strong);
 }
-.habit-tally .complete i { border: 0; background: var(--workspace-accent-strong); color: #fff; }
+.habit-tally .complete i { border: 0; background: var(--workspace-accent-strong); color: var(--workspace-accent-text); }
 .habit-tally .complete > span { color: var(--workspace-ink); }
 .copilot-card h2 { font-size: 15px; font-weight: 500; }
 .copilot-card p { font-size: 13px; color: var(--workspace-muted); margin: 4px 0 12px; line-height: 20px; }

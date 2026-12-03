@@ -196,7 +196,7 @@ export const HabitModal: React.FC<HabitModalProps> = ({
               </button>
               <button
                 type="submit"
-                className="px-5 py-2 rounded-full bg-primary text-white text-xs font-bold shadow-md active:scale-[0.98] transition-all"
+                className="px-5 py-2 rounded-full bg-primary text-[var(--workspace-accent-text)] text-xs font-bold shadow-md active:scale-[0.98] transition-all"
               >
                 {isEditing ? "Save changes" : "Start Habit"}
               </button>

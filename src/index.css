@@ -232,7 +232,7 @@
 .ProseMirror[contenteditable="false"] .nx-math-inline, .ProseMirror[contenteditable="false"] .nx-math-block { cursor: default; }
 .nx-math-chip, .nx-math-done-btn { padding: 3px 8px; border-radius: 6px; border: 1px solid var(--note-line); background: var(--workspace-panel); color: var(--note-muted); font-size: 11px; font-family: var(--font-mono); font-weight: 600; cursor: pointer; }
 .nx-math-chip:hover { color: var(--note-ink); background: var(--workspace-raised); }
-.nx-math-done-btn { font-family: inherit; background: var(--workspace-accent); border-color: var(--workspace-accent); color: #fff; }
+.nx-math-done-btn { font-family: inherit; background: var(--workspace-accent); border-color: var(--workspace-accent); color: var(--workspace-accent-text); }
 .nx-math-popover { position: relative; z-index: 20; margin-top: 10px; padding: 10px; border-radius: 10px; border: 1px solid var(--note-line); background: var(--workspace-panel); box-shadow: 0 10px 30px rgba(0,0,0,.14); min-width: 260px; cursor: default; user-select: text; }
 .nx-math-inline .nx-math-popover { position: absolute; left: 0; top: calc(100% + 4px); min-width: 300px; max-width: min(90vw, 480px); }
 .nx-math-input { width: 100%; padding: 7px 10px; border-radius: 7px; border: 1px solid var(--note-line); background: var(--workspace-raised); color: var(--note-ink); font-family: var(--font-mono); font-size: 13px; line-height: 1.5; outline: none; }
