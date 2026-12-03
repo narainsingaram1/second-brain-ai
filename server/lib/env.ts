@@ -27,6 +27,12 @@ export function serverEnv() {
     /** Bearer token the scheduler must present to run reminders. */
     cronSecret: env.CRON_SECRET || "",
     /** Public origin Telegram posts to; Vercel supplies its production domain automatically. */
+    /** Optional. Searches go straight to Exa (results come with each page's text) instead of the AI provider's plugin. */
+    exaApiKey: env.EXA_API_KEY || "",
+    /** Optional. Raises Jina Reader's limit; it reads JavaScript-built pages, bot-checked pages and PDFs. */
+    jinaApiKey: env.JINA_API_KEY || "",
+    /** Set to "off" to never send links to Jina Reader. */
+    webReader: env.SYNAPSE_WEB_READER !== "off",
     publicAppUrl: env.PUBLIC_APP_URL || (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : ""),
   };
 }

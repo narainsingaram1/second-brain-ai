@@ -703,8 +703,9 @@ export function useBrainConversation(
         options.externalTools ? undefined : import("../services/webTools"),
         options.externalTools ? undefined : loadGoogleToolset(),
         !options.externalTools && browser && router ? import("../services/browserFiles") : undefined,
-      ]).then(([{ AutonomousBrainAgent }, { applyBatch }, tools, webMod, googleTools, filesMod]) => ({
-        AutonomousBrainAgent, applyBatch, tools, webMod, googleTools, filesMod,
+        options.externalTools ? undefined : import("../services/webSearchPrefs"),
+      ]).then(([{ AutonomousBrainAgent }, { applyBatch }, tools, webMod, googleTools, filesMod, searchPrefs]) => ({
+        AutonomousBrainAgent, applyBatch, tools, webMod, googleTools, filesMod, webSearchAccess: searchPrefs?.webSearchAccess ?? (() => ({})),
       }));
       signal.throwIfAborted();
       const result = local ? await local.AutonomousBrainAgent.execute(
@@ -734,7 +735,7 @@ export function useBrainConversation(
           // Search goes through the AI provider. Links are read by the app's server, since browsers can't
           // read most other sites; without a server (desktop builds) this browser tries them directly.
           externalTools: options.externalTools ?? local.webMod!.combineToolsets(
-            local.webMod!.webToolset({ fetch: (...args) => fetch(...args), manualRedirects: false, relay: readUrlOnServer }, initial.openRouterKey, initial.selectedModel),
+            local.webMod!.webToolset({ fetch: (...args) => fetch(...args), manualRedirects: false, relay: readUrlOnServer, ...local.webSearchAccess() }, initial.openRouterKey, initial.selectedModel),
             browser && router && browserAgentMod && local.filesMod ? router.wrap(browserAgentMod.browserToolset(browser, { confirm: router.confirm, files: local.filesMod.browserFiles(() => latest.current, () => user) })) : undefined,
             desktop && router && desktopMod ? router.wrap(desktopMod.desktopToolset()) : undefined,
             vault && vaultMod ? vaultMod.vaultToolset() : undefined,

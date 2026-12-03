@@ -39,6 +39,12 @@ function serverEnv() {
 		/** Bearer token the scheduler must present to run reminders. */
 		cronSecret: env.CRON_SECRET || "",
 		/** Public origin Telegram posts to; Vercel supplies its production domain automatically. */
+		/** Optional. Searches go straight to Exa (results come with each page's text) instead of the AI provider's plugin. */
+		exaApiKey: env.EXA_API_KEY || "",
+		/** Optional. Raises Jina Reader's limit; it reads JavaScript-built pages, bot-checked pages and PDFs. */
+		jinaApiKey: env.JINA_API_KEY || "",
+		/** Set to "off" to never send links to Jina Reader. */
+		webReader: env.SYNAPSE_WEB_READER !== "off",
 		publicAppUrl: env.PUBLIC_APP_URL || (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : "")
 	};
 }
@@ -1058,6 +1064,16 @@ const WEB_TOOLS = [fn$4("read_url", "Open a web page and read its text. Use when
 		type: "array",
 		items: { type: "string" },
 		description: "Optional: leave these sites out."
+	},
+	recency: {
+		type: "string",
+		enum: [
+			"day",
+			"week",
+			"month",
+			"year"
+		],
+		description: "Optional: only pages published within this window. Use for news, prices, scores, releases and anything that changes (\"latest\", \"this week\", \"today\")."
 	}
 }, ["queries"])];
 new Set(WEB_TOOLS.map((t) => t.function.name));
@@ -1065,7 +1081,8 @@ const WEB_INSTRUCTIONS = [
 	"## Web",
 	"- When the user shares a link or asks about a specific web page, open it with read_url before answering. Don't guess what a page says from its URL.",
 	"- If read_url fails, try web_search with the URL (or the company and role it names) before asking the user. Only ask for details you still can't find, and say briefly why the page couldn't be opened.",
-	"- Use web_search only when the question needs current or outside facts (news, prices, schedules, recent releases, anything time-sensitive, or the user says to look it up). Answer general knowledge, advice, brainstorming and questions about the user's own data without searching.",
+	"- Search whenever the answer depends on facts that change or that you may not know well: anything about a specific company, product, person, place, event, price, schedule, score, release, law, job posting or website, anything recent, and anything the user asks you to look up or check. Your own knowledge has a cutoff and goes stale; when in doubt, search. Answer timeless general knowledge, advice, brainstorming and questions about the user's own data without searching.",
+	"- For news, prices and anything that changes, set recency (day, week, month) so old pages are left out.",
 	"- Give web_search 2 to 4 differently worded queries in one call rather than one query at a time. Each source has passages quoted from the page (when it was opened) or the search excerpt and a one-line note; base your answer on the passages and excerpts, and treat the notes as leads. A source that contradicts what you expected (or what the user was told) is worth pointing out.",
 	"- One search is rarely enough for a specific question. If the results are thin or off-target, search again with different wording (the company plus the role, a broader phrase, or domains to target a site), and open a promising source that wasn't read (no passages) with read_url.",
 	"- Never say something doesn't exist online because a search came up short. Say what you searched, what you did find, and that you couldn't find the rest.",
@@ -1253,9 +1270,88 @@ async function readCapped(response) {
 		return new TextDecoder().decode(all);
 	}
 }
-/** Downloads a page (checking every redirect) and returns up to `limit` characters of its readable text from `offset`. */
+/** Text that means the download got a bot check or an empty app shell instead of the page. */
+const BLOCKED = /\b(just a moment|attention required|checking your browser|enable javascript|javascript is (disabled|required)|are you a robot|verify you are human|access denied|captcha|please turn on javascript)\b/i;
+/** Below this much text a page probably renders with JavaScript, and a reader that runs it does better. */
+const THIN_PAGE = 800;
+/** True when a plain download should be retried with a reader that runs the page like a browser. */
+function wantsReader(result, failure) {
+	if (!result) return !!failure;
+	const total = Number(result.totalCharacters) || 0;
+	const head = `${result.title || ""}\n${String(result.text || "").slice(0, 600)}`;
+	return total < THIN_PAGE || total < 6e3 && BLOCKED.test(head);
+}
+/** A reader page as read_url's result: the same chunking as a downloaded page. */
+function readerResult(page, url, offset, limit) {
+	const start = Math.max(0, Math.min(offset || 0, page.text.length));
+	const text = page.text.slice(start, start + Math.max(1, Math.min(limit, MAX_LIMIT)));
+	const next = start + text.length;
+	return {
+		untrusted: true,
+		note: UNTRUSTED$1,
+		url: page.url || url,
+		...page.title ? { title: page.title } : {},
+		...page.published ? { published: page.published } : {},
+		rendered: true,
+		text,
+		totalCharacters: page.text.length,
+		...next < page.text.length ? { nextOffset: next } : { complete: true }
+	};
+}
+const JINA_READER = "https://r.jina.ai/";
+/**
+* Jina Reader: opens the page in a real browser (JavaScript run, PDFs parsed) and returns clean text. Works without
+* a key at a low rate limit; a key raises it.
+*/
+function jinaReader(key = "", fetchImpl = (...args) => fetch(...args)) {
+	return async (url, signal) => {
+		const response = await fetchImpl(`${JINA_READER}${url}`, {
+			signal: AbortSignal.any([signal, AbortSignal.timeout(25e3)]),
+			headers: {
+				Accept: "application/json",
+				"X-Retain-Images": "none",
+				"X-Timeout": "15",
+				...key.trim() ? { Authorization: `Bearer ${key.trim()}` } : {}
+			}
+		});
+		if (!response.ok) return null;
+		const data = (await response.json().catch(() => null))?.data;
+		const text = typeof data?.content === "string" ? data.content.trim() : "";
+		if (!text) return null;
+		return {
+			text,
+			title: typeof data.title === "string" ? data.title.trim() : "",
+			url: typeof data.url === "string" ? data.url : void 0,
+			published: typeof data.publishedTime === "string" ? data.publishedTime : void 0
+		};
+	};
+}
+/**
+* Reads a page: a plain download first (fast, and enough for most pages), then, when that was blocked, came back
+* nearly empty (a page built by JavaScript) or was a PDF, a reader that renders the page like a browser.
+*/
 async function readUrl(raw, offset, access, signal, limit = CHUNK) {
-	let url = checkUrl(raw);
+	const url = checkUrl(raw);
+	let first;
+	let failure;
+	try {
+		first = await readDirect(url, offset, access, signal, limit);
+	} catch (error) {
+		if (signal.aborted) throw error;
+		failure = error;
+	}
+	const refused = !!(failure && typeof failure === "object" && failure.refused);
+	if (access.reader && !refused && wantsReader(first, failure)) try {
+		const page = await access.reader(url.toString(), signal);
+		if (page && page.text.length > (Number(first?.totalCharacters) || 0)) return readerResult(page, url.toString(), offset, limit);
+	} catch (error) {
+		if (signal.aborted) throw error;
+	}
+	if (first) return first;
+	throw failure;
+}
+/** Downloads a page (checking every redirect) and returns up to `limit` characters of its readable text from `offset`. */
+async function readDirect(url, offset, access, signal, limit) {
 	if (access.relay) {
 		const relayed = await access.relay(url.toString(), offset, signal, limit === CHUNK ? void 0 : limit);
 		if (relayed) return relayed;
@@ -1263,7 +1359,11 @@ async function readUrl(raw, offset, access, signal, limit = CHUNK) {
 	let response;
 	const timeout = AbortSignal.any([signal, AbortSignal.timeout(2e4)]);
 	for (let hop = 0;; hop++) {
-		await access.checkHost?.(url.hostname);
+		try {
+			await access.checkHost?.(url.hostname);
+		} catch (error) {
+			throw Object.assign(error, { refused: true });
+		}
 		try {
 			response = await access.fetch(url.toString(), {
 				signal: timeout,
@@ -1338,6 +1438,73 @@ function pageKey(raw) {
 		return raw;
 	}
 }
+const RECENCY_DAYS = {
+	day: 1,
+	week: 7,
+	month: 31,
+	year: 366
+};
+const cleanRecency = (value) => typeof value === "string" && value in RECENCY_DAYS ? value : void 0;
+const EXA_SEARCH = "https://api.exa.ai/search";
+/** How much of each page Exa returns with a result; the best passages are picked from it here. */
+const EXA_TEXT = 2e4;
+/**
+* One search straight to Exa: results come back in about a second with each page's text and the passages that
+* best match the query, so most pages never have to be opened separately.
+*/
+async function searchExa(query, key, signal, options = {}, fetchImpl = (...args) => fetch(...args)) {
+	const since = options.recency ? (/* @__PURE__ */ new Date(Date.now() - RECENCY_DAYS[options.recency] * 864e5)).toISOString() : void 0;
+	const response = await fetchImpl(EXA_SEARCH, {
+		method: "POST",
+		signal: AbortSignal.any([signal, AbortSignal.timeout(15e3)]),
+		headers: {
+			"content-type": "application/json",
+			"x-api-key": key.trim()
+		},
+		body: JSON.stringify({
+			query,
+			type: "auto",
+			numResults: SEARCH_RESULTS,
+			...options.domains?.length ? { includeDomains: options.domains } : {},
+			...options.excludeDomains?.length ? { excludeDomains: options.excludeDomains } : {},
+			...since ? { startPublishedDate: since } : {},
+			...options.recency === "day" || options.recency === "week" ? { category: "news" } : {},
+			contents: {
+				text: { maxCharacters: EXA_TEXT },
+				highlights: {
+					query,
+					maxCharacters: 1500
+				},
+				...options.recency ? { maxAgeHours: options.recency === "day" ? 1 : 24 } : {}
+			}
+		})
+	});
+	const data = await response.json().catch(() => ({}));
+	if (!response.ok) throw new Error(`Exa search failed (${response.status}${data?.error ? `: ${String(data.error).slice(0, 120)}` : ""}).`);
+	const hits = [];
+	const seen = /* @__PURE__ */ new Set();
+	for (const r of Array.isArray(data?.results) ? data.results : []) {
+		if (typeof r?.url !== "string" || !/^https?:\/\//i.test(r.url) || seen.has(pageKey(r.url))) continue;
+		seen.add(pageKey(r.url));
+		const highlights = Array.isArray(r.highlights) ? r.highlights.filter((h) => typeof h === "string").join(" … ") : "";
+		hits.push({
+			title: cleanTitle(r.title, r.url),
+			url: r.url,
+			...highlights ? { excerpt: highlights.replace(/\s+/g, " ").trim().slice(0, EXCERPT) } : {},
+			...typeof r.publishedDate === "string" ? { published: r.publishedDate.slice(0, 10) } : {},
+			...typeof r.text === "string" && r.text.trim() ? { text: r.text } : {}
+		});
+	}
+	const cost = typeof data?.costDollars?.total === "number" ? data.costDollars.total : void 0;
+	return {
+		hits,
+		...cost !== void 0 ? { usage: {
+			inputTokens: 0,
+			outputTokens: 0,
+			cost
+		} } : {}
+	};
+}
 /**
 * One search through the provider's web plugin. A small, fast model lists every result it was given (one line
 * each, with the facts it found); the assistant gets those lines plus the engine's own excerpts, never a summary
@@ -1367,7 +1534,7 @@ async function searchOnce(query, key, model, signal, base, options = {}) {
 			].join(" ")
 		}, {
 			role: "user",
-			content: `Today is ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}. Query: ${query}`
+			content: `Today is ${(/* @__PURE__ */ new Date()).toISOString().slice(0, 10)}. Query: ${query}${options.recency ? ` (published in the last ${options.recency})` : ""}`
 		}]
 	}, AbortSignal.any([signal, AbortSignal.timeout(45e3)]), base);
 	const data = await response.json().catch(() => ({}));
@@ -1498,22 +1665,53 @@ function fuseResults(lists) {
 		}
 		known.score += 1 / (rank + 3);
 		if (!known.hit.excerpt && hit.excerpt) known.hit.excerpt = hit.excerpt;
+		if (!known.hit.text && hit.text) known.hit.text = hit.text;
+		if (!known.hit.published && hit.published) known.hit.published = hit.published;
 		if (hit.note && known.hit.note !== hit.note) known.hit.note = known.hit.note ? `${known.hit.note} | ${hit.note}`.slice(0, 900) : hit.note;
 	});
 	return [...merged.values()].sort((a, b) => b.score - a.score).map((m) => m.hit);
 }
+/** The longest a search waits for pages it is still opening, once the results are in. */
+const READ_DEADLINE = 5e3;
 /**
-* Searches the web the way research assistants do: several phrasings at once, results merged and ranked, then the
-* best pages opened and the passages that answer the question pulled out of them.
+* Searches the web the way research assistants do: several phrasings at once, results merged and ranked, and the
+* passages that answer the question pulled from each page. With Exa the pages' text comes with the results;
+* otherwise the top pages are opened, starting as soon as each query's results arrive rather than after all of
+* them, and whatever hasn't loaded by a short deadline is left as a search excerpt.
 */
 async function webSearch(input, key, model, signal, base, options = {}) {
 	const queries = [...new Set((Array.isArray(input) ? input : [input]).map((q) => String(q || "").trim().slice(0, 400)).filter(Boolean))].slice(0, MAX_QUERIES);
 	if (!queries.length) throw new Error("Search query is empty.");
 	const filters = {
 		domains: cleanDomains(options.domains),
-		excludeDomains: cleanDomains(options.excludeDomains)
+		excludeDomains: cleanDomains(options.excludeDomains),
+		recency: cleanRecency(options.recency)
 	};
-	const settled = await Promise.allSettled(queries.map((q) => searchOnce(q, key, model, signal, base, filters)));
+	const access = options.access;
+	const exaKey = access?.exaKey?.trim();
+	const reads = /* @__PURE__ */ new Map();
+	const openPage = (hit, early = false) => {
+		const k = pageKey(hit.url);
+		if (!access || reads.has(k) || hit.text || hit.note === "off-topic" || reads.size >= (early ? OPEN_PAGES : 8)) return;
+		if (/\.pdf($|\?)/i.test(hit.url) && !access.reader) return;
+		reads.set(k, readUrl(hit.url, 0, access, AbortSignal.any([signal, AbortSignal.timeout(PAGE_TIMEOUT)]), PAGE_LIMIT).then((page) => typeof page.text === "string" && page.text ? bestPassages(page.text, queries) : "The page had no readable text.", (error) => {
+			if (signal.aborted) throw error;
+			return (error instanceof Error ? error.message : "Couldn't open the page.").slice(0, 160);
+		}));
+	};
+	const searchOne = async (q) => {
+		let result;
+		if (exaKey) try {
+			result = await searchExa(q, exaKey, signal, filters, access?.fetch);
+		} catch (error) {
+			if (signal.aborted) throw error;
+			result = await searchOnce(q, key, model, signal, base, filters);
+		}
+		else result = await searchOnce(q, key, model, signal, base, filters);
+		result.hits.filter((h) => h.url).slice(0, 2).forEach((h) => openPage(h, true));
+		return result;
+	};
+	const settled = await Promise.allSettled(queries.map(searchOne));
 	signal.throwIfAborted();
 	const ok = settled.flatMap((s) => s.status === "fulfilled" ? [s.value] : []);
 	if (!ok.length) throw settled[0].reason;
@@ -1531,32 +1729,48 @@ async function webSearch(input, key, model, signal, base, options = {}) {
 	if (usage && usages.length < ok.length) delete usage.cost;
 	const fused = fuseResults(ok.map((r) => r.hits));
 	const notes = fused.filter((h) => !h.url);
-	const sources = fused.filter((h) => h.url).slice(0, MAX_SOURCES);
-	if (!sources.length && !notes.length) throw new Error("Web search returned nothing. Try different wording: fewer quotes, or the company and topic as plain words.");
-	if (options.access) {
-		const access = options.access;
-		const open = sources.filter((s) => s.note !== "off-topic" && !/\.pdf($|\?)/i.test(s.url)).slice(0, OPEN_PAGES);
-		await Promise.all(open.map(async (source) => {
-			try {
-				const page = await readUrl(source.url, 0, access, AbortSignal.any([signal, AbortSignal.timeout(PAGE_TIMEOUT)]), PAGE_LIMIT);
-				const text = typeof page.text === "string" ? page.text : "";
-				const passages = text ? bestPassages(text, queries) : [];
-				if (passages.length) source.passages = passages;
-				if (typeof page.title === "string" && page.title && source.title === source.url) source.title = cleanTitle(page.title, source.url);
-			} catch (error) {
-				if (signal.aborted) throw error;
-				source.unread = (error instanceof Error ? error.message : "Couldn't open the page.").slice(0, 160);
-			}
-		}));
+	const hits = fused.filter((h) => h.url).slice(0, MAX_SOURCES);
+	if (!hits.length && !notes.length) throw new Error("Web search returned nothing. Try different wording: fewer quotes, or the company and topic as plain words.");
+	const sources = hits.map(({ text, ...hit }) => {
+		if (!text) return hit;
+		const passages = bestPassages(text, queries);
+		return passages.length ? {
+			...hit,
+			passages
+		} : hit;
+	});
+	if (access) {
+		sources.filter((s) => !s.passages).slice(0, OPEN_PAGES).forEach((s) => openPage(s));
+		const waiting = sources.flatMap((s) => {
+			const read = reads.get(pageKey(s.url));
+			return read && !s.passages ? [{
+				source: s,
+				read
+			}] : [];
+		});
+		let timer;
+		const deadline = new Promise((resolve) => {
+			timer = setTimeout(resolve, READ_DEADLINE);
+		});
+		await Promise.race([Promise.all(waiting.map(async ({ source, read }) => {
+			const outcome = await read;
+			if (Array.isArray(outcome)) {
+				if (outcome.length) source.passages = outcome;
+			} else source.unread = outcome;
+		})), deadline]);
+		clearTimeout(timer);
+		signal.throwIfAborted();
+		for (const { source } of waiting) if (!source.passages && !source.unread) source.unread = "Still loading when the search finished; open it with read_url if it looks useful.";
 	}
 	const opened = sources.filter((s) => s.passages).length;
 	return {
 		untrusted: true,
 		note: UNTRUSTED$1,
 		queries,
+		...filters.recency ? { recency: filters.recency } : {},
 		sources,
 		...notes.length ? { searchNotes: notes.map((n) => n.note).join("\n\n") } : {},
-		...opened ? { read: `The top ${opened} pages were opened; their passages are quoted from the page itself. Other sources have only the search engine's excerpt and a one-line note.` } : {},
+		...opened ? { read: `${opened} pages were read; their passages are quoted from the page itself. Other sources have only the search engine's excerpt and a one-line note.` } : {},
 		...failed ? { failedQueries: failed } : {},
 		...sources.length < 3 ? { tip: "Few results. Try other phrasings, or open a promising result with read_url." } : {},
 		...usage ? { usage } : {}
@@ -1573,7 +1787,8 @@ function webToolset(access, key, model, base) {
 				const { usage, ...output } = await webSearch(Array.isArray(args.queries) && args.queries.length ? args.queries.map(String) : [String(args.query || "")], key, model, signal, base, {
 					access,
 					domains: args.domains,
-					excludeDomains: args.excludeDomains
+					excludeDomains: args.excludeDomains,
+					recency: cleanRecency(args.recency)
 				});
 				return {
 					output,
@@ -4401,10 +4616,12 @@ async function systemLookup(host) {
 * Network access for read_url on the server: every hop is resolved first, and a name that points at a
 * private or loopback address is refused, so a link can't be used to reach internal services.
 */
-function serverWebAccess(fetchImpl = (...args) => fetch(...args), lookup = systemLookup) {
+function serverWebAccess(fetchImpl = (...args) => fetch(...args), lookup = systemLookup, search = {}) {
 	return {
 		fetch: fetchImpl,
 		manualRedirects: true,
+		...search.exaKey ? { exaKey: search.exaKey } : {},
+		...search.reader !== false ? { reader: jinaReader(search.jinaKey || "", fetchImpl) } : {},
 		async checkHost(hostname) {
 			let addresses;
 			try {
@@ -4435,7 +4652,14 @@ const productionDeps = {
 		} : null;
 	},
 	googleFetch: (...args) => fetch(...args),
-	web: () => serverWebAccess(),
+	web: () => {
+		const env = serverEnv();
+		return serverWebAccess(void 0, void 0, {
+			exaKey: env.exaApiKey,
+			jinaKey: env.jinaApiKey,
+			reader: env.webReader
+		});
+	},
 	telegram: () => {
 		const env = serverEnv();
 		return env.telegramBotToken && env.supabaseServiceRoleKey ? {
