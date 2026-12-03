@@ -1,30 +1,27 @@
-/* Iris uses the same neutral-green surfaces across chat, pages, dialogs, and voice. */
+/* Light mode: flat graphite neutrals with a black accent. Dark mode keeps its green-tinted surfaces. Both are
+   flat colors: no gradient or grain behind the app. */
 :root:not(.dark) {
-  --workspace-canvas: #edf3ef;
-  --workspace-sidebar: #e8f0eb;
-  --workspace-panel: #f8fbf8;
-  --workspace-raised: #e2ebe5;
-  --workspace-hover: #e4ede7;
-  --workspace-line: #d2e0d7;
-  --workspace-line-strong: #b7cdbf;
-  --workspace-ink: #152b24;
-  --workspace-secondary: #3e594e;
-  --workspace-muted: #526a60;
-  --workspace-accent: #176a52;
-  --workspace-accent-strong: #14614a;
-  --workspace-tint: #d8eee2;
+  --workspace-canvas: #fafafa;
+  --workspace-sidebar: #f5f5f6;
+  --workspace-panel: #ffffff;
+  --workspace-raised: #f1f1f2;
+  --workspace-hover: #ededee;
+  --workspace-line: #e6e6e8;
+  --workspace-line-strong: #d4d4d8;
+  --workspace-ink: #171717;
+  --workspace-secondary: #4a4a4f;
+  --workspace-muted: #6b6b70;
+  --workspace-accent: #171717;
+  --workspace-accent-strong: #000000;
+  --workspace-accent-text: #ffffff;
+  --workspace-tint: #ececed;
   --iris-action-fill: var(--workspace-accent-strong);
   --iris-action-ink: var(--workspace-accent-text);
-  --iris-glass: rgb(249 253 250 / .66);
-  --iris-pane: rgb(250 253 251 / .55);
+  --iris-glass: rgb(255 255 255 / .72);
+  --iris-pane: rgb(255 255 255 / .6);
   --iris-sheen: rgb(255 255 255 / .8);
-  --iris-grain-opacity: .10;
-  --iris-atmosphere:
-    radial-gradient(ellipse 58% 34% at 31% 76%, #b9dacac9, transparent),
-    radial-gradient(ellipse 60% 38% at 83% 20%, #bfd5dda6, transparent),
-    linear-gradient(128deg, #f3f7f4, #e6efea 50%, #e5eef0);
-  --iris-orb-light: rgb(66 175 140 / .3);
-  --iris-voice-glass: radial-gradient(ellipse at 50% 46%, rgb(225 245 234 / .94), rgb(238 246 241 / .97) 70%);
+  --iris-orb-light: rgb(0 0 0 / .1);
+  --iris-voice-glass: rgb(250 250 250 / .96);
 }
 
 :root.dark {
@@ -48,47 +45,21 @@
   --iris-glass: rgb(13 26 27 / .57);
   --iris-pane: rgb(169 218 204 / .085);
   --iris-sheen: rgb(204 241 230 / .13);
-  --iris-grain-opacity: .10;
   --iris-orb-light: rgb(95 207 173 / .43);
-  --iris-voice-glass: radial-gradient(ellipse at 46% 42%, rgb(16 38 36 / .86), rgb(9 21 24 / .95) 79%);
-  --iris-atmosphere:
-    radial-gradient(ellipse 52% 35% at 33% 80%, #709c6566, transparent 94%),
-    radial-gradient(ellipse 49% 41% at 19% 77%, #397e716d, transparent),
-    radial-gradient(ellipse 54% 31% at 88% 48%, #355a6070, transparent),
-    radial-gradient(ellipse 48% 48% at 30% -4%, #56726e57, transparent 89%),
-    linear-gradient(151deg, #28363a, #182627 45%, #1c302f 69%, #172427);
+  --iris-voice-glass: rgb(16 27 24 / .96);
 }
 
-/* The grain is a background layer blended once with the gradients beneath it. A mix-blend-mode overlay
-   made the browser re-blend the whole window whenever anything in the app repainted. The 10% opacity is
-   baked into the image's alpha. */
 .synapse-app {
-  background: url("/iris-grain-soft.png") repeat, var(--iris-atmosphere), var(--workspace-canvas);
-  /* One value per layer: a shorter list would repeat and blend the gradients too. */
-  background-blend-mode: soft-light, normal, normal, normal, normal, normal, normal, normal, normal;
+  background: var(--workspace-canvas);
 }
-
-.iris-voice-backdrop::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: url("/iris-grain.png") repeat;
-  mix-blend-mode: soft-light;
-  opacity: var(--iris-grain-opacity);
-  z-index: -1;
-  transform: translateZ(0);
-}
-.iris-voice-backdrop::before { opacity: calc(var(--iris-grain-opacity) * .7); }
 
 .synapse-sidebar {
   flex-basis: 218px;
   width: 218px;
   padding: 16px 12px 12px;
   gap: 12px;
-  background: linear-gradient(155deg, var(--iris-pane), transparent 56%), var(--iris-glass);
-  border-right-color: var(--iris-sheen);
-  box-shadow: inset 1px 0 var(--iris-sheen);
+  background: var(--workspace-sidebar);
+  border-right-color: var(--workspace-line);
 }
 .sidebar-brand-row { flex-shrink: 0; margin: 0 0 3px; padding-left: 6px; }
 .is-collapsed .sidebar-brand-row { justify-content: center; padding-left: 0; }

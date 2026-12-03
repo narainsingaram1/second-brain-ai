@@ -100,7 +100,7 @@ export const App: React.FC = () => {
     rememberTheme(theme);
     document.documentElement.classList.toggle("dark", theme === "dark");
     document.querySelectorAll('meta[name="theme-color"]').forEach(el => {
-      el.setAttribute("content", theme === "dark" ? "#101b18" : "#edf3ef");
+      el.setAttribute("content", theme === "dark" ? "#101b18" : "#fafafa");
     });
   }, [theme]);
   /**
