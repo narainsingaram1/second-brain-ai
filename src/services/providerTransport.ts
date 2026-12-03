@@ -14,6 +14,48 @@ export const HAI_DEFAULT_MODEL = "qwen3.8-27b";
 export function isHaiProvider(base = providerBase()): boolean {
   try { return new URL(base).origin === "https://hai.mehapps.com"; } catch { return false; }
 }
+/** Google AI Studio (the Gemini API), through its OpenAI-compatible endpoint. Keys come from aistudio.google.com. */
+export const GEMINI_PROVIDER_BASE = "https://generativelanguage.googleapis.com/v1beta/openai";
+export const GEMINI_DEFAULT_MODEL = "gemini-4-hydrogen";
+/** For quick background jobs (titles, suggestions, listing search results). */
+export const GEMINI_FAST_MODEL = "gemini-3.5-flash-lite";
+export const GEMINI_EMBEDDING_MODEL = "gemini-embedding-001";
+export const GEMINI_MODELS = [
+  { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", desc: "Fast and capable: everyday chat, tools and agentic work" },
+  { id: "gemini-4-carbon", name: "Gemini 4 Carbon", desc: "Strongest reasoning, for hard problems and planning" },
+  { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", desc: "Stable, quick and inexpensive" },
+  { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite", desc: "The fastest and cheapest" },
+];
+const GEMINI_MODEL_KEY = "synapse.geminiModel";
+export function isGeminiProvider(base = providerBase()): boolean {
+  try { return new URL(base).host === "generativelanguage.googleapis.com"; } catch { return false; }
+}
+export function setGeminiModel(model: string): void {
+  try { window.localStorage.setItem(GEMINI_MODEL_KEY, model); } catch { /* Preference only. */ }
+}
+/** OpenRouter fields Google's endpoint doesn't know; it refuses a request that has them. */
+const OPENROUTER_ONLY = ["usage", "plugins", "reasoning", "provider", "transforms", "models", "route"];
+const FAST_HINT = /haiku|flash-lite|-mini\b|-nano\b|instant|8b\b|nemotron|deepseek-v[\d.]+-flash/i;
+/**
+ * Background jobs name OpenRouter models ("anthropic/claude-haiku-5.5"); on Google they become Gemini models: a
+ * Gemini model keeps its own name, a small fast model becomes Flash-Lite, anything else the chosen Gemini model.
+ */
+export function geminiModelFor(model: unknown): string {
+  const id = typeof model === "string" ? model.trim() : "";
+  if (id && !id.includes("/")) return id;
+  if (/^google\/gemini/.test(id)) return id.slice("google/".length).replace(/:.*$/, "");
+  if (FAST_HINT.test(id)) return GEMINI_FAST_MODEL;
+  try { return window.localStorage.getItem(GEMINI_MODEL_KEY) || GEMINI_DEFAULT_MODEL; } catch { return GEMINI_DEFAULT_MODEL; }
+}
+/** A request body as Google's OpenAI-compatible endpoint accepts it. */
+export function geminiBody(endpoint: ProviderEndpoint, body: unknown): unknown {
+  if (!body || typeof body !== "object" || endpoint === "models") return body;
+  const payload = { ...(body as Record<string, unknown>) };
+  if (endpoint === "embeddings") return { ...payload, model: GEMINI_EMBEDDING_MODEL };
+  for (const field of OPENROUTER_ONLY) delete payload[field];
+  return { ...payload, model: geminiModelFor(payload.model) };
+}
+
 export function validProviderModel(model: string, base: string): boolean {
   return base === DEFAULT_PROVIDER_BASE ? /^[^\s/]+\/[^\s]+$/.test(model) : /^[^\s]+$/.test(model);
 }
@@ -73,6 +115,7 @@ export async function providerFetch(endpoint: ProviderEndpoint, apiKey: string, 
       body = { ...payload, model };
     }
   }
+  if (isGeminiProvider(target)) body = geminiBody(endpoint, body);
   // Strict chat templates reject a system message anywhere but first; every chat request is put in order here.
   if (endpoint === "chat/completions" && body && typeof body === "object" && Array.isArray((body as { messages?: unknown }).messages))
     body = { ...(body as object), messages: orderSystemMessages((body as { messages: Array<{ role: string; content: unknown }> }).messages) };
@@ -90,8 +133,8 @@ export async function providerFetch(endpoint: ProviderEndpoint, apiKey: string, 
     headers: {
       Authorization: `Bearer ${apiKey.trim()}`,
       "Content-Type": "application/json",
-      "HTTP-Referer": "https://synapse-second-brain.local",
-      "X-Title": "Synapse Second Brain",
+      // OpenRouter's app attribution. Other providers may refuse unknown headers (Google's endpoint does, in browsers).
+      ...(target === DEFAULT_PROVIDER_BASE ? { "HTTP-Referer": "https://synapse-second-brain.local", "X-Title": "Synapse Second Brain" } : {}),
     },
     ...(endpoint === "models" ? {} : { body: JSON.stringify(body) }),
   });

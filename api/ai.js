@@ -1006,8 +1006,10 @@ function aiHandlers(deps = productionDeps, upstream = (...args) => fetch(...args
 			headers: {
 				Authorization: `Bearer ${key}`,
 				"Content-Type": "application/json",
-				"HTTP-Referer": "https://synapse-second-brain.local",
-				"X-Title": "Synapse Second Brain"
+				...!base || base === "https://openrouter.ai/api/v1" ? {
+					"HTTP-Referer": "https://synapse-second-brain.local",
+					"X-Title": "Synapse Second Brain"
+				} : {}
 			},
 			...endpoint === "models" ? {} : { body: JSON.stringify(body) }
 		});

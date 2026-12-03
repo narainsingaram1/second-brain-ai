@@ -26,7 +26,7 @@ export function aiHandlers(deps: Deps = productionDeps, upstream: typeof fetch =
       const response = await upstream(`${base || DEFAULT_PROVIDER_BASE}/${endpoint}`, {
         method: endpoint === "models" ? "GET" : "POST",
         signal: request.signal,
-        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", "HTTP-Referer": "https://synapse-second-brain.local", "X-Title": "Synapse Second Brain" },
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json", ...(!base || base === DEFAULT_PROVIDER_BASE ? { "HTTP-Referer": "https://synapse-second-brain.local", "X-Title": "Synapse Second Brain" } : {}) },
         ...(endpoint === "models" ? {} : { body: JSON.stringify(body) }),
       });
       const headers = new Headers({ "Content-Type": response.headers.get("content-type") || "application/json", "Cache-Control": "no-store" });

@@ -1,7 +1,7 @@
 import type { ExternalToolset } from "./agentDispatcher";
 import { FAST_MODEL, resolveModel, usageRequest, type OpenRouterTool } from "./openrouter";
 import { readUsage, type CallUsage } from "../utils/usage";
-import { DEFAULT_PROVIDER_BASE, providerBase, providerFetch } from "./providerTransport";
+import { DEFAULT_PROVIDER_BASE, isGeminiProvider, providerBase, providerFetch } from "./providerTransport";
 
 /**
  * Lets the assistant open a link the user shares (read_url) and search the web when a question needs
@@ -432,6 +432,8 @@ export async function searchExa(query: string, key: string, signal: AbortSignal,
  */
 export async function searchOnce(query: string, key: string, model: string, signal: AbortSignal, base?: string, options: SearchOptions = {}): Promise<{ hits: SearchHit[]; usage?: CallUsage }> {
   const target = base || providerBase();
+  // Google's endpoint has no search plugin: without Exa there's nothing to search with, so say so plainly.
+  if (isGeminiProvider(target)) throw new Error("Web search on Google AI Studio needs an Exa key: the user can add one in Settings → Browser Agent → Web search. Opening links with read_url still works.");
   const openRouter = target === DEFAULT_PROVIDER_BASE;
   const plugin: Record<string, unknown> = { id: "web", max_results: SEARCH_RESULTS, ...(openRouter ? { engine: "exa" } : {}) };
   if (options.domains?.length) plugin.include_domains = options.domains;

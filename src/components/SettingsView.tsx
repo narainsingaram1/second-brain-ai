@@ -47,9 +47,14 @@ import {
 } from "../services/openrouter";
 import {
   DEFAULT_PROVIDER_BASE,
+  GEMINI_DEFAULT_MODEL,
+  GEMINI_MODELS,
+  GEMINI_PROVIDER_BASE,
   HAI_DEFAULT_MODEL,
   HAI_PROVIDER_BASE,
+  isGeminiProvider,
   isHaiProvider,
+  setGeminiModel,
   normalizeProviderBase,
   providerBase,
   providerFetch,
@@ -130,7 +135,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [apiBaseInput, setApiBaseInput] = useState(() => providerBase());
   const [customEndpointMode, setCustomEndpointMode] = useState(() => {
     const base = normalizeProviderBase(providerBase());
-    return base !== DEFAULT_PROVIDER_BASE && !isHaiProvider(base);
+    return base !== DEFAULT_PROVIDER_BASE && !isHaiProvider(base) && !isGeminiProvider(base);
   });
 
   const [serverKeys, setServerKeys] = useState(false);
@@ -162,7 +167,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const currentBase = providerBase();
     setApiBaseInput(currentBase);
     const normalized = normalizeProviderBase(currentBase);
-    setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized));
+    setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized));
   }, [openRouterKey, selectedModel]);
 
   const [availableModels, setAvailableModels] = useState<string[]>([]);
@@ -170,8 +175,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const targetBase = normalizeProviderBase(apiBaseInput);
   const hai = isHaiProvider(targetBase);
+  const gemini = isGeminiProvider(targetBase);
   const isOpenRouter = !customEndpointMode && targetBase === DEFAULT_PROVIDER_BASE;
-  const presets = hai
+  const presets = gemini
+    ? GEMINI_MODELS
+    : hai
     ? [
         {
           id: HAI_DEFAULT_MODEL,
@@ -190,11 +198,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setTestResult(null);
     setSaveSuccess(false);
     if (!isCustom) {
-      const model = isHaiProvider(base) ? HAI_DEFAULT_MODEL : DEFAULT_MODEL;
+      // Gemini models read images themselves, so the chat model is the vision model too.
+      const model = isHaiProvider(base) ? HAI_DEFAULT_MODEL : isGeminiProvider(base) ? GEMINI_DEFAULT_MODEL : DEFAULT_MODEL;
       setModelInput(model);
       setUseCustomModel(false);
       setCustomModelInput("");
-      setVisionInput(isHaiProvider(base) ? HAI_DEFAULT_MODEL : DEFAULT_VISION_MODEL);
+      setVisionInput(isHaiProvider(base) ? HAI_DEFAULT_MODEL : isGeminiProvider(base) ? GEMINI_DEFAULT_MODEL : DEFAULT_VISION_MODEL);
     } else {
       setUseCustomModel(true);
     }
@@ -227,7 +236,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const modelToSave = useCustomModel ? customModelInput.trim() : modelInput;
   const isModelValid = validProviderModel(modelToSave, targetBase);
-  const visionToSave = hai && visionInput.trim() === HAI_DEFAULT_MODEL ? modelToSave : visionInput.trim();
+  const visionToSave = (hai && visionInput.trim() === HAI_DEFAULT_MODEL) || (gemini && GEMINI_MODELS.some((m) => m.id === visionInput.trim()))
+    ? modelToSave : visionInput.trim();
   const isVisionValid = validProviderModel(visionInput.trim(), targetBase);
   const apiBaseValid =
     apiBaseInput.trim() === "" ||
@@ -263,7 +273,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setCustomModelInput(isCustom ? selectedModel : "");
     setVisionInput(getVisionModel());
     setApiBaseInput(savedBase);
-    setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized));
+    setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized));
     setTestResult(null);
     setSaveSuccess(false);
   };
@@ -295,6 +305,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         /* Preference only. */
       }
     }
+    if (gemini) setGeminiModel(modelToSave);
     if (!serverKeys) onSaveKey(keyInput.trim());
     onSelectModel(modelToSave);
     setVisionModel(visionToSave);
@@ -400,7 +411,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <span>AI Provider</span>
                   </h3>
                   <p className="settings-card-desc">
-                    Use OpenRouter for access to Claude, Gemini, and DeepSeek, or point to HAI or a custom OpenAI-compatible endpoint. Saved on this device.
+                    Use OpenRouter for access to Claude, Gemini, and DeepSeek, connect Google AI Studio directly with a Gemini key, or point to HAI or a custom OpenAI-compatible endpoint. Saved on this device.
                   </p>
                 </div>
 
@@ -413,6 +424,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     <strong>OpenRouter</strong>
                     <span>Recommended · multi-provider</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={gemini}
+                    onClick={() => chooseProvider(GEMINI_PROVIDER_BASE, false)}
+                    className="settings-choice-card"
+                  >
+                    <strong>Google AI Studio</strong>
+                    <span>Gemini · hears your voice</span>
                   </button>
                   <button
                     type="button"
@@ -450,7 +470,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       const val = event.target.value;
                       setApiBaseInput(val);
                       const normalized = normalizeProviderBase(val);
-                      setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized));
+                      setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized));
                       setAvailableModels([]);
                       setTestResult(null);
                       setSaveSuccess(false);
@@ -496,7 +516,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                   {!serverKeys && (
                     <a
-                      href={hai ? "https://hai.mehapps.com/ui" : "https://openrouter.ai/keys"}
+                      href={hai ? "https://hai.mehapps.com/ui" : gemini ? "https://aistudio.google.com/apikey" : "https://openrouter.ai/keys"}
                       target="_blank"
                       rel="noreferrer"
                       className="settings-btn shrink-0"
@@ -520,6 +540,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                           /* Preference only. */
                         }
                       }
+                      if (gemini) setGeminiModel(modelToSave);
                       onSelectModel(modelToSave);
                       setVisionModel(visionToSave);
                       onSaveKey(key);

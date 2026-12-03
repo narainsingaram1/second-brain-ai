@@ -711,7 +711,8 @@ export function useBrainConversation(
     };
     try {
       // A turn with its own chat provider (voice through Groq) uses a key held on this device, so it runs here.
-      const remote = !options.chatProvider && await runsOnServer();
+      // So does a turn carrying the user's recording: it goes straight to the provider, not through a saved turn.
+      const remote = !options.chatProvider && !options.audio && await runsOnServer();
       const local = remote ? null : await Promise.all([
         import("../services/agentDispatcher"),
         import("../services/batchChanges"),

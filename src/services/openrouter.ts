@@ -124,7 +124,8 @@ export interface OpenRouterToolCall {
 
 export type OpenRouterContentPart =
   | { type: "text"; text: string }
-  | { type: "image_url"; image_url: { url: string; detail?: "auto" | "low" | "high" } };
+  | { type: "image_url"; image_url: { url: string; detail?: "auto" | "low" | "high" } }
+  | { type: "input_audio"; input_audio: { data: string; format: "wav" | "mp3" } };
 
 export interface OpenRouterMessage {
   role: "system" | "user" | "assistant" | "tool";
@@ -503,20 +504,12 @@ export async function testOpenRouterKey(apiKey: string, model?: string, base?: s
       return { success: true, message: `Connected! Key valid (${label}, limit: ${limit})` };
     }
     // OpenRouter sometimes restricts the auth endpoint, and a custom provider usually lacks it: check the key with a small completion instead.
-    const testReq = await fetch(providerUrl(target, "chat/completions"), {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey.trim()}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": "https://synapse-second-brain.local",
-        "X-Title": "Synapse Second Brain",
-      },
-      body: JSON.stringify({
-        model: model || (custom ? DEFAULT_MODEL : FAST_MODEL),
-        messages: [{ role: "user", content: "ping" }],
-        max_tokens: 5,
-      }),
-    });
+    // Through providerFetch, so each provider gets the headers and model names it accepts.
+    const testReq = await providerFetch("chat/completions", apiKey, {
+      model: model || (custom ? DEFAULT_MODEL : FAST_MODEL),
+      messages: [{ role: "user", content: "ping" }],
+      max_tokens: 5,
+    }, AbortSignal.timeout(20_000), target);
 
     if (testReq.ok) {
       return { success: true, message: `Connected successfully to ${custom ? "your provider" : "OpenRouter"}!` };

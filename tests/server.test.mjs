@@ -60,7 +60,7 @@ test('secrets route stores keys encrypted, never returns them, and the AI proxy 
 
     // The proxy forwards only chat and embeddings, with the stored key added on the server.
     const upstreamCalls = [];
-    const ai = aiHandlers(deps, async (url, init) => { upstreamCalls.push({ url, auth: init.headers.Authorization, body: JSON.parse(init.body) }); return new Response('data: {"choices":[]}\n\n', { headers: { 'content-type': 'text/event-stream' } }); });
+    const ai = aiHandlers(deps, async (url, init) => { upstreamCalls.push({ url, auth: init.headers.Authorization, title: init.headers['X-Title'], body: JSON.parse(init.body) }); return new Response('data: {"choices":[]}\n\n', { headers: { 'content-type': 'text/event-stream' } }); });
     const aiReq = (endpoint, body) => new Request(`http://app/api/ai?endpoint=${endpoint}`, { method: 'POST', body: JSON.stringify(body) });
     assert.equal((await ai.POST(aiReq('auth/key', { model: 'm' }))).status, 400);
     assert.equal((await ai.POST(aiReq('chat/completions', { messages: [] }))).status, 400);
@@ -74,6 +74,8 @@ test('secrets route stores keys encrypted, never returns them, and the AI proxy 
     const custom = await ai.POST(new Request(`http://app/api/ai?endpoint=chat%2Fcompletions&base=https%3A%2F%2Fhai.mehapps.com`, { method: 'POST', body: JSON.stringify({ model: 'm', messages: [] }) }));
     assert.equal(custom.status, 200);
     assert.equal(upstreamCalls[1].url, 'https://hai.mehapps.com/chat/completions');
+    assert.equal(upstreamCalls[0].title, 'Synapse Second Brain', 'OpenRouter gets its app attribution');
+    assert.equal(upstreamCalls[1].title, undefined, 'other providers (Google refuses them) get no OpenRouter headers');
     const privateBase = await ai.POST(new Request(`http://app/api/ai?endpoint=chat%2Fcompletions&base=http%3A%2F%2F127.0.0.1`, { method: 'POST', body: JSON.stringify({ model: 'm', messages: [] }) }));
     assert.equal(privateBase.status, 400);
     assert.match((await privateBase.json()).error, /AI provider address/);

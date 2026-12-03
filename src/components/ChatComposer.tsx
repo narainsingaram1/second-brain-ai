@@ -2,6 +2,7 @@ import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayou
 import { ArrowUp, AudioLines, ChevronDown, Mic, MicOff, Paperclip, Square } from "lucide-react";
 import type { BrainConversation } from "../hooks/useBrainConversation";
 import { OPENROUTER_MODELS, resolveModel } from "../services/openrouter";
+import { GEMINI_MODELS } from "../services/providerTransport";
 import { withQuote } from "../utils/chatFiles";
 import { clipboardMathText, replaceTextareaSelection } from "../utils/math";
 import { AttachmentTray, useImageAttachments } from "./ImageAttachments";
@@ -45,7 +46,7 @@ export const ChatComposer = memo(forwardRef<ChatComposerHandle, ChatComposerProp
   const attachments = useImageAttachments(reportAttachmentError, { documents: true });
   const [modelId, modelLabel] = useMemo(() => {
     const id = resolveModel(selectedModel);
-    return [id, OPENROUTER_MODELS.find(model => model.id === id)?.name || id.split("/").pop() || id];
+    return [id, [...OPENROUTER_MODELS, ...GEMINI_MODELS].find(model => model.id === id)?.name || id.split("/").pop() || id];
   }, [selectedModel]);
 
   useImperativeHandle(ref, () => ({

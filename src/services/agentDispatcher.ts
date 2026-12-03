@@ -150,6 +150,11 @@ export interface AgentOptions {
   /** The reply will be spoken aloud (Iris voice mode). Read by the conversation, which adds the voice guidance. */
   voice?: boolean;
   /**
+   * The user's own recording of this message (voice mode), for a model that hears audio (Gemini). Sent with this
+   * turn only and never saved: the transcript is what the conversation keeps.
+   */
+  audio?: { data: string; format: "wav" };
+  /**
    * A different provider for this turn's chat requests only (voice replies through Groq). Embeddings, image reading
    * and web tools keep the regular key. If it refuses a request (rate limit, too large, error), that request and the
    * rest of the turn fall back to the regular key and model. `lean` sends compact instructions and a small tool set
@@ -172,6 +177,9 @@ export interface AgentOptions {
   /** Tools this turn must not offer (a scheduled routine may not create or change routines). */
   excludeTools?: string[];
 }
+/** Sent with the user's recording: what to make of it alongside the transcript. */
+export const HEARD_NOTE = "[The user's voice recording of this message is attached. The text above is a speech-to-text transcript and can mishear names, numbers and short words: go by what you hear in the recording when they differ, and notice how they said it (rushed, unsure, excited). Don't mention the recording or the transcript.]";
+
 export type RunConversation = (prompt: string, options?: AgentOptions) => Promise<AgentExecutionResult>;
 
 const readNames = new Set(READ_TOOLS.map(t => t.function.name));
@@ -698,6 +706,12 @@ export class AutonomousBrainAgent {
         }
         setUserParts(last, [{ type: "text", text: `${text}\n\n[The user attached ${images.length} image(s): ${images.map(i => i.name).join(", ")}. A vision model read them for you; treat this description as what you see and answer as if viewing the images directly:]\n${imageDescription}` }]);
       }
+    }
+    if (options.audio?.data) {
+      // The model hears the user as well as reading the transcript: words the recognizer got wrong, tone, hesitation.
+      const last = messages[messages.length - 1];
+      const parts: OpenRouterContentPart[] = Array.isArray(last.content) ? last.content : [{ type: "text", text: String(last.content || "") }];
+      last.content = [...parts, { type: "text", text: HEARD_NOTE }, { type: "input_audio", input_audio: options.audio }];
     }
     // All tools, including conversation recall, see the same current user turn.
     state.chatHistory.push(currentMessage);

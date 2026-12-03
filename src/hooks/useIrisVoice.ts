@@ -38,12 +38,24 @@ export interface CaptionLine {
   state: "speaking" | "done";
 }
 
+/** A recording of what the user said, as a model takes it. */
+export interface HeardAudio { data: string; format: "wav" }
+/** The most of one utterance sent to the model: the last minute, about 2.5 MB of base64. */
+const MAX_HEARD_SECONDS = 60;
+function heardAudio(pcm: Int16Array): HeardAudio {
+  const tail = pcm.length > SAMPLE_RATE * MAX_HEARD_SECONDS ? pcm.subarray(pcm.length - SAMPLE_RATE * MAX_HEARD_SECONDS) : pcm;
+  return { data: toBase64(encodeWav(tail)), format: "wav" };
+}
+
 export interface UseIrisVoiceOptions {
   apiKey?: string;
   state?: BrainState | null;
   /** While true, the neural voice is downloaded and warmed up in the background. */
   active?: boolean;
-  onTranscriptCommit?: (text: string, viaMic: boolean) => void;
+  /** `audio` is the user's own recording of what they said, when `hearsAudio` asked for it. */
+  onTranscriptCommit?: (text: string, viaMic: boolean, audio?: HeardAudio) => void;
+  /** True while the assistant's model can hear audio (Gemini): each recording then goes with its transcript. */
+  hearsAudio?: () => boolean;
   onSpeakComplete?: () => void;
   /** The user started talking over Iris; she has stopped and is listening. */
   onBargeIn?: () => void;
@@ -105,6 +117,7 @@ export function useIrisVoice({
   state,
   active = false,
   onTranscriptCommit,
+  hearsAudio,
   onSpeakComplete,
   onBargeIn,
 }: UseIrisVoiceOptions) {
@@ -146,6 +159,10 @@ export function useIrisVoice({
   apiKeyRef.current = apiKey;
   const onCommitRef = useRef(onTranscriptCommit);
   onCommitRef.current = onTranscriptCommit;
+  const hearsAudioRef = useRef(hearsAudio);
+  hearsAudioRef.current = hearsAudio;
+  /** This listen records audio for the model to hear. */
+  const sendAudioRef = useRef(false);
   const onSpeakCompleteRef = useRef(onSpeakComplete);
   onSpeakCompleteRef.current = onSpeakComplete;
   const onBargeInRef = useRef(onBargeIn);
@@ -668,12 +685,12 @@ export function useIrisVoice({
     return peak < 0.008 ? null : pcm;
   }, []);
 
-  const commitText = useCallback((text: string) => {
+  const commitText = useCallback((text: string, audio?: HeardAudio) => {
     finalRef.current = text;
     interimRef.current = "";
     setFinalTranscript(text);
     setInterimTranscript("");
-    onCommitRef.current?.(text, true);
+    onCommitRef.current?.(text, true, audio);
   }, []);
 
   /**
@@ -683,11 +700,12 @@ export function useIrisVoice({
   const commitHeard = useCallback(
     async (session: number, browserText: string) => {
       const key = whisperKeyRef.current;
-      const pcm = key ? takeRecordedPcm() : null;
+      const pcm = key || sendAudioRef.current ? takeRecordedPcm() : null;
       pcmChunksRef.current = [];
+      const audio = sendAudioRef.current && pcm ? heardAudio(pcm) : undefined;
       if (!key || !pcm) {
         setStatusBoth("idle");
-        if (browserText) commitText(browserText);
+        if (browserText) commitText(browserText, audio);
         return;
       }
       setStatusBoth("transcribing");
@@ -712,7 +730,7 @@ export function useIrisVoice({
       }
       if (listenSessionRef.current !== session) return;
       setStatusBoth("idle");
-      if (text) commitText(text);
+      if (text) commitText(text, audio);
     },
     [commitText, setStatusBoth, takeRecordedPcm],
   );
@@ -785,7 +803,7 @@ export function useIrisVoice({
         if (text) {
           finalRef.current = text;
           setFinalTranscript(text);
-          onCommitRef.current?.(text, true);
+          onCommitRef.current?.(text, true, sendAudioRef.current ? heardAudio(pcm) : undefined);
         }
       } catch (err) {
         if (abort.signal.aborted || listenSessionRef.current !== session) return;
@@ -862,6 +880,7 @@ export function useIrisVoice({
 
     useFallbackSttRef.current = !SpeechRec;
     whisperKeyRef.current = hasAudioInput ? getGroqKey() : "";
+    sendAudioRef.current = hasAudioInput && !!hearsAudioRef.current?.();
     setStatusBoth("listening");
 
     if (hasAudioInput) {
@@ -895,7 +914,7 @@ export function useIrisVoice({
           analyserRef.current = analyser;
 
           // Record the audio itself when it will be transcribed by a model (Whisper, or the fallback).
-          if (useFallbackSttRef.current || whisperKeyRef.current) {
+          if (useFallbackSttRef.current || whisperKeyRef.current || sendAudioRef.current) {
             const processor = ctx.createScriptProcessor(4096, 1, 1);
             processor.onaudioprocess = (event) => {
               const inputData = event.inputBuffer.getChannelData(0);

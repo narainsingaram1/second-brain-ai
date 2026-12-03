@@ -347,6 +347,42 @@ function isHaiProvider(base = providerBase()) {
 		return false;
 	}
 }
+function isGeminiProvider(base = providerBase()) {
+	try {
+		return new URL(base).host === "generativelanguage.googleapis.com";
+	} catch {
+		return false;
+	}
+}
+/**
+* Background jobs name OpenRouter models ("anthropic/claude-haiku-5.5"); on Google they become Gemini models: a
+* Gemini model keeps its own name, a small fast model becomes Flash-Lite, anything else the chosen Gemini model.
+*/
+function geminiModelFor(model) {
+	const id = typeof model === "string" ? model.trim() : "";
+	if (id && !id.includes("/")) return id;
+	if (/^google\/gemini/.test(id)) return id.slice(7).replace(/:.*$/, "");
+	if (FAST_HINT.test(id)) return GEMINI_FAST_MODEL;
+	try {
+		return window.localStorage.getItem(GEMINI_MODEL_KEY) || "gemini-4-hydrogen";
+	} catch {
+		return GEMINI_DEFAULT_MODEL;
+	}
+}
+/** A request body as Google's OpenAI-compatible endpoint accepts it. */
+function geminiBody(endpoint, body) {
+	if (!body || typeof body !== "object" || endpoint === "models") return body;
+	const payload = { ...body };
+	if (endpoint === "embeddings") return {
+		...payload,
+		model: GEMINI_EMBEDDING_MODEL
+	};
+	for (const field of OPENROUTER_ONLY) delete payload[field];
+	return {
+		...payload,
+		model: geminiModelFor(payload.model)
+	};
+}
 /** Normalizes an AI provider address; anything unusable falls back to OpenRouter's default. */
 function normalizeProviderBase(value) {
 	const raw = (value || "").trim();
@@ -399,6 +435,7 @@ async function providerFetch(endpoint, apiKey, body, signal, base) {
 			};
 		}
 	}
+	if (isGeminiProvider(target)) body = geminiBody(endpoint, body);
 	if (endpoint === "chat/completions" && body && typeof body === "object" && Array.isArray(body.messages)) body = {
 		...body,
 		messages: orderSystemMessages(body.messages)
@@ -422,17 +459,33 @@ async function providerFetch(endpoint, apiKey, body, signal, base) {
 		headers: {
 			Authorization: `Bearer ${apiKey.trim()}`,
 			"Content-Type": "application/json",
-			"HTTP-Referer": "https://synapse-second-brain.local",
-			"X-Title": "Synapse Second Brain"
+			...target === "https://openrouter.ai/api/v1" ? {
+				"HTTP-Referer": "https://synapse-second-brain.local",
+				"X-Title": "Synapse Second Brain"
+			} : {}
 		},
 		...endpoint === "models" ? {} : { body: JSON.stringify(body) }
 	});
 }
-var DEFAULT_PROVIDER_BASE, HAI_DEFAULT_MODEL, SERVER_HELD_KEY, BASE_STORAGE_KEY, accessToken, isServerHeldKey;
+var DEFAULT_PROVIDER_BASE, HAI_DEFAULT_MODEL, GEMINI_DEFAULT_MODEL, GEMINI_FAST_MODEL, GEMINI_EMBEDDING_MODEL, GEMINI_MODEL_KEY, OPENROUTER_ONLY, FAST_HINT, SERVER_HELD_KEY, BASE_STORAGE_KEY, accessToken, isServerHeldKey;
 var init_providerTransport = __esmMin((() => {
 	init_messageOrder();
 	DEFAULT_PROVIDER_BASE = "https://openrouter.ai/api/v1";
 	HAI_DEFAULT_MODEL = "qwen3.8-27b";
+	GEMINI_DEFAULT_MODEL = "gemini-4-hydrogen";
+	GEMINI_FAST_MODEL = "gemini-3.5-flash-lite";
+	GEMINI_EMBEDDING_MODEL = "gemini-embedding-001";
+	GEMINI_MODEL_KEY = "synapse.geminiModel";
+	OPENROUTER_ONLY = [
+		"usage",
+		"plugins",
+		"reasoning",
+		"provider",
+		"transforms",
+		"models",
+		"route"
+	];
+	FAST_HINT = /haiku|flash-lite|-mini\b|-nano\b|instant|8b\b|nemotron|deepseek-v[\d.]+-flash/i;
 	SERVER_HELD_KEY = "server-held-key";
 	BASE_STORAGE_KEY = "synapse.providerBase";
 	accessToken = null;
@@ -1511,7 +1564,9 @@ async function searchExa(query, key, signal, options = {}, fetchImpl = (...args)
 * standing in for the evidence.
 */
 async function searchOnce(query, key, model, signal, base, options = {}) {
-	const openRouter = (base || providerBase()) === DEFAULT_PROVIDER_BASE;
+	const target = base || providerBase();
+	if (isGeminiProvider(target)) throw new Error("Web search on Google AI Studio needs an Exa key: the user can add one in Settings → Browser Agent → Web search. Opening links with read_url still works.");
+	const openRouter = target === DEFAULT_PROVIDER_BASE;
 	const plugin = {
 		id: "web",
 		max_results: SEARCH_RESULTS,
@@ -37514,6 +37569,8 @@ function checkCard(raw, state) {
 	if (spec.type === "chart" && !state.habits.some((h) => h.id === spec.habitId)) throw new Error("No habit has that ID. Use the exact habit ID.");
 	return JSON.stringify(JSON.parse(raw));
 }
+/** Sent with the user's recording: what to make of it alongside the transcript. */
+const HEARD_NOTE = "[The user's voice recording of this message is attached. The text above is a speech-to-text transcript and can mishear names, numbers and short words: go by what you hear in the recording when they differ, and notice how they said it (rushed, unsure, excited). Don't mention the recording or the transcript.]";
 const readNames = new Set(READ_TOOLS.map((t) => t.function.name));
 const MEMORY_WRITES = [
 	"remember_memory",
@@ -38110,6 +38167,23 @@ var AutonomousBrainAgent = class {
 					text: `${text}\n\n[The user attached ${images.length} image(s): ${images.map((i) => i.name).join(", ")}. A vision model read them for you; treat this description as what you see and answer as if viewing the images directly:]\n${imageDescription}`
 				}]);
 			}
+		}
+		if (options.audio?.data) {
+			const last = messages[messages.length - 1];
+			last.content = [
+				...Array.isArray(last.content) ? last.content : [{
+					type: "text",
+					text: String(last.content || "")
+				}],
+				{
+					type: "text",
+					text: HEARD_NOTE
+				},
+				{
+					type: "input_audio",
+					input_audio: options.audio
+				}
+			];
 		}
 		state.chatHistory.push(currentMessage);
 		const completedWrites = /* @__PURE__ */ new Map();
