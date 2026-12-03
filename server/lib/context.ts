@@ -40,7 +40,10 @@ export const productionDeps: Deps = {
     return env.googleClientId && env.googleClientSecret ? { clientId: env.googleClientId, clientSecret: env.googleClientSecret, redirectUri: env.googleRedirectUri || undefined } : null;
   },
   googleFetch: (...args) => fetch(...args),
-  web: () => serverWebAccess(),
+  web: () => {
+    const env = serverEnv();
+    return serverWebAccess(undefined, undefined, { exaKey: env.exaApiKey, jinaKey: env.jinaApiKey, reader: env.webReader });
+  },
   telegram: () => {
     const env = serverEnv();
     return env.telegramBotToken && env.supabaseServiceRoleKey ? { token: env.telegramBotToken, webhookUrl: env.publicAppUrl ? `${env.publicAppUrl.replace(/\/$/, "")}/api/telegram` : "" } : null;

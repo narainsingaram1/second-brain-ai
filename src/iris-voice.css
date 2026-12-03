@@ -513,7 +513,7 @@
   letter-spacing: -0.017em;
   text-wrap: balance;
   transform-origin: center bottom;
-  animation: iris-line-in 260ms var(--ease, ease-out) both;
+  animation: iris-line-in 180ms var(--ease, ease-out) both;
   transition: opacity 420ms ease, font-size 420ms ease, transform 420ms ease;
 }
 
@@ -542,7 +542,7 @@
 
 .iris-subtitle-line.is-live .iris-word {
   opacity: 0;
-  animation: iris-word-in 560ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--at, 0ms) forwards;
+  animation: iris-word-in 240ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--at, 0ms) forwards;
 }
 
 @keyframes iris-line-in {
@@ -550,9 +550,48 @@
 }
 
 @keyframes iris-word-in {
-  0% { opacity: 0; filter: blur(7px); transform: translateY(0.3em); }
-  40% { opacity: 1; filter: blur(0); transform: none; color: var(--workspace-accent, #7dd3fc); }
+  0% { opacity: 0; filter: blur(3px); transform: translateY(0.15em); }
+  60% { opacity: 1; filter: blur(0); transform: none; }
   100% { opacity: 1; filter: none; transform: none; }
+}
+
+/* Thinking: three dots rise and brighten in a slow wave, like a thought forming, beside a sweeping label. */
+.iris-thinking {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.iris-thinking-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 14px;
+}
+
+.iris-thinking-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--workspace-accent, #38bdf8);
+  opacity: 0.25;
+  animation: iris-thought 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.iris-thinking-dots i:nth-child(2) { animation-delay: 0.18s; }
+.iris-thinking-dots i:nth-child(3) { animation-delay: 0.36s; }
+
+@keyframes iris-thought {
+  0%, 70%, 100% { opacity: 0.25; transform: translateY(0) scale(0.8); }
+  35% { opacity: 1; transform: translateY(-4px) scale(1.1); }
+}
+
+.iris-thinking-label {
+  animation: iris-shimmer 2.4s linear infinite, iris-musing-in 360ms ease-out both;
+}
+
+@keyframes iris-musing-in {
+  from { opacity: 0; transform: translateY(3px); }
 }
 
 /* "Thinking…" while the reply is prepared: a soft sweep across the label. */
@@ -620,7 +659,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .iris-subtitle-line,
-  .iris-thinking-shimmer {
+  .iris-thinking-shimmer,
+  .iris-thinking-dots i {
     animation: none;
     transition: none;
   }
@@ -737,4 +777,10 @@
 
 :root:not(.dark) .iris-groq-error {
   color: #b91c1c;
+}
+
+/* Whisper is refining what the browser heard: show it, settling. */
+.iris-live-speech.is-refining .iris-caption-text {
+  opacity: 0.7;
+  transition: opacity 200ms ease;
 }

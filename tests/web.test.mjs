@@ -159,7 +159,7 @@ test('the best results are opened and only the passages that match the question 
   assert.ok(guide.passages.join(' ').length < 3000, 'the page is cut down to what matters');
   assert.equal(res.output.sources.find(s => s.url === 'https://other.com/b').passages, undefined, 'off-topic results are not opened');
   assert.deepEqual(pages.seen, ['https://guide.com/a']);
-  assert.match(res.output.read, /top 1 pages were opened/);
+  assert.match(res.output.read, /^1 pages were read/);
 });
 
 test('a page that cannot be opened keeps its excerpt and says why', async () => {
@@ -294,4 +294,99 @@ test('a read can ask for more than one chunk, up to a cap, and the relay passes 
   await web.readUrl('https://long.example.com/', 0, relayed, signal());
   await web.readUrl('https://long.example.com/', 0, relayed, signal(), 80_000);
   assert.deepEqual(asked, [undefined, 80_000]);
+});
+
+test('with an Exa key, search goes straight to Exa and its page text becomes passages without opening the pages', async () => {
+  const calls = [];
+  const filler = 'Unrelated words about parking and cafeteria hours. '.repeat(60);
+  const exaFetch = async (url, opts) => {
+    calls.push({ url, body: JSON.parse(opts.body), headers: opts.headers });
+    return Response.json({ results: [
+      { title: 'Schedule', url: 'https://ramblinwreck.com/s', publishedDate: '2026-11-30T00:00:00.000Z', highlights: ['GT plays Clemson Saturday.'],
+        text: `${filler}\n\nGeorgia Tech football plays Clemson on Saturday at 3:30 PM at Bobby Dodd Stadium.\n\n${filler}` },
+      { title: 'No text', url: 'https://news.com/gt', highlights: ['Preview of the game.'] },
+    ], costDollars: { total: 0.012 } });
+  };
+  globalThis.fetch = async () => { throw new Error('the provider plugin is not used'); };
+  const pages = access({ 'https://news.com/gt': () => html(`<html><title>GT</title><body><article><p>${'Preview of the Georgia Tech football game against Clemson. '.repeat(20)}</p></article></body></html>`) },
+    { exaKey: 'exa-key' });
+  pages.fetch = (orig => async (url, opts) => String(url).startsWith('https://api.exa.ai/') ? exaFetch(url, opts) : orig(url, opts))(pages.fetch);
+  const res = await web.webToolset(pages, 'k', 'm').execute('web_search', { queries: ['georgia tech football next game'], recency: 'week' }, signal());
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].headers['x-api-key'], 'exa-key');
+  assert.equal(calls[0].body.category, 'news', 'recent questions search news');
+  assert.ok(Date.parse(calls[0].body.startPublishedDate) > Date.now() - 8 * 86400000, 'recency becomes a published-after date');
+  assert.equal(calls[0].body.contents.maxAgeHours, 24, 'fresh questions get live pages');
+  const schedule = res.output.sources[0];
+  assert.equal(schedule.published, '2026-11-30');
+  assert.match(schedule.passages.join(' '), /Clemson on Saturday at 3:30 PM/);
+  assert.equal(schedule.text, undefined, 'the whole page text never reaches the model');
+  assert.deepEqual(pages.seen.filter(u => !u.startsWith('https://api.exa.ai/')), ['https://news.com/gt'], 'only the result without text is opened');
+  assert.ok(res.output.sources[1].passages?.length);
+  assert.equal(res.output.recency, 'week');
+  assert.equal(res.usage.cost, 0.012);
+});
+
+test('if Exa fails, the provider search still answers', async () => {
+  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: '- [A](https://a.com/x): a fact' } }] });
+  const pages = access({ 'https://api.exa.ai/search': () => Response.json({ error: 'Payment required' }, { status: 402 }),
+    'https://a.com/x': () => new Response('no', { status: 403 }) }, { exaKey: 'spent' });
+  const res = await web.webToolset(pages, 'k', 'm').execute('web_search', { queries: ['anything'] }, signal());
+  assert.equal(res.output.sources[0].url, 'https://a.com/x');
+});
+
+test('pages the download cannot read go to a reader that renders them, and readable pages do not', async () => {
+  const rendered = [];
+  const reader = async url => { rendered.push(url); return { title: 'Job posting', text: `Senior Engineer. ${'Build things with the team. '.repeat(60)}`, published: 'Mon, 30 Nov 2026' }; };
+  const app = access({
+    'https://jobs.example.com/1': () => html('<html><title>Jobs</title><body><div id="root"></div></body></html>'),
+    'https://blocked.example.com/': () => new Response('denied', { status: 403 }),
+    'https://challenge.example.com/': () => html('<html><title>Just a moment...</title><body><p>Checking your browser before accessing the site. Enable JavaScript and cookies to continue.</p></body></html>'),
+    'https://docs.example.com/a.pdf': () => new Response('%PDF', { headers: { 'content-type': 'application/pdf' } }),
+    'https://plain.example.com/': () => html(`<html><title>Plain</title><body><article><p>${'A normal readable article. '.repeat(80)}</p></article></body></html>`),
+  }, { reader });
+  for (const url of ['https://jobs.example.com/1', 'https://blocked.example.com/', 'https://challenge.example.com/', 'https://docs.example.com/a.pdf']) {
+    const page = await web.readUrl(url, 0, app, signal());
+    assert.equal(page.rendered, true, url);
+    assert.match(page.text, /Senior Engineer/);
+    assert.equal(page.untrusted, true);
+  }
+  const plain = await web.readUrl('https://plain.example.com/', 0, app, signal());
+  assert.equal(plain.rendered, undefined);
+  assert.equal(rendered.length, 4, 'a page the download read well never goes to the reader');
+  // Without a reader, the download's own explanation still comes back.
+  await assert.rejects(web.readUrl('https://blocked.example.com/', 0, access({ 'https://blocked.example.com/': () => new Response('denied', { status: 403 }) }), signal()), /refused access/);
+});
+
+test('Jina Reader is asked for JSON without images, with the key only when there is one', async () => {
+  const seen = [];
+  const fake = async (url, opts) => { seen.push({ url, headers: opts.headers }); return Response.json({ data: { title: 'T', url: 'https://x.com/', content: 'Rendered text', publishedTime: 'Tue' } }); };
+  const page = await web.jinaReader('', fake)('https://x.com/', signal());
+  assert.deepEqual(page, { title: 'T', text: 'Rendered text', url: 'https://x.com/', published: 'Tue' });
+  assert.equal(seen[0].url, 'https://r.jina.ai/https://x.com/');
+  assert.equal(seen[0].headers.Accept, 'application/json');
+  assert.equal(seen[0].headers['X-Retain-Images'], 'none');
+  assert.equal(seen[0].headers.Authorization, undefined);
+  await web.jinaReader('jina_123', fake)('https://x.com/', signal());
+  assert.equal(seen[1].headers.Authorization, 'Bearer jina_123');
+  assert.equal(await web.jinaReader('', async () => new Response('busy', { status: 429 }))('https://x.com/', signal()), null);
+});
+
+test('a slow page does not hold up the search: it is left as an excerpt after the deadline', async () => {
+  globalThis.fetch = async () => Response.json({ choices: [{ message: { content: '- [Slow](https://slow.com/p): facts', annotations: [
+    { type: 'url_citation', url_citation: { url: 'https://slow.com/p', title: 'Slow', content: 'Excerpt.' } }] } }] });
+  const pages = { seen: [], manualRedirects: true, fetch: (_url, opts) => new Promise((_, reject) => opts.signal.addEventListener('abort', () => reject(new Error('aborted')))) };
+  const started = Date.now();
+  const res = await web.webToolset(pages, 'k', 'm').execute('web_search', { queries: ['q'] }, signal());
+  assert.ok(Date.now() - started < 7000, 'the search returns by its deadline');
+  assert.equal(res.output.sources[0].excerpt, 'Excerpt.');
+  assert.match(res.output.sources[0].unread, /Still loading/);
+});
+
+test('a link refused for pointing at a private address never goes to the reader', async () => {
+  const rendered = [];
+  const app = serverWebAccess(async () => { throw new Error('no fetch'); }, async () => ['10.0.0.5'], { reader: true });
+  app.reader = async url => { rendered.push(url); return { title: 'x', text: 'y'.repeat(2000) }; };
+  await assert.rejects(web.readUrl('https://internal.example.com/', 0, app, signal()), /private network/);
+  assert.deepEqual(rendered, []);
 });

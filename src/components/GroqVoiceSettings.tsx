@@ -136,7 +136,8 @@ export const GroqVoiceSettings: React.FC<{ onConnected?: () => void }> = ({ onCo
 
       <span className="iris-popover-note">
         Free tier, no card needed; it has per-minute and daily limits, and Iris switches to your regular model when
-        they're hit. The key stays on this device and is only used for voice replies.{" "}
+        they're hit. With a key, Iris also uses Groq's Whisper to hear you more accurately. The key stays on this
+        device and is only used for voice mode.{" "}
         {!saved && (
           <a className="iris-groq-link" href="https://console.groq.com/keys" target="_blank" rel="noreferrer">
             Get a free key <ExternalLink size={10} />

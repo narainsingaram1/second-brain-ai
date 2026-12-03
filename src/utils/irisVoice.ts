@@ -378,11 +378,12 @@ export function captionWordTimings(text: string, durationMs: number): CaptionWor
     return weight;
   });
   const total = weights.reduce((a, b) => a + b, 0);
-  // Audio models leave a little silence at the end; leave it out so the last word isn't late.
-  const span = Math.max(0, durationMs - 180);
+  // Audio models leave a little silence at the end; leave it out, and finish revealing a little before the voice
+  // does, so the words read slightly ahead of what's heard instead of trailing it.
+  const span = Math.max(0, (durationMs - 220) * 0.82);
   let acc = 0;
   return words.map((word, i) => {
-    const at = Math.max(0, Math.round((acc / total) * span) - 60);
+    const at = Math.max(0, Math.round((acc / total) * span) - 120);
     acc += weights[i];
     return { text: word, at };
   });

@@ -172,7 +172,7 @@ export class OrbFace {
     const yaw = this.gazeX * 0.34;
     const cosYaw = Math.cos(yaw);
     const { x: ox, y: oy } = this.center(radius, bob);
-    const color = dark ? "#effff8" : "#0d4a3c";
+    const color = dark ? "#effff8" : "#111111";
     // A soft glow from two wider, faint passes: far cheaper than a canvas blur.
     const glow = dark ? "rgba(157, 236, 206, 1)" : "rgba(255, 255, 255, 1)";
     const passes: Array<{ color: string; alpha: number; grow: number }> = [

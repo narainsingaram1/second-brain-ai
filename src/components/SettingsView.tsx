@@ -27,6 +27,7 @@ import {
 import type { AuthSession } from "../types";
 import { PageHeading } from "./workspace/PageHeading";
 import { BrowserAgentSettings } from "./BrowserAgentSettings";
+import { WebSearchSettings } from "./WebSearchSettings";
 import { DesktopControlSettings } from "./DesktopControlSettings";
 import { SavedLoginsSettings } from "./SavedLoginsSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
@@ -853,7 +854,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     onClick={() => onSetTheme("light")}
                     className="settings-theme-card"
                   >
-                    <span className="settings-theme-swatch bg-[#edf3ef] text-[#152b24]">
+                    <span className="settings-theme-swatch bg-[#fafafa] text-[#171717]">
                       <Sun size={16} />
                     </span>
                     <div>
@@ -923,11 +924,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 <h2>{isDesktopApp ? "Browser & Desktop" : "Browser Agent"}</h2>
                 <p>
                   {isDesktopApp
-                    ? "Connect Chrome, manage Mac app permissions, saved Keychain logins, and MCP tool access."
-                    : "Connect the Synapse Chrome extension and decide which websites the assistant may interact with."}
+                    ? "Choose how the assistant searches the web, connect Chrome, and manage Mac app permissions, saved Keychain logins, and MCP tool access."
+                    : "Choose how the assistant searches the web, connect the Synapse Chrome extension, and decide which websites it may interact with."}
                 </p>
               </div>
               <div className="settings-embedded-stack">
+                <WebSearchSettings />
                 <BrowserAgentSettings />
                 <DesktopControlSettings />
                 <SavedLoginsSettings />

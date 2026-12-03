@@ -1270,7 +1270,7 @@ test('a Groq turn keeps only the last few messages, shortened, and reports wheth
   globalThis.fetch = async (_url, opts) => { bodies.push(JSON.parse(opts.body)); return Response.json(response('Sure.')); };
   await AutonomousBrainAgent.execute('And tomorrow?', s, 'or-key', 'x/y', { voice: true, chatProvider: { ...GROQ, onResult: (ok, why) => results.push([ok, why]) } });
   const earlier = bodies[0].messages.slice(1, -1);
-  assert.equal(earlier.length, 4, 'last four messages');
+  assert.equal(earlier.length, 8, 'last eight messages');
   assert.ok(earlier.every(m => m.content.length <= 320), 'each shortened');
   assert.deepEqual(results, [[true, undefined]]);
 });

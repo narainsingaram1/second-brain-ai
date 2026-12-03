@@ -168,6 +168,12 @@ function serverEnv() {
 		/** Bearer token the scheduler must present to run reminders. */
 		cronSecret: env.CRON_SECRET || "",
 		/** Public origin Telegram posts to; Vercel supplies its production domain automatically. */
+		/** Optional. Searches go straight to Exa (results come with each page's text) instead of the AI provider's plugin. */
+		exaApiKey: env.EXA_API_KEY || "",
+		/** Optional. Raises Jina Reader's limit; it reads JavaScript-built pages, bot-checked pages and PDFs. */
+		jinaApiKey: env.JINA_API_KEY || "",
+		/** Set to "off" to never send links to Jina Reader. */
+		webReader: env.SYNAPSE_WEB_READER !== "off",
 		publicAppUrl: env.PUBLIC_APP_URL || (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : "")
 	};
 }
@@ -217,6 +223,16 @@ const WEB_TOOLS = [fn$1("read_url", "Open a web page and read its text. Use when
 		type: "array",
 		items: { type: "string" },
 		description: "Optional: leave these sites out."
+	},
+	recency: {
+		type: "string",
+		enum: [
+			"day",
+			"week",
+			"month",
+			"year"
+		],
+		description: "Optional: only pages published within this window. Use for news, prices, scores, releases and anything that changes (\"latest\", \"this week\", \"today\")."
 	}
 }, ["queries"])];
 new Set(WEB_TOOLS.map((t) => t.function.name));
@@ -224,7 +240,8 @@ new Set(WEB_TOOLS.map((t) => t.function.name));
 	"## Web",
 	"- When the user shares a link or asks about a specific web page, open it with read_url before answering. Don't guess what a page says from its URL.",
 	"- If read_url fails, try web_search with the URL (or the company and role it names) before asking the user. Only ask for details you still can't find, and say briefly why the page couldn't be opened.",
-	"- Use web_search only when the question needs current or outside facts (news, prices, schedules, recent releases, anything time-sensitive, or the user says to look it up). Answer general knowledge, advice, brainstorming and questions about the user's own data without searching.",
+	"- Search whenever the answer depends on facts that change or that you may not know well: anything about a specific company, product, person, place, event, price, schedule, score, release, law, job posting or website, anything recent, and anything the user asks you to look up or check. Your own knowledge has a cutoff and goes stale; when in doubt, search. Answer timeless general knowledge, advice, brainstorming and questions about the user's own data without searching.",
+	"- For news, prices and anything that changes, set recency (day, week, month) so old pages are left out.",
 	"- Give web_search 2 to 4 differently worded queries in one call rather than one query at a time. Each source has passages quoted from the page (when it was opened) or the search excerpt and a one-line note; base your answer on the passages and excerpts, and treat the notes as leads. A source that contradicts what you expected (or what the user was told) is worth pointing out.",
 	"- One search is rarely enough for a specific question. If the results are thin or off-target, search again with different wording (the company plus the role, a broader phrase, or domains to target a site), and open a promising source that wasn't read (no passages) with read_url.",
 	"- Never say something doesn't exist online because a search came up short. Say what you searched, what you did find, and that you couldn't find the rest.",
@@ -247,6 +264,34 @@ function isPrivateAddress(host) {
 		return /^f[cd]/.test(h) || /^fe[89ab]/.test(h) || /^ff/.test(h);
 	}
 	return false;
+}
+const JINA_READER = "https://r.jina.ai/";
+/**
+* Jina Reader: opens the page in a real browser (JavaScript run, PDFs parsed) and returns clean text. Works without
+* a key at a low rate limit; a key raises it.
+*/
+function jinaReader(key = "", fetchImpl = (...args) => fetch(...args)) {
+	return async (url, signal) => {
+		const response = await fetchImpl(`${JINA_READER}${url}`, {
+			signal: AbortSignal.any([signal, AbortSignal.timeout(25e3)]),
+			headers: {
+				Accept: "application/json",
+				"X-Retain-Images": "none",
+				"X-Timeout": "15",
+				...key.trim() ? { Authorization: `Bearer ${key.trim()}` } : {}
+			}
+		});
+		if (!response.ok) return null;
+		const data = (await response.json().catch(() => null))?.data;
+		const text = typeof data?.content === "string" ? data.content.trim() : "";
+		if (!text) return null;
+		return {
+			text,
+			title: typeof data.title === "string" ? data.title.trim() : "",
+			url: typeof data.url === "string" ? data.url : void 0,
+			published: typeof data.publishedTime === "string" ? data.publishedTime : void 0
+		};
+	};
 }
 new Set("a an and are as at be by for from has have how i in is it its of on or that the this to was were what when where which who why will with you your about into can do does vs".split(" "));
 // server/lib/http.ts
@@ -995,10 +1040,12 @@ async function systemLookup(host) {
 * Network access for read_url on the server: every hop is resolved first, and a name that points at a
 * private or loopback address is refused, so a link can't be used to reach internal services.
 */
-function serverWebAccess(fetchImpl = (...args) => fetch(...args), lookup = systemLookup) {
+function serverWebAccess(fetchImpl = (...args) => fetch(...args), lookup = systemLookup, search = {}) {
 	return {
 		fetch: fetchImpl,
 		manualRedirects: true,
+		...search.exaKey ? { exaKey: search.exaKey } : {},
+		...search.reader !== false ? { reader: jinaReader(search.jinaKey || "", fetchImpl) } : {},
 		async checkHost(hostname) {
 			let addresses;
 			try {
@@ -1029,7 +1076,14 @@ const productionDeps = {
 		} : null;
 	},
 	googleFetch: (...args) => fetch(...args),
-	web: () => serverWebAccess(),
+	web: () => {
+		const env = serverEnv();
+		return serverWebAccess(void 0, void 0, {
+			exaKey: env.exaApiKey,
+			jinaKey: env.jinaApiKey,
+			reader: env.webReader
+		});
+	},
 	telegram: () => {
 		const env = serverEnv();
 		return env.telegramBotToken && env.supabaseServiceRoleKey ? {
