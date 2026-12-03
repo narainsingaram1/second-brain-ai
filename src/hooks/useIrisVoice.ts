@@ -24,6 +24,7 @@ import {
   saveIrisVoicePrefs,
 } from "../utils/irisVoice";
 import { speakable } from "../utils/speakable";
+import { getGroqKey, isPhantomTranscript, transcribeWithGroq, transcriptionVocabulary } from "../services/groq";
 
 export type IrisVoiceStatus = "idle" | "listening" | "transcribing" | "speaking";
 
@@ -189,6 +190,8 @@ export function useIrisVoice({
   const audioCtxRef = useRef<AudioContext | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
+  /** The Groq key for this listen, when Whisper should transcribe it; empty to use the browser's recognizer. */
+  const whisperKeyRef = useRef("");
   const pcmChunksRef = useRef<Float32Array[]>([]);
   const sampleRateRef = useRef<number>(48000);
   const rafRef = useRef<number>(0);
@@ -644,40 +647,93 @@ export function useIrisVoice({
   /** Clears the subtitles (for a new turn). */
   const clearCaptions = useCallback(() => setCaptions([]), []);
 
+  /** Takes the recorded audio as 16 kHz PCM, or null when it is too short or silent to hold speech. */
+  const takeRecordedPcm = useCallback((): Int16Array | null => {
+    const chunks = pcmChunksRef.current;
+    pcmChunksRef.current = [];
+    const totalLength = chunks.reduce((acc, c) => acc + c.length, 0);
+    if (totalLength < sampleRateRef.current * 0.35) return null;
+    const merged = new Float32Array(totalLength);
+    let offset = 0;
+    for (const chunk of chunks) {
+      merged.set(chunk, offset);
+      offset += chunk.length;
+    }
+    const pcm = resamplePcm(merged, sampleRateRef.current, SAMPLE_RATE);
+    let peak = 0;
+    for (let i = 0; i < pcm.length; i += 8) {
+      const mag = Math.abs(pcm[i]) / 32768;
+      if (mag > peak) peak = mag;
+    }
+    return peak < 0.008 ? null : pcm;
+  }, []);
+
+  const commitText = useCallback((text: string) => {
+    finalRef.current = text;
+    interimRef.current = "";
+    setFinalTranscript(text);
+    setInterimTranscript("");
+    onCommitRef.current?.(text, true);
+  }, []);
+
+  /**
+   * Sends what the user said. With a Groq key, the recording goes to Whisper, which hears names and quick speech
+   * far better than the browser's recognizer; the browser's text is the fallback if Groq fails or is slow.
+   */
+  const commitHeard = useCallback(
+    async (session: number, browserText: string) => {
+      const key = whisperKeyRef.current;
+      const pcm = key ? takeRecordedPcm() : null;
+      pcmChunksRef.current = [];
+      if (!key || !pcm) {
+        setStatusBoth("idle");
+        if (browserText) commitText(browserText);
+        return;
+      }
+      setStatusBoth("transcribing");
+      finalRef.current = browserText;
+      setFinalTranscript(browserText);
+      setInterimTranscript("");
+      const abort = new AbortController();
+      transcribeAbortRef.current = abort;
+      let text = browserText;
+      try {
+        const heard = await transcribeWithGroq(key, new Blob([encodeWav(pcm) as Uint8Array<ArrayBuffer>], { type: "audio/wav" }), {
+          prompt: transcriptionVocabulary(stateRef.current),
+          language: navigator.language,
+          // Never keep the user waiting long: the browser's text is already in hand.
+          signal: AbortSignal.any([abort.signal, AbortSignal.timeout(browserText ? 4000 : 8000)]),
+        });
+        if (!isPhantomTranscript(heard)) text = [prefixRef.current, heard].filter(Boolean).join(" ");
+      } catch {
+        if (abort.signal.aborted) return;
+      } finally {
+        if (transcribeAbortRef.current === abort) transcribeAbortRef.current = null;
+      }
+      if (listenSessionRef.current !== session) return;
+      setStatusBoth("idle");
+      if (text) commitText(text);
+    },
+    [commitText, setStatusBoth, takeRecordedPcm],
+  );
+
   const transcribeFallbackAudio = useCallback(
     async (session: number) => {
-      const chunks = pcmChunksRef.current;
-      pcmChunksRef.current = [];
-      if (!chunks.length) {
-        setStatusBoth("idle");
+      if (whisperKeyRef.current) {
+        await commitHeard(session, "");
         return;
       }
       const key = apiKeyRef.current?.trim();
       if (!key) {
+        pcmChunksRef.current = [];
         setError(
           "Speech recognition is unavailable here and no AI key is configured for audio transcription.",
         );
         setStatusBoth("idle");
         return;
       }
-      const totalLength = chunks.reduce((acc, c) => acc + c.length, 0);
-      if (totalLength < sampleRateRef.current * 0.35) {
-        setStatusBoth("idle");
-        return;
-      }
-      const merged = new Float32Array(totalLength);
-      let offset = 0;
-      for (const chunk of chunks) {
-        merged.set(chunk, offset);
-        offset += chunk.length;
-      }
-      const pcm = resamplePcm(merged, sampleRateRef.current, SAMPLE_RATE);
-      let peak = 0;
-      for (let i = 0; i < pcm.length; i += 8) {
-        const mag = Math.abs(pcm[i]) / 32768;
-        if (mag > peak) peak = mag;
-      }
-      if (peak < 0.008) {
+      const pcm = takeRecordedPcm();
+      if (!pcm) {
         setStatusBoth("idle");
         return;
       }
@@ -739,7 +795,7 @@ export function useIrisVoice({
         if (transcribeAbortRef.current === abort) transcribeAbortRef.current = null;
       }
     },
-    [setStatusBoth],
+    [commitHeard, setStatusBoth, takeRecordedPcm],
   );
 
   const stopListening = useCallback(
@@ -762,14 +818,16 @@ export function useIrisVoice({
         return;
       }
 
+      if (commit) {
+        void commitHeard(session, combined);
+        return;
+      }
+      pcmChunksRef.current = [];
       setStatusBoth("idle");
       setInterimTranscript("");
       interimRef.current = "";
-      if (commit && combined) {
-        onCommitRef.current?.(combined, true);
-      }
     },
-    [releaseMicResources, setStatusBoth, transcribeFallbackAudio],
+    [commitHeard, releaseMicResources, setStatusBoth, transcribeFallbackAudio],
   );
 
   const startListening = useCallback(async (prefix?: string) => {
@@ -796,13 +854,14 @@ export function useIrisVoice({
     pcmChunksRef.current = [];
 
     const SpeechRec = getSpeechRecognitionCtor();
-    const canFallback = hasAudioInput && Boolean(apiKeyRef.current?.trim());
+    const canFallback = hasAudioInput && Boolean(apiKeyRef.current?.trim() || getGroqKey());
     if (!SpeechRec && !canFallback) {
       setError("Voice input isn’t available in this browser.");
       return;
     }
 
     useFallbackSttRef.current = !SpeechRec;
+    whisperKeyRef.current = hasAudioInput ? getGroqKey() : "";
     setStatusBoth("listening");
 
     if (hasAudioInput) {
@@ -835,7 +894,8 @@ export function useIrisVoice({
           source.connect(analyser);
           analyserRef.current = analyser;
 
-          if (useFallbackSttRef.current) {
+          // Record the audio itself when it will be transcribed by a model (Whisper, or the fallback).
+          if (useFallbackSttRef.current || whisperKeyRef.current) {
             const processor = ctx.createScriptProcessor(4096, 1, 1);
             processor.onaudioprocess = (event) => {
               const inputData = event.inputBuffer.getChannelData(0);
@@ -956,12 +1016,14 @@ export function useIrisVoice({
           if (listenSessionRef.current !== session || statusRef.current !== "listening") return;
           const text = `${finalRef.current} ${interimRef.current}`.trim();
           releaseMicResources();
+          if (commitOnStopRef.current && text) {
+            void commitHeard(session, text);
+            return;
+          }
+          pcmChunksRef.current = [];
           setStatusBoth("idle");
           setInterimTranscript("");
           interimRef.current = "";
-          if (commitOnStopRef.current && text) {
-            onCommitRef.current?.(text, true);
-          }
         };
 
         recognitionRef.current = rec;
@@ -983,7 +1045,7 @@ export function useIrisVoice({
         stopListening(true);
       }
     }, 60);
-  }, [hasAudioInput, primeAudio, releaseMicResources, setStatusBoth, stopListening, stopSpeaking]);
+  }, [commitHeard, hasAudioInput, primeAudio, releaseMicResources, setStatusBoth, stopListening, stopSpeaking]);
   startListeningRef.current = startListening;
 
   const cancelListening = useCallback(() => {

@@ -68,6 +68,12 @@ export interface BrainConversation {
   resubmit?: (messageId: string, prompt?: string, options?: { branch?: boolean }) => Promise<AgentExecutionResult | undefined>;
   temporary?: boolean;
   setTemporary?: (temporary: boolean) => void;
+  /**
+   * Voice mode talks in its own unsaved session: it never becomes a chat. Beginning one sets the open chat aside;
+   * ending it drops the voice session (stopping any reply still running) and brings that chat back.
+   */
+  beginVoiceSession?: () => void;
+  endVoiceSession?: () => void;
   messages?: AIMessage[];
   changeMemory?: (change: MemoryChange) => Promise<AgentMemory>;
   memoryStatus?: LearnerStatus;
@@ -192,6 +198,8 @@ export function useBrainConversation(
   const tempId = useRef(crypto.randomUUID());
   const temporaryRef = useRef(temporary);
   temporaryRef.current = temporary;
+  /** While voice mode is open: the temporary-chat state it set aside, restored when it ends. */
+  const voiceSession = useRef<{ wasTemporary: boolean; id: typeof tempId.current; messages: AIMessage[] } | null>(null);
   /** The conversation on screen right now. */
   const currentOpenId = () => temporaryRef.current ? tempId.current : latest.current?.conversationId || "";
   const stopRun = (runId: string) => { answerConfirm(runId, false); answerQuestion(runId, null); controllers.current.get(runId)?.abort(); };
@@ -217,6 +225,7 @@ export function useBrainConversation(
     }).catch(() => {});
     setTemporaryState(false);
     setTemporaryMessages([]);
+    voiceSession.current = null;
     setRuns({});
     liveReplies.clear();
     clearFollowUps();
@@ -358,9 +367,13 @@ export function useBrainConversation(
   const runTurn = async (prompt: string, options: Parameters<RunConversation>[1] = {}, carried: Pick<AIMessage, "attachments" | "imageDescription"> = {}): Promise<AgentExecutionResult> => {
     const workspace = latest.current;
     if (!workspace) throw new Error("Your records are still loading.");
+    // Read at call time: voice mode may have just switched to its unsaved session.
+    const temporary = temporaryRef.current;
     const conversationId = workspace.conversationId || crypto.randomUUID();
     // The conversation this turn belongs to, even after the user moves to another one.
     const runId = temporary ? tempId.current : conversationId;
+    // A voice session isn't saved either, but unlike a private chat it may still use what Iris remembers.
+    const privateChat = temporary && !voiceSession.current;
     if (controllers.current.has(runId))
       throw new Error("This chat is still answering. Stop it, or start a new chat to ask something else.");
     const runGeneration = generation.current;
@@ -544,7 +557,7 @@ export function useBrainConversation(
     // Hosted accounts whose key is stored on the server run the turn there; otherwise it runs here.
     const turn: RemoteTurn = {
       message: user, chatHistory: leanHistory, conversationId: initial.conversationId, model: options.model || initial.selectedModel,
-      visionModel: getVisionModel(), temporary, images: images.length ? images : undefined,
+      visionModel: getVisionModel(), temporary: privateChat, images: images.length ? images : undefined,
       timeZone, ...(options.voice ? { voice: true } : {}),
     };
     // Work on websites runs here, where the browser extension is; the rest may run on the server.
@@ -706,7 +719,7 @@ export function useBrainConversation(
             excludeTools: [...(options.excludeTools || []), ...VOICE_EXCLUDED_TOOLS],
           } : {}),
           signal,
-          temporary,
+          temporary: privateChat,
           currentMessage: user,
           persistImage: async (attachmentNumber) => {
             const recent = (latest.current?.chatHistory || []).filter(m => m.role === "user" && m.attachments?.length).slice(-1)[0]?.attachments;
@@ -999,6 +1012,29 @@ export function useBrainConversation(
       chatHistory: thread?.messages || [],
     });
   }, []);
+  const beginVoiceSession = useCallback(() => {
+    if (voiceSession.current) return;
+    voiceSession.current = { wasTemporary: temporaryRef.current, id: tempId.current, messages: tempLatest.current };
+    clearFollowUps();
+    tempId.current = crypto.randomUUID();
+    tempLatest.current = [];
+    temporaryRef.current = true;
+    setTemporaryMessages([]);
+    setTemporaryState(true);
+  }, []);
+  const endVoiceSession = useCallback(() => {
+    const before = voiceSession.current;
+    if (!before) return;
+    voiceSession.current = null;
+    // The voice session is gone, so a reply still running for it has nowhere to land.
+    if (controllers.current.has(tempId.current)) stopRun(tempId.current);
+    clearFollowUps();
+    tempId.current = before.id;
+    tempLatest.current = before.messages;
+    temporaryRef.current = before.wasTemporary;
+    setTemporaryMessages(before.messages);
+    setTemporaryState(before.wasTemporary);
+  }, []);
   const setTemporary = useCallback((value: boolean) => {
     if (controllers.current.has(tempId.current)) return;
     clearFollowUps();
@@ -1163,6 +1199,8 @@ export function useBrainConversation(
     resume,
     temporary,
     setTemporary,
+    beginVoiceSession,
+    endVoiceSession,
     messages: temporary ? temporaryMessages : state?.chatHistory,
     changeMemory,
     memoryStatus,

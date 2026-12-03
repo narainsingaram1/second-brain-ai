@@ -29,6 +29,7 @@ const {
 const { IrisOrb } = await server.ssrLoadModule("/src/components/IrisOrb.tsx");
 const { IrisVoiceOverlay } = await server.ssrLoadModule("/src/components/IrisVoiceOverlay.tsx");
 const { TopHeader } = await server.ssrLoadModule("/src/components/TopHeader.tsx");
+const { transcriptionVocabulary, isPhantomTranscript } = await server.ssrLoadModule("/src/services/groq.ts");
 
 const state = {
   tasks: [
@@ -322,4 +323,20 @@ test("Groq failures are explained in plain words", async () => {
   assert.match(describeProviderFailure(err(401, "Invalid API Key")), /key was rejected/);
   assert.match(describeProviderFailure(err(400, "The model `x` has been decommissioned")), /isn't available/);
   assert.match(describeProviderFailure(new TypeError("Failed to fetch")), /couldn't be reached/);
+});
+
+test("Whisper hears the user's own names, and silence phantoms are ignored", () => {
+  const vocab = transcriptionVocabulary({
+    tasks: [{ title: "Apply to TASL Lab research", status: "todo" }, { title: "Done thing", status: "completed" }],
+    study: { courses: [{ code: "CS 1332", name: "Data Structures" }] },
+    habits: [{ name: "Run" }],
+  });
+  assert.match(vocab, /TASL Lab/);
+  assert.match(vocab, /CS 1332/);
+  assert.doesNotMatch(vocab, /Done thing/);
+  assert.ok(transcriptionVocabulary({ tasks: Array.from({ length: 40 }, (_, i) => ({ title: `Task number ${i} with a longer name` })) }).length < 700);
+  assert.equal(transcriptionVocabulary(null), "");
+  assert.ok(isPhantomTranscript("Thank you."));
+  assert.ok(isPhantomTranscript("  "));
+  assert.ok(!isPhantomTranscript("Move the TASL application to today"));
 });

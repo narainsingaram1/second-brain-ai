@@ -22,7 +22,7 @@ const MOTION: Record<IrisOrbPhase, { speed: number; intensity: number; pulse: nu
   idle: { speed: 0.2, intensity: 0.86, pulse: 0.015 },
   listening: { speed: 0.36, intensity: 1, pulse: 0.022 },
   transcribing: { speed: 0.6, intensity: 0.85, pulse: 0.022 },
-  thinking: { speed: 0.62, intensity: 0.88, pulse: 0.022 },
+  thinking: { speed: 0.34, intensity: 0.92, pulse: 0.05 },
   working: { speed: 0.8, intensity: 0.96, pulse: 0.03 },
   speaking: { speed: 0.4, intensity: 1, pulse: 0.026 },
   waiting: { speed: 0.12, intensity: 0.7, pulse: 0.01 },

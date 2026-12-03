@@ -200,6 +200,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   // Auto-arm microphone when Cmd+K opens Iris Voice Mode.
   useEffect(() => {
     if (!isOpen) {
+      // Voice conversations aren't saved: closing drops this session and brings the chat back.
+      conversationRef.current.endVoiceSession?.();
       window.clearTimeout(handsFreeTimer.current);
       voice.cancelListening();
       voice.stopSpeaking();
@@ -217,7 +219,9 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
     }
 
     setPresent(true);
-    setTurnBaselineCount(visibleMessages.length);
+    const own = conversationRef.current.beginVoiceSession;
+    own?.();
+    setTurnBaselineCount(own ? 0 : visibleMessages.length);
     if (!conversationRef.current.busy && voiceRef.current?.sttSupported) {
       const timer = window.setTimeout(() => {
         if (isOpenRef.current && !conversationRef.current.busy && !inputRef.current) {
@@ -690,8 +694,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
               </div>
             )}
 
-            {voice.isListening ? (
-              <div className="iris-live-speech">
+            {voice.isListening || (voice.isTranscribing && voice.liveTranscript) ? (
+              <div className={`iris-live-speech ${voice.isTranscribing ? "is-refining" : ""}`}>
                 {voice.liveTranscript ? (
                   <p className="iris-caption-text">
                     <span>{voice.finalTranscript}</span>
@@ -718,7 +722,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                 {latestUser?.content && (
                   <p className="iris-heard-line">“{latestUser.content}”</p>
                 )}
-                <p className="iris-caption-hint iris-thinking-shimmer">{statusLabel}</p>
+                <IrisThinking label={statusLabel} musing={phase === "thinking" && !liveReply.progress} />
               </div>
             ) : displayAnswer ? (
               <div className="iris-response-scroll">
@@ -845,3 +849,23 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
     </DialogBackdrop>
   );
 };
+
+const MUSINGS = ["Thinking…", "Mulling it over…", "Pulling it together…", "Almost there…"];
+
+/** Iris thinking: a slow wave of dots, and a label that drifts on while she takes her time. */
+function IrisThinking({ label, musing }: { label: string; musing: boolean }) {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    setStep(0);
+    if (!musing) return;
+    const timer = window.setInterval(() => setStep((n) => Math.min(n + 1, MUSINGS.length - 1)), 2600);
+    return () => window.clearInterval(timer);
+  }, [musing]);
+  const text = musing ? MUSINGS[step] : label;
+  return (
+    <div className="iris-thinking" role="status">
+      <span className="iris-thinking-dots" aria-hidden="true"><i /><i /><i /></span>
+      <span key={text} className="iris-caption-hint iris-thinking-shimmer iris-thinking-label">{text}</span>
+    </div>
+  );
+}

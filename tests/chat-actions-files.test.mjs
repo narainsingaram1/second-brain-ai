@@ -233,3 +233,31 @@ test('clicking a chat keeps its recency timestamp and order until a new message 
   assert.ok(saved.conversations[0].updatedAt > t1);
   assert.deepEqual(saved.conversations.map(t => t.id), ['c2', 'c1', 'c3']);
 });
+
+test('a voice session is never saved as a chat, still uses memory, and closing it brings the chat back', async () => {
+  const store = new Map();
+  globalThis.localStorage ??= { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
+  globalThis.requestAnimationFrame ??= callback => setTimeout(callback, 0);
+  globalThis.cancelAnimationFrame ??= id => clearTimeout(id);
+  const { useBrainConversation } = await server.ssrLoadModule('/src/hooks/useBrainConversation.ts');
+  const history = [{ id: 'u1', role: 'user', content: 'Chat question', timestamp: '' }, { id: 'a1', role: 'assistant', content: 'Chat answer', timestamp: '' }];
+  const initial = { ...baseState(), conversationId: 'c1', chatHistory: history, conversations: [] };
+  let saved = initial, conversation;
+  const setState = next => { saved = typeof next === 'function' ? next(saved) : next; };
+  function Probe() { conversation = useBrainConversation(saved, setState, () => {}); return null; }
+  renderToStaticMarkup(React.createElement(Probe));
+
+  conversation.beginVoiceSession();
+  const requests = [];
+  mockProvider([response('You are free after two.')], requests);
+  await conversation.run('What does my afternoon look like?', { voice: true });
+  assert.deepEqual(saved.chatHistory.map(m => m.content), ['Chat question', 'Chat answer'], 'the open chat is untouched');
+  assert.equal(saved.conversationId, 'c1');
+  assert.ok(!(saved.conversations || []).some(t => t.messages.some(m => /afternoon/.test(m.content))), 'no saved chat holds the voice turn');
+  assert.doesNotMatch(JSON.stringify(requests[0].messages), /Temporary chat: no saved memory/, 'memory stays available in voice');
+
+  conversation.endVoiceSession();
+  renderToStaticMarkup(React.createElement(Probe));
+  assert.equal(conversation.temporary, false);
+  assert.deepEqual(conversation.messages.map(m => m.content), ['Chat question', 'Chat answer']);
+});

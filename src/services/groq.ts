@@ -103,3 +103,63 @@ export async function ensureGroqModel(key: string, signal?: AbortSignal): Promis
   if (chosen !== getGroqModel()) setGroqModel(chosen);
   return chosen;
 }
+
+/** Groq's Whisper: far more accurate than the browser's built-in recognizer, and back in a few hundred ms. */
+export const GROQ_TRANSCRIBE_MODEL = "whisper-large-v3-turbo";
+
+/** What Whisper writes for silence or noise; never a real request on its own. */
+const WHISPER_PHANTOMS = /^(thank you( for watching)?|thanks( for watching)?|bye|you|okay|\.+|subtitles by .*)[.!]?$/i;
+
+/** True when a Whisper result is likely invented from silence rather than heard. */
+export function isPhantomTranscript(text: string): boolean {
+  return !text.trim() || WHISPER_PHANTOMS.test(text.trim());
+}
+
+/**
+ * A short prompt of names the user is likely to say (tasks, events, courses, habits, trackers), so Whisper spells
+ * them right. Whisper reads at most 224 tokens of prompt, so it is clipped.
+ */
+export function transcriptionVocabulary(state: {
+  tasks?: { title: string; status?: string; completed?: boolean }[];
+  events?: { title: string; date?: string }[];
+  habits?: { name: string }[];
+  trackerItems?: { title: string; subject?: string }[];
+  study?: { courses?: { name: string; code?: string }[] };
+} | null | undefined, max = 600): string {
+  if (!state) return "";
+  const names: string[] = [];
+  const add = (value?: string) => {
+    const v = value?.replace(/\s+/g, " ").trim();
+    if (v && v.length <= 70 && !names.includes(v)) names.push(v);
+  };
+  (state.study?.courses || []).forEach((c) => { add(c.code); add(c.name); });
+  (state.tasks || []).filter((t) => t.status !== "completed" && !t.completed).slice(0, 25).forEach((t) => add(t.title));
+  (state.events || []).slice(-15).forEach((e) => add(e.title));
+  (state.habits || []).slice(0, 10).forEach((h) => add(h.name));
+  (state.trackerItems || []).slice(0, 10).forEach((t) => { add(t.subject); add(t.title); });
+  let out = "";
+  for (const name of names) {
+    const next = out ? `${out}, ${name}` : name;
+    if (next.length > max) break;
+    out = next;
+  }
+  return out ? `Talking to my assistant Iris about ${out}.` : "";
+}
+
+/** Transcribes a WAV recording with Groq's Whisper. Throws on any failure so the caller can fall back. */
+export async function transcribeWithGroq(key: string, wav: Blob, options: { prompt?: string; language?: string; signal?: AbortSignal } = {}): Promise<string> {
+  const form = new FormData();
+  form.append("file", wav, "speech.wav");
+  form.append("model", GROQ_TRANSCRIBE_MODEL);
+  form.append("temperature", "0");
+  form.append("response_format", "json");
+  if (options.prompt) form.append("prompt", options.prompt);
+  const lang = options.language?.split("-")[0]?.toLowerCase();
+  if (lang && /^[a-z]{2}$/.test(lang)) form.append("language", lang);
+  const res = await fetch(`${GROQ_BASE}/audio/transcriptions`, {
+    method: "POST", headers: { Authorization: `Bearer ${key.trim()}` }, body: form, signal: options.signal,
+  });
+  if (!res.ok) throw new Error(`Groq transcription failed (${res.status})`);
+  const data = await res.json().catch(() => ({}));
+  return typeof data?.text === "string" ? data.text.trim() : "";
+}
