@@ -66,6 +66,9 @@ export function createAgentRouter(options: RouterOptions) {
   const tabHosts = new Map<number, string>();
   const corpus = new Map<string, string>();
   const recent = new Map<string, number[]>(); // host -> timestamps of page-changing steps
+  /** "source→destination" pairs the user already allowed this request, so one form doesn't ask field by field. */
+  const allowedFlows = new Set<string>();
+  const flowKey = (source: string, target: string) => `${source}\u2192${target}`;
   let hardAsks = 0;
 
   const remember = (output: unknown) => {
@@ -179,10 +182,14 @@ export function createAgentRouter(options: RouterOptions) {
       const gates: string[] = [];
       if (tier >= 1 && decision.floor >= 2) gates.push(`You asked to approve every change on ${host}.`);
       else if (tier >= 1 && policy.confirmEverything) gates.push("You asked to approve every step on websites.");
+      const flows: string[] = [];
       for (const s of steps) {
         if (s.action !== "type" || !s.text) continue;
-        const sources = carriedFrom(String(s.text), host);
-        if (sources.length) gates.push(`This copies text read on ${sources.map(sourceName).join(", ")} into ${host || "another site"}.`);
+        const sources = carriedFrom(String(s.text), host).filter(source => !allowedFlows.has(flowKey(source, host)));
+        if (sources.length) {
+          gates.push(`This copies text read on ${sources.map(sourceName).join(", ")} into ${host || "another site"}.`);
+          flows.push(...sources.map(source => flowKey(source, host)));
+        }
       }
       // An address can carry data too: a page could steer the agent to open https://attacker.example/?q=<your data>.
       if (name === "browser_open") {
@@ -206,6 +213,8 @@ export function createAgentRouter(options: RouterOptions) {
           return { output: { tabId, confirmed: false, declined: `The user did not allow this (${gates.join(" ")}). Nothing was done. Don't try another way.` }, summary: "Not allowed" };
         }
         approval = "user";
+        // Allowed once for this pair of sites: the rest of the form doesn't ask again this request.
+        flows.forEach(flow => allowedFlows.add(flow));
       }
 
       let result;

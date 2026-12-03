@@ -599,9 +599,25 @@ export function useBrainConversation(
       return answer === true;
     };
     /** A question the assistant asks mid-task: the card waits in the chat, and the turn goes on with the answers. */
+    /**
+     * Answers given on a question card are the user's own words, like a message: the memory learner reads them too,
+     * so an email, a LinkedIn link or a story told for one application isn't asked for again on the next.
+     */
+    const learnAnswers = (request: UserQuestionRequest, answers: UserAnswers) => {
+      if (temporary) return;
+      const lines = request.questions.flatMap(q => answers[q.id]?.trim() ? [`Asked "${q.question}", I answered: ${answers[q.id].trim()}`] : []);
+      if (!lines.length) return;
+      const message: AIMessage = { id: `${user.id}-answers-${request.id}`, role: "user", timestamp: timestamp(),
+        content: [request.context ? `${request.context}.` : "", ...lines].filter(Boolean).join("\n") };
+      learner.current?.enqueue([{ message, conversationId: initial.conversationId || "current" }]);
+    };
     const askUser = (request: UserQuestionRequest, stepSignal: AbortSignal) => new Promise<UserAnswers | null>(resolve => {
       questionResolvers.current.get(runId)?.(null);
-      const done = (answers: UserAnswers | null) => { stepSignal.removeEventListener("abort", onAbort); clearTimeout(timer); resolve(answers); };
+      const done = (answers: UserAnswers | null) => {
+        stepSignal.removeEventListener("abort", onAbort); clearTimeout(timer);
+        if (answers) learnAnswers(request, answers);
+        resolve(answers);
+      };
       const onAbort = () => { if (questionResolvers.current.get(runId) === done) { questionResolvers.current.delete(runId); patchRun(runId, { userQuestion: null }); } done(null); };
       const timer = setTimeout(() => { if (questionResolvers.current.get(runId) === done) answerQuestion(runId, null); }, QUESTION_WAIT_MS);
       stepSignal.addEventListener("abort", onAbort, { once: true });

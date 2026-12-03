@@ -479,7 +479,7 @@ function boundedMessages(state: BrainState, prompt: string, options: AgentOption
     droppedDigest,
     referenced.size ? `Records referenced recently in this conversation (use these IDs for follow-ups like "rename it" or "the second one"):\n${[...referenced].map(([key, title]) => `- ${title} [${key}]`).join("\n")}` : "",
     `## Memory`,
-    options.temporary ? "Temporary chat: no saved memory may be read or written, and archived chats are unavailable." : memoryContext(state, prompt),
+    options.temporary ? "Temporary chat: no saved memory may be read or written, and archived chats are unavailable." : memoryContext(state, prompt, { forms: !browserNote }),
     `Automatic learning enabled: ${!options.temporary && memory.enabled && memory.automaticLearning}.`,
     `Current user message ID: ${messageId}. Conversation ID: ${state.conversationId || "current"}. Earlier messages in this conversation: ${state.chatHistory.length}.`,
     options.voice ? VOICE_TURN_REMINDER : "",

@@ -307,3 +307,22 @@ test("a database still on the old memory rules keeps saving, without connections
   assert.equal(sent[0][0].entities, undefined);
   assert.equal(sent[0][0].content, "Priya is a teammate.");
 });
+
+test("contact and applicant details are always in context, and a one-word match doesn't pull in unrelated memories", () => {
+  const filler = Array.from({ length: 12 }, (_, i) => entry(`f${i}`, `fact ${i}`, `Enjoys hobby number ${i} on weekends.`, { mentions: 5 }));
+  const s = withEntries([
+    ...filler,
+    entry("email", "contact", "My email is ada.l@example.com."),
+    entry("li", "links", "LinkedIn: linkedin.com/in/ada-l"),
+    entry("auth", "work authorization", "Is a US citizen and won't need sponsorship."),
+    entry("work", "summer", "Worked at a bakery one summer."),
+    entry("raft", "project: raft", "Built a Raft consensus implementation in Go for a distributed systems class.", { category: "project" }),
+  ]);
+  const context = memory.memoryContext(s, "apply to this job for me");
+  assert.match(context, /Contact and applicant details[\s\S]*ada\.l@example\.com[\s\S]*linkedin\.com\/in\/ada-l[\s\S]*sponsorship/);
+  assert.ok(!memory.recallMemories(s, "what work should I do on the Raft consensus project?").some(e => e.id === "work"),
+    "one shared word (work) isn't relevance");
+  assert.equal(memory.recallMemories(s, "what work should I do on the Raft consensus project?")[0].id, "raft");
+  const forms = memory.memoryContext(s, "apply to this job for me", { forms: true });
+  assert.ok((forms.match(/hobby number/g) || []).length > (context.match(/hobby number/g) || []).length, "form-filling turns see more of the profile");
+});

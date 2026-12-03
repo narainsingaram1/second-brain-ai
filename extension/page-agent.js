@@ -184,6 +184,10 @@
     // Ticking a box or picking a radio option changes a form; it doesn't commit it. ("I accept the terms" is a
     // checkbox; the button that then submits the form is what asks.)
     if (isToggle(el)) return false;
+    // Nor does filling a field or picking from a list: "Confirm email" or "Do you agree to a background check?"
+    // only asks for an answer. Sending text with Enter is checked on its own (submitsText).
+    if (isTextField(el) || tagOf(el) === "textarea" || tagOf(el) === "select" || el.isContentEditable
+      || /^(textbox|searchbox|combobox|listbox|option|spinbutton|slider)$/.test(el.getAttribute("role") || "")) return false;
     const name = nameOf(el);
     if (CONSEQUENTIAL.test(name)) return true;
     const described = (el.getAttribute("aria-describedby") || "").split(/\s+/).map(id => docOf(el).getElementById(id)?.textContent || "").join(" ");

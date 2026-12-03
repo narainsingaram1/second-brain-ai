@@ -429,3 +429,21 @@ test('router: data carried out through an address needs a go-ahead; ordinary sea
   assert.equal(out.output.confirmed, false);
   assert.match(asked.at(-1).reason, /copies text read on mail\.example\.com/);
 });
+
+test('router: once the user allows copying from one site to another, the rest of that form does not ask again', async () => {
+  const h = harness();
+  await h.tools.execute('browser_open', { url: 'https://mail.example.com/' }, signal);
+  await h.tools.execute('browser_open', { url: 'https://shop.example.com/' }, signal);
+  const carried = 'the secret quarterly numbers are 4411-9921-0007';
+  await h.tools.execute('browser_act', { tabId: 2, steps: [{ action: 'type', ref: 1, text: carried }] }, signal);
+  assert.equal(h.asked.length, 1);
+  await h.tools.execute('browser_act', { tabId: 2, steps: [{ action: 'type', ref: 2, text: `Again: ${carried}` }] }, signal);
+  assert.equal(h.asked.length, 1, 'the same pair of sites is allowed for the rest of the request');
+  // Declining doesn't allow anything.
+  const d = harness({ answers: [false] });
+  await d.tools.execute('browser_open', { url: 'https://mail.example.com/' }, signal);
+  await d.tools.execute('browser_open', { url: 'https://shop.example.com/' }, signal);
+  await d.tools.execute('browser_act', { tabId: 2, steps: [{ action: 'type', ref: 1, text: carried }] }, signal);
+  await d.tools.execute('browser_act', { tabId: 2, steps: [{ action: 'type', ref: 1, text: carried }] }, signal);
+  assert.equal(d.asked.length, 2, 'after a no, it asks again');
+});

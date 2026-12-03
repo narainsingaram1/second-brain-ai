@@ -798,3 +798,19 @@ test('browser call floors: find reads, open with steps counts its steps', async 
   assert.equal(browserCallFloor('browser_open', { url: 'https://x', steps: [{ action: 'upload', target: { name: 'Attach' } }] }), 1);
   assert.equal(browserCallFloor('browser_act', { steps: [{ action: 'wait', text: 'Done' }] }), 0);
 });
+
+test('the agent reads the user\'s résumé to answer application questions, once per request', async () => {
+  let loads = 0;
+  const files = {
+    list: () => [{ id: 'resume-1', name: 'resume.txt', mime: 'text/plain', size: 60, kind: 'résumé', current: true }],
+    load: async id => { loads++; assert.equal(id, 'resume-1'); return { file: files.list()[0], blob: new Blob(['Ada Lovelace\nBuilt a Raft consensus library in Go used by 3 teams.'], { type: 'text/plain' }) }; },
+  };
+  const tools = browserToolset({ call: async () => { throw new Error('the browser is not needed'); } }, { files });
+  const first = await tools.execute('browser_file_text', { file: 'resume-1' }, new AbortController().signal);
+  assert.match(first.output.text, /Raft consensus library/);
+  assert.equal(first.output.kind, 'résumé');
+  await tools.execute('browser_file_text', { file: 'resume-1' }, new AbortController().signal);
+  assert.equal(loads, 1, 'read once, then reused');
+  assert.equal(toolTier('browser_file_text'), toolTier('browser_files'), 'reading a file is a read, like listing them');
+  await assert.rejects(browserToolset({ call: async () => ({}) }).execute('browser_file_text', { file: 'x' }, new AbortController().signal), /files aren't available/);
+});

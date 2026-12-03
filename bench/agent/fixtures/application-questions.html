@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Apply: Data Intern</title></head><body><main>
+<h1>Data Intern</h1>
+<!-- Field labels with words that also name committing buttons ("confirm", "agree", "post", "connect"). -->
+<label>Email <input type="text" id="email"></label>
+<label>Confirm email <input type="text" id="confirm-email"></label>
+<label>Do you agree to a background check? <select id="background"><option value="">Select…</option><option>Yes, I agree</option><option>No</option></select></label>
+<label>How did you hear about this post? <textarea id="heard"></textarea></label>
+<label>How would you connect with our team? <input type="text" id="connect"></label>
+<span id="relocate-label">Do you agree to relocate?</span>
+<button type="button" id="relocate" role="combobox" aria-labelledby="relocate-label" aria-expanded="false">Select…</button>
+<button type="button" id="submit">Submit application</button>
+<p id="out"></p>
+</main><script>document.getElementById('submit').onclick = () => { document.getElementById('out').textContent = 'Submitted'; };</script></body></html>
