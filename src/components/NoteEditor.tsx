@@ -5,6 +5,7 @@ import { BrainState, KnowledgeItem, NoteFolder, WhiteboardScene } from "../types
 import { folderPath } from "../utils/noteFolders";
 import { createPortal, flushSync } from "react-dom";
 import type { NoteAutocompleteStatus, NoteRichTextHandle } from "./NoteRichText";
+import { indentTextareaLines } from "./noteIndent";
 import { hideNoteImages, restoreNoteImages, stripNoteImages } from "../utils/noteImages";
 import { clipboardMathText, convertMathFormat, normalizeMathMarkdown, replaceTextareaSelection, type MathDelimiterStyle } from "../utils/math";
 import { extractWhiteboardIds } from "../utils/whiteboard";
@@ -813,6 +814,19 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               aria-label="Markdown source"
               value={hideNoteImages(content)}
               onChange={e => handleContentChange(restoreNoteImages(e.target.value, content))}
+              onKeyDown={e => {
+                if (generating || e.key !== "Tab" || e.altKey || e.ctrlKey || e.metaKey || e.nativeEvent.isComposing) return;
+                e.preventDefault();
+                const field = e.currentTarget;
+                const { value, selectionStart, selectionEnd } = indentTextareaLines(
+                  field.value,
+                  field.selectionStart,
+                  field.selectionEnd,
+                  e.shiftKey,
+                );
+                handleContentChange(restoreNoteImages(value, content));
+                requestAnimationFrame(() => { field.setSelectionRange(selectionStart, selectionEnd); });
+              }}
               onPaste={e => {
                 const extracted = clipboardMathText(e.clipboardData);
                 if (!extracted) return;

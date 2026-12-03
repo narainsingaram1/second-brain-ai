@@ -10,7 +10,7 @@ import { imageFilesFrom } from "../utils/imageInput";
 import { prepareNoteImage } from "../utils/noteImages";
 import { storeNoteImage } from "../services/noteImageStore";
 import { createEmptyWhiteboardScene, createWhiteboardId, WHITEBOARD_BLANK_SRC } from "../utils/whiteboard";
-import { ImagePlus, PenTool, Bold, Italic, Strikethrough, Highlighter, Code, List, ListOrdered, CheckSquare, Quote, Minus, Undo2, Redo2, Link2, Unlink, RemoveFormatting, AtSign, Sigma } from "lucide-react";
+import { ImagePlus, PenTool, Bold, Italic, Strikethrough, Highlighter, Code, SquareCode, List, ListOrdered, CheckSquare, IndentIncrease, IndentDecrease, Table, Quote, Minus, Undo2, Redo2, Link2, Unlink, RemoveFormatting, AtSign, Sigma, Trash2 } from "lucide-react";
 import type { BrainState, WhiteboardScene } from "../types";
 import { detectMentionTrigger, type LinkCandidate, type LinkTargetType } from "../utils/noteLinks";
 import { containsMath, extractMarkdownFromClipboardHtml, normalizeMathMarkdown } from "../utils/math";
@@ -145,6 +145,8 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
   const [mathOpen, setMathOpen] = useState(false);
   const [mathLatex, setMathLatex] = useState("");
   const [mathDisplay, setMathDisplay] = useState(false);
+  const [tableOpen, setTableOpen] = useState(false);
+  const [tableHover, setTableHover] = useState<{ rows: number; cols: number }>({ rows: 3, cols: 3 });
   const editorRef = useRef<Editor | null>(null);
   const [annotating, setAnnotating] = useState<AnnotateDetail | null>(null);
   const [activeBoard, setActiveBoard] = useState<OpenWhiteboardDetail | null>(null);
@@ -309,6 +311,19 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
     };
   }, [editor]);
   useEffect(() => {
+    if (!tableOpen) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent) {
+        if (event.key === "Escape") setTableOpen(false);
+      } else if (!(event.target as Element | null)?.closest?.("[data-table-picker]")) {
+        setTableOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
+  }, [tableOpen]);
+  useEffect(() => {
     // Echoes of our own autosave never reparse the document or move the cursor.
     if (editor && content !== publishedRef.current) {
       clearTimers();
@@ -321,7 +336,7 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
   const state = useEditorState({ editor, selector: ({ editor: e }) => e ? {
     bold: e.isActive("bold"), italic: e.isActive("italic"), strike: e.isActive("strike"), highlight: e.isActive("highlight"),
     code: e.isActive("code"), codeBlock: e.isActive("codeBlock"), bullet: e.isActive("bulletList"), ordered: e.isActive("orderedList"),
-    task: e.isActive("taskList"), quote: e.isActive("blockquote"), link: e.isActive("link"),
+    task: e.isActive("taskList"), quote: e.isActive("blockquote"), link: e.isActive("link"), table: e.isActive("table"),
     heading: [1, 2, 3].find(level => e.isActive("heading", { level })) || 0,
     undo: e.can().undo(), redo: e.can().redo(),
   } : null });
@@ -329,7 +344,7 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
   const tool = (label: string, Icon: typeof Bold, action: () => void, active = false, disabled = false) => (
     <button key={label} type="button" title={label} aria-label={label} aria-pressed={active} disabled={disabled}
       onMouseDown={e => e.preventDefault()} onClick={action} className="note-tool">
-      <Icon size={17} strokeWidth={1.8} />
+      <Icon size={16} strokeWidth={1.8} />
     </button>
   );
   const insertWhiteboard = () => {
@@ -348,53 +363,127 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
     onSaveWhiteboard?.(boardId, createEmptyWhiteboardScene(theme, "Whiteboard"));
     setActiveBoard({ pos, boardId, title: "Whiteboard" });
   };
+  const insertTableSize = (rows: number, cols: number) => {
+    editor.chain().focus().insertTable({ rows, cols, withHeaderRow: true }).run();
+    setTableOpen(false);
+  };
   const divider = <span className="note-tool-divider" aria-hidden="true" />;
   return <div className="note-rich-text">
     {!readOnly && <>
-      <div className="note-format-bar" role="toolbar" aria-label="Text formatting">
-        <select aria-label="Text style" value={state?.heading || 0} onChange={e => {
-          const level = Number(e.target.value) as 0 | 1 | 2 | 3;
-          if (level) editor.chain().focus().setHeading({ level }).run();
-          else editor.chain().focus().setParagraph().run();
-        }} className="note-style-select">
-          <option value="0">Text</option><option value="1">Heading 1</option><option value="2">Heading 2</option><option value="3">Heading 3</option>
-        </select>
-        {divider}
-        {tool("Bold (⌘/Ctrl+B)", Bold, () => { editor.chain().focus().toggleBold().run(); }, state?.bold)}
-        {tool("Italic (⌘/Ctrl+I)", Italic, () => { editor.chain().focus().toggleItalic().run(); }, state?.italic)}
-        {tool("Strikethrough", Strikethrough, () => { editor.chain().focus().toggleStrike().run(); }, state?.strike)}
-        {tool("Highlight (⌘/Ctrl+Shift+H)", Highlighter, () => { editor.chain().focus().toggleHighlight().run(); }, state?.highlight)}
-        {tool("Inline code", Code, () => { editor.chain().focus().toggleCode().run(); }, state?.code)}
-        {divider}
-        {tool("Bullet list", List, () => { editor.chain().focus().toggleBulletList().run(); }, state?.bullet)}
-        {tool("Numbered list", ListOrdered, () => { editor.chain().focus().toggleOrderedList().run(); }, state?.ordered)}
-        {tool("Checklist", CheckSquare, () => { editor.chain().focus().toggleTaskList().run(); }, state?.task)}
-        {tool("Quote", Quote, () => { editor.chain().focus().toggleBlockquote().run(); }, state?.quote)}
-        {tool("Code block", Code, () => { editor.chain().focus().toggleCodeBlock().run(); }, state?.codeBlock)}
-        {tool("Divider", Minus, () => { editor.chain().focus().setHorizontalRule().run(); })}
-        {tool("Insert image (or paste / drop one)", ImagePlus, () => fileInput.current?.click())}
-        {tool("Insert whiteboard (Apple Pencil / drawing)", PenTool, insertWhiteboard)}
-        {tool("Insert LaTeX math equation ($...$ / $$...$$)", Sigma, () => {
-          const { from, to, empty } = editor.state.selection;
-          const selected = empty ? "" : editor.state.doc.textBetween(from, to, "\n").trim();
-          setLinkOpen(false);
-          setMathLatex(selected);
-          setMathDisplay(selected.includes("\n"));
-          setMathOpen(!mathOpen);
-        }, mathOpen)}
-        {tool("Link a note or mention record (@ / [[)", AtSign, () => {
-          const { selection } = editor.state;
-          const textBefore = selection.$from.parent.textBetween(0, selection.$from.parentOffset, "\n", "\0");
-          const needSpace = textBefore.length > 0 && !/[\s(\[{"']$/.test(textBefore);
-          editor.chain().focus().insertContent(needSpace ? " @" : "@").run();
-        })}
-        {divider}
-        {tool("Add or edit link", Link2, () => { setMathOpen(false); setLinkUrl(editor.getAttributes("link").href || ""); setLinkError(""); setLinkOpen(!linkOpen); }, state?.link)}
-        {state?.link && tool("Remove link", Unlink, () => { editor.chain().focus().extendMarkRange("link").unsetLink().run(); })}
-        {tool("Clear formatting", RemoveFormatting, () => { editor.chain().focus().unsetAllMarks().clearNodes().run(); })}
-        {divider}
-        {tool("Undo", Undo2, () => { editor.chain().focus().undo().run(); }, false, !state?.undo)}
-        {tool("Redo", Redo2, () => { editor.chain().focus().redo().run(); }, false, !state?.redo)}
+      <div className="note-format-shell">
+        <div className="note-format-bar" role="toolbar" aria-label="Text formatting">
+          <select aria-label="Text style" value={state?.heading || 0} onChange={e => {
+            const level = Number(e.target.value) as 0 | 1 | 2 | 3;
+            if (level) editor.chain().focus().setHeading({ level }).run();
+            else editor.chain().focus().setParagraph().run();
+          }} className="note-style-select">
+            <option value="0">Text</option><option value="1">Heading 1</option><option value="2">Heading 2</option><option value="3">Heading 3</option>
+          </select>
+          {divider}
+          {tool("Bold (⌘/Ctrl+B)", Bold, () => { editor.chain().focus().toggleBold().run(); }, state?.bold)}
+          {tool("Italic (⌘/Ctrl+I)", Italic, () => { editor.chain().focus().toggleItalic().run(); }, state?.italic)}
+          {tool("Strikethrough", Strikethrough, () => { editor.chain().focus().toggleStrike().run(); }, state?.strike)}
+          {tool("Highlight (⌘/Ctrl+Shift+H)", Highlighter, () => { editor.chain().focus().toggleHighlight().run(); }, state?.highlight)}
+          {tool("Inline code", Code, () => { editor.chain().focus().toggleCode().run(); }, state?.code)}
+          {tool("Add or edit link", Link2, () => { setMathOpen(false); setTableOpen(false); setLinkUrl(editor.getAttributes("link").href || ""); setLinkError(""); setLinkOpen(!linkOpen); }, state?.link)}
+          {state?.link && tool("Remove link", Unlink, () => { editor.chain().focus().extendMarkRange("link").unsetLink().run(); })}
+          {divider}
+          {tool("Bullet list", List, () => { editor.chain().focus().toggleBulletList().run(); }, state?.bullet)}
+          {tool("Numbered list", ListOrdered, () => { editor.chain().focus().toggleOrderedList().run(); }, state?.ordered)}
+          {tool("Checklist", CheckSquare, () => { editor.chain().focus().toggleTaskList().run(); }, state?.task)}
+          {tool("Indent (Tab)", IndentIncrease, () => { editor.chain().focus().indentNote().run(); })}
+          {tool("Outdent (Shift+Tab)", IndentDecrease, () => { editor.chain().focus().outdentNote().run(); })}
+          {divider}
+          <div className="relative" data-table-picker>
+            <button
+              type="button"
+              title="Insert table"
+              aria-label="Insert table"
+              aria-expanded={tableOpen}
+              aria-pressed={Boolean(state?.table || tableOpen)}
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => {
+                setLinkOpen(false);
+                setMathOpen(false);
+                setTableHover({ rows: 3, cols: 3 });
+                setTableOpen(!tableOpen);
+              }}
+              className="note-tool"
+            >
+              <Table size={16} strokeWidth={1.8} />
+            </button>
+            {tableOpen && (
+              <div className="note-table-popover" role="dialog" aria-label="Insert table">
+                <div className="note-table-popover-head">
+                  <span>Insert table</span>
+                  <em>{tableHover.rows} × {tableHover.cols}</em>
+                </div>
+                <div className="note-table-grid" onMouseLeave={() => setTableHover({ rows: 3, cols: 3 })}>
+                  {Array.from({ length: 6 }, (_, rIdx) =>
+                    Array.from({ length: 6 }, (_, cIdx) => {
+                      const r = rIdx + 1;
+                      const c = cIdx + 1;
+                      const active = r <= tableHover.rows && c <= tableHover.cols;
+                      return (
+                        <button
+                          key={`${r}-${c}`}
+                          type="button"
+                          aria-label={`Insert ${r} by ${c} table`}
+                          className={`note-table-cell-pick ${active ? "is-active" : ""}`}
+                          onMouseEnter={() => setTableHover({ rows: r, cols: c })}
+                          onMouseDown={e => e.preventDefault()}
+                          onClick={() => insertTableSize(r, c)}
+                        />
+                      );
+                    }),
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+          {tool("Quote", Quote, () => { editor.chain().focus().toggleBlockquote().run(); }, state?.quote)}
+          {tool("Code block", SquareCode, () => { editor.chain().focus().toggleCodeBlock().run(); }, state?.codeBlock)}
+          {tool("Divider", Minus, () => { editor.chain().focus().setHorizontalRule().run(); })}
+          {tool("Insert image (or paste / drop one)", ImagePlus, () => fileInput.current?.click())}
+          {tool("Insert whiteboard (Apple Pencil / drawing)", PenTool, insertWhiteboard)}
+          {tool("Insert LaTeX math equation ($...$ / $$...$$)", Sigma, () => {
+            const { from, to, empty } = editor.state.selection;
+            const selected = empty ? "" : editor.state.doc.textBetween(from, to, "\n").trim();
+            setLinkOpen(false);
+            setTableOpen(false);
+            setMathLatex(selected);
+            setMathDisplay(selected.includes("\n"));
+            setMathOpen(!mathOpen);
+          }, mathOpen)}
+          {tool("Link a note or mention record (@ / [[)", AtSign, () => {
+            const { selection } = editor.state;
+            const textBefore = selection.$from.parent.textBetween(0, selection.$from.parentOffset, "\n", "\0");
+            const needSpace = textBefore.length > 0 && !/[\s(\[{"']$/.test(textBefore);
+            editor.chain().focus().insertContent(needSpace ? " @" : "@").run();
+          })}
+          {divider}
+          {tool("Clear formatting", RemoveFormatting, () => { editor.chain().focus().unsetAllMarks().clearNodes().run(); })}
+          {tool("Undo", Undo2, () => { editor.chain().focus().undo().run(); }, false, !state?.undo)}
+          {tool("Redo", Redo2, () => { editor.chain().focus().redo().run(); }, false, !state?.redo)}
+        </div>
+
+        {state?.table && (
+          <div className="note-table-bar" role="toolbar" aria-label="Table controls">
+            <span className="note-table-bar-label">Table</span>
+            <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addRowBefore().run()}>+ Row above</button>
+            <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addRowAfter().run()}>+ Row below</button>
+            <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().deleteRow().run()}>− Row</button>
+            <span className="note-tool-divider" aria-hidden="true" />
+            <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addColumnBefore().run()}>+ Col left</button>
+            <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().addColumnAfter().run()}>+ Col right</button>
+            <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().deleteColumn().run()}>− Col</button>
+            <span className="note-tool-divider" aria-hidden="true" />
+            <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().toggleHeaderRow().run()}>Header</button>
+            <button type="button" className="is-danger" onMouseDown={e => e.preventDefault()} onClick={() => editor.chain().focus().deleteTable().run()} title="Delete table" aria-label="Delete table">
+              <Trash2 size={13} />
+            </button>
+          </div>
+        )}
       </div>
       <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={e => {
         const files = Array.from(e.target.files || []);
@@ -409,7 +498,7 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
         editor.chain().focus().extendMarkRange("link").setLink({ href: url }).run(); setLinkOpen(false);
       }}>
         <input autoFocus aria-label="Link URL" placeholder="https://example.com" value={linkUrl} onChange={e => setLinkUrl(e.target.value)} />
-        <button type="submit">Apply link</button><button type="button" onClick={() => { setLinkOpen(false); editor.commands.focus(); }}>Cancel</button>
+        <button type="submit" className="is-primary">Apply link</button><button type="button" onClick={() => { setLinkOpen(false); editor.commands.focus(); }}>Cancel</button>
         {linkError && <span role="alert">{linkError}</span>}
       </form>}
       {mathOpen && <form className="note-link-form" onSubmit={e => {
@@ -421,15 +510,15 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
         setMathOpen(false);
       }}>
         <input autoFocus aria-label="LaTeX equation" placeholder="e.g. \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}" value={mathLatex} onChange={e => setMathLatex(e.target.value)} className="font-mono" />
-        <label className="flex items-center gap-1 text-xs text-slate-600 dark:text-slate-300 px-1.5 select-none">
+        <label className="note-link-check">
           <input type="checkbox" checked={mathDisplay} onChange={e => setMathDisplay(e.target.checked)} />
           <span>Block</span>
         </label>
-        <button type="submit">Insert math</button><button type="button" onClick={() => { setMathOpen(false); editor.commands.focus(); }}>Cancel</button>
+        <button type="submit" className="is-primary">Insert math</button><button type="button" onClick={() => { setMathOpen(false); editor.commands.focus(); }}>Cancel</button>
       </form>}
     </>}
     <EditorContent editor={editor} />
-    {!readOnly && <p className="note-writing-hint">Type [[ to link a note, @ to mention a task/course/event/job app · Click any linked pill to jump · Double-click images or whiteboards to draw</p>}
+    {!readOnly && <p className="note-writing-hint">Tab to indent · -&gt; for → · -- for — · [[ to link · @ to mention</p>}
     <RecordMentionMenu
       open={!!mentionState && !readOnly}
       trigger={mentionState?.trigger || "[["}

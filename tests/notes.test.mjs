@@ -377,3 +377,115 @@ test('embedded whiteboards round-trip in Markdown, compact strokes, hit-test cle
   assert.equal(retrieved.length, 1);
   assert.equal(retrieved[0].data.whiteboards, undefined);
 });
+
+test('paragraph and heading indentation round-trips in Tiptap Markdown and source textarea helper', async () => {
+  const { indentTextareaLines } = await server.ssrLoadModule('/src/components/noteIndent.ts');
+
+  const md = [
+    '\u2003\u2003Indented **paragraph**',
+    '',
+    '## \u200B\u2003Indented heading',
+    '',
+    '\u2003&nbsp;',
+    '',
+    'Normal paragraph',
+  ].join('\n');
+  const parsed = manager.parse(md);
+  const blocks = parsed.content;
+  assert.equal(blocks[0].type, 'paragraph');
+  assert.equal(blocks[0].attrs.indent, 2);
+  assert.equal(blocks[0].content[1].marks[0].type, 'bold');
+  assert.equal(blocks[1].type, 'heading');
+  assert.equal(blocks[1].attrs.level, 2);
+  assert.equal(blocks[1].attrs.indent, 1);
+  assert.equal(blocks[2].type, 'paragraph');
+  assert.equal(blocks[2].attrs.indent, 1);
+  assert.deepEqual(blocks[2].content, []);
+  assert.equal(blocks[3].type, 'paragraph');
+  assert.equal(blocks[3].attrs?.indent ?? 0, 0);
+
+  const serialized = manager.serialize(parsed);
+  assert.deepEqual(manager.parse(serialized), parsed);
+
+  // Source mode textarea Tab / Shift+Tab helper
+  const single = indentTextareaLines('hello world', 5, 5, false);
+  assert.equal(single.value, 'hello   world');
+  assert.equal(single.selectionStart, 7);
+  assert.equal(single.selectionEnd, 7);
+
+  const multi = indentTextareaLines('line 1\nline 2\nline 3', 2, 11, false);
+  assert.equal(multi.value, '  line 1\n  line 2\nline 3');
+  assert.equal(multi.selectionStart, 4);
+  assert.equal(multi.selectionEnd, 15);
+
+  const outdented = indentTextareaLines(multi.value, multi.selectionStart, multi.selectionEnd, true);
+  assert.equal(outdented.value, 'line 1\nline 2\nline 3');
+  assert.equal(outdented.selectionStart, 2);
+  assert.equal(outdented.selectionEnd, 11);
+
+  const tabOutdent = indentTextareaLines('\tline 1', 1, 1, true);
+  assert.equal(tabOutdent.value, 'line 1');
+  assert.equal(tabOutdent.selectionStart, 0);
+});
+
+test('note typography converts arrows, dashes, ellipsis, and symbols outside code', async () => {
+  const { getSchema } = await import('@tiptap/core');
+  const { EditorState, TextSelection } = await import('@tiptap/pm/state');
+  const { NoteTypography } = await server.ssrLoadModule('/src/components/noteTypography.ts');
+
+  const schema = getSchema(noteExtensions());
+  const rules = NoteTypography.config.addInputRules.call({ name: 'noteTypography', options: {} });
+
+  const applyTyping = (initialText, extraChar, options = {}) => {
+    const marks = options.inlineCode ? [schema.marks.code.create()] : undefined;
+    const content = initialText ? [schema.text(initialText, marks)] : [];
+    const block = options.codeBlock
+      ? schema.node('codeBlock', null, content)
+      : schema.node('paragraph', null, content);
+    const doc = schema.node('doc', null, [block]);
+    const endPos = 1 + initialText.length;
+    let state = EditorState.create({ doc, selection: TextSelection.create(doc, endPos) });
+
+    // Simulate inserting extraChar and running matching NoteTypography input rule
+    const tr = state.tr.insertText(extraChar, endPos, endPos);
+    state = state.apply(tr);
+    const cursor = state.selection.from;
+    const textBefore = state.doc.textBetween(1, cursor, '\n', '\0');
+    for (const rule of rules) {
+      const match = rule.find.exec(textBefore);
+      if (match) {
+        const range = { from: cursor - match[0].length, to: cursor };
+        const ruleTr = state.tr;
+        const chainState = new Proxy(state, { get: (target, prop) => (prop === 'tr' ? ruleTr : target[prop]) });
+        const result = rule.handler({ state: chainState, range, match, chain: () => ({}), commands: {}, can: () => ({}) });
+        if (result !== null) {
+          state = state.apply(ruleTr);
+          break;
+        }
+      }
+    }
+    return state.doc.textContent;
+  };
+
+  assert.equal(applyTyping('a -', '>'), 'a →');
+  assert.equal(applyTyping('a —', '>'), 'a →');
+  assert.equal(applyTyping('a <', '-'), 'a ←');
+  assert.equal(applyTyping('a ←', '>'), 'a ↔');
+  assert.equal(applyTyping('a =', '>'), 'a ⇒');
+  assert.equal(applyTyping('a ≤', '>'), 'a ⇔');
+  assert.equal(applyTyping('wait -', '-'), 'wait —');
+  assert.equal(applyTyping('wait ..', '.'), 'wait …');
+  assert.equal(applyTyping('a !', '='), 'a ≠');
+  assert.equal(applyTyping('a <', '='), 'a ≤');
+  assert.equal(applyTyping('a >', '='), 'a ≥');
+  assert.equal(applyTyping('a ~', '='), 'a ≈');
+  assert.equal(applyTyping('a +', '-'), 'a ±');
+  assert.equal(applyTyping('(c', ')'), '©');
+  assert.equal(applyTyping('(r', ')'), '®');
+  assert.equal(applyTyping('(tm', ')'), '™');
+
+  // Code blocks and inline code must remain untouched.
+  assert.equal(applyTyping('a -', '>', { codeBlock: true }), 'a ->');
+  assert.equal(applyTyping('a -', '-', { codeBlock: true }), 'a --');
+  assert.equal(applyTyping('a -', '>', { inlineCode: true }), 'a ->');
+});
