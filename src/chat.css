@@ -3,7 +3,7 @@
 .chat-workspace.is-conversation { background: var(--workspace-canvas); }
 .chat-message-region { flex: 1; min-height: 0; position: relative; }
 .chat-scroll { height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-gutter: stable; overflow-anchor: none; outline-offset: -3px; contain: layout style; }
-.chat-transcript { max-width: 820px; margin: 0 auto; padding: 24px 28px 36px; }
+.chat-transcript { max-width: 760px; margin: 0 auto; padding: 24px 28px 36px; }
 .chat-user-message { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; margin: 0 0 24px; animation: chat-arrive 240ms var(--ease) backwards; }
 .chat-user-bubble { max-width: 85%; background: var(--workspace-raised); border-radius: 12px; padding: 10px 14px; color: var(--workspace-ink); font-size: 14.5px; line-height: 22px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .chat-assistant-message { display: flex; flex-direction: column; gap: 0; margin-bottom: 32px; animation: chat-arrive 240ms var(--ease) backwards; }
@@ -122,7 +122,7 @@
 
 .chat-composer-dock { flex-shrink: 0; padding: 10px 24px max(14px, env(safe-area-inset-bottom)); background: var(--workspace-canvas); z-index: 5;  }
 .is-welcome .chat-composer-dock { background: transparent; padding-bottom: 24px; }
-.chat-composer-width { max-width: 820px; margin: 0 auto; position: relative; }
+.chat-composer-width { max-width: 760px; margin: 0 auto; position: relative; }
 .chat-composer { background: var(--workspace-panel); border: 1px solid var(--workspace-line); border-radius: 20px; padding: 14px 16px 10px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03); transition: border-color 150ms var(--ease), box-shadow 150ms var(--ease); }
 .chat-composer:focus-within { border-color: var(--workspace-line-strong); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.05); }
 .chat-composer textarea { width: 100%; display: block; min-height: 28px; max-height: 180px; resize: none; padding: 2px 4px; border: 0; outline: none !important; box-shadow: none !important; background: transparent; font-family: var(--font-sans); font-size: 14.5px; line-height: 22px; overflow-y: auto; color: var(--workspace-ink); }

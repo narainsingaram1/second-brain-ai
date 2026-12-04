@@ -230,7 +230,7 @@
   background: color-mix(in srgb, var(--workspace-tint) 88%, transparent);
   border: 0;
   border-radius: 20px;
-  font-size: 15px;
+  font-size: 16.5px;
   line-height: 1.6;
 }
 .chat-transcript .chat-user-actions { position: absolute; bottom: -30px; right: 2px; z-index: 1; }
@@ -250,29 +250,46 @@
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
   }
 }
+/* Reading text. Selectors carry .chat-answer so they outrank MarkdownView's utility classes
+   (small list text, 4px `space-y-1` gaps), which are tuned for compact panels. */
 .chat-transcript .chat-prose {
   color: var(--workspace-ink);
-  font-size: 15.5px;
-  line-height: 1.72;
-  letter-spacing: -0.003em;
+  font-size: 16.5px;
+  line-height: 1.7;
   text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
 }
 .chat-transcript .chat-prose > .h-2\.5 { display: none; }
-.chat-transcript .chat-prose > p { margin-block: 0 14px; color: inherit; }
-.chat-transcript .chat-prose > p:last-child { margin-bottom: 0; }
-.chat-transcript .chat-prose .markdown-list-line { margin-block: 6px; }
-.chat-transcript .chat-prose .markdown-list-line > :last-child { min-width: 0; color: var(--workspace-ink); }
-.chat-transcript .chat-prose :is(h1, h2, h3, h4) { margin: 22px 0 8px; color: var(--workspace-ink); letter-spacing: -0.01em; }
-.chat-transcript .chat-prose :is(h1, h2, h3, h4):first-child { margin-top: 0; }
+.chat-transcript .chat-answer .chat-prose > * { margin-block: 0; }
+.chat-transcript .chat-answer .chat-prose > * ~ * { margin-top: 16px; }
+.chat-transcript .chat-prose > p { color: inherit; }
+.chat-transcript .chat-answer .chat-prose > :is(h1, h2, h3, h4) { color: var(--workspace-ink); font-weight: 600; line-height: 1.35; letter-spacing: -0.01em; }
+.chat-transcript .chat-answer .chat-prose > h1 { font-size: 23px; }
+.chat-transcript .chat-answer .chat-prose > h2 { font-size: 20px; }
+.chat-transcript .chat-answer .chat-prose > h3 { font-size: 17.5px; }
+.chat-transcript .chat-answer .chat-prose > h4 { font-size: 16.5px; }
+.chat-transcript .chat-answer .chat-prose > * ~ :is(h1, h2, h3, h4) { margin-top: 30px; }
+.chat-transcript .chat-answer .chat-prose > :is(h1, h2, h3, h4) + * { margin-top: 10px; }
+/* Lists: items of one list sit closer together than separate paragraphs. */
+.chat-transcript .chat-answer .chat-prose > :is(.markdown-list-line, .markdown-task-line) { gap: 10px; padding-left: 4px; }
+.chat-transcript .chat-answer .chat-prose > :is(.markdown-list-line, .markdown-task-line) + :is(.markdown-list-line, .markdown-task-line) { margin-top: 10px; }
+.chat-transcript .chat-answer .chat-prose :is(.markdown-list-line, .markdown-task-line) > :last-child { min-width: 0; font-size: inherit; line-height: inherit; }
+.chat-transcript .chat-prose .markdown-list-line > :last-child { color: var(--workspace-ink); }
+.chat-transcript .chat-prose .markdown-task-line > :first-child { margin-top: .32em; }
 .chat-transcript .chat-prose strong { color: var(--workspace-ink); font-weight: 600; }
+.chat-transcript .chat-prose em { color: inherit; }
+.chat-transcript .chat-answer .chat-prose > blockquote { padding: 4px 0 4px 16px; background: none; border-radius: 0; border-left-width: 3px; color: var(--workspace-secondary); font-style: normal; font-weight: 400; }
 .chat-transcript .chat-prose a { color: var(--workspace-accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--workspace-accent) 40%, transparent); text-underline-offset: 3px; }
 .chat-transcript .chat-prose :not(pre) > code {
-  padding: 1px 5px;
+  padding: 2px 6px;
   border-radius: 5px;
   background: color-mix(in srgb, var(--workspace-tint) 70%, transparent);
+  color: var(--workspace-ink);
   font-size: .88em;
+  font-weight: 500;
 }
+.chat-transcript .chat-prose .markdown-code-block pre { font-size: 13.5px; line-height: 1.65; }
+.chat-transcript .chat-prose .chat-table { font-size: 15px; line-height: 1.5; }
+.chat-transcript .chat-prose .chat-table th { font-size: 14px; }
 .chat-transcript .agent-activity { margin-bottom: 10px; font-size: 12px; }
 /* Copy, feedback and usage sit quietly: always shown under the latest reply, on hover for older ones. */
 .chat-transcript .chat-message-actions { gap: 0; margin-top: 10px; margin-left: -6px; }
@@ -446,7 +463,7 @@
   .header-actions :is(.workspace-search, .icon-control) { width: 36px; height: 36px; }
   .chat-workspace { --chat-gutter: 12px; }
   .chat-transcript .chat-assistant-message { column-gap: 10px; }
-  .chat-transcript .chat-prose { font-size: 15px; }
+  .chat-transcript .chat-prose, .chat-transcript .chat-user-bubble { font-size: 16px; }
   .chat-transcript .chat-answer, .chat-transcript .chat-follow-ups-section { grid-column: 1 / -1; }
   .chat-composer .chat-model-pill { max-width: min(150px, 43vw); }
   .chat-composer .chat-icon-button, .chat-composer .chat-send, .chat-jump-button { width: 40px; height: 40px; }
