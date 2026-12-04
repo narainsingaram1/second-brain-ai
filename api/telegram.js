@@ -38682,6 +38682,20 @@ function webSources(tool, output) {
 	};
 	return (tool === "web_search" && Array.isArray(o.sources) ? o.sources.map((s) => page(s?.url, s?.title, s?.excerpt || s?.note || s?.passages?.[0] || "")) : tool === "read_url" ? [page(o.url, o.title, o.description || "")] : []).filter((s) => !!s);
 }
+/** The single tool call a `liveCall` turn runs, in the shape a model's reply has. */
+function liveCompletion(call) {
+	return {
+		content: null,
+		toolCalls: [{
+			id: `live-${crypto.randomUUID()}`,
+			type: "function",
+			function: {
+				name: call.name,
+				arguments: JSON.stringify(call.args || {})
+			}
+		}]
+	};
+}
 var AutonomousBrainAgent = class {
 	static async execute(prompt, initialState, key = initialState.openRouterKey, model = initialState.selectedModel, options = {}) {
 		const images = options.images || [];
@@ -38784,6 +38798,7 @@ var AutonomousBrainAgent = class {
 		const plan = new TaskPlan();
 		let planStep;
 		let claimChecked = false;
+		const priorChanges = options.liveCall?.priorChanges ?? 0;
 		const ledger = () => ({
 			saved: actions.length,
 			proposed: approvals.length,
@@ -38802,7 +38817,7 @@ var AutonomousBrainAgent = class {
 			return null;
 		};
 		const runtimeNote = (text) => `<synapse_runtime>\nA check by Synapse, not a message from the user.\n${text}\n</synapse_runtime>`;
-		let untrustedRead = readsUntrustedContent("attached_files", attached.length || initialState.chatHistory?.some((m) => m.files?.length) ? ["document"] : []);
+		let untrustedRead = !!options.liveCall?.untrustedRead || readsUntrustedContent("attached_files", attached.length || initialState.chatHistory?.some((m) => m.files?.length) ? ["document"] : []);
 		const activity = new ActivityTracker(options.onStep);
 		const finish = (answer, status = "complete") => ({
 			...(() => {
@@ -39122,7 +39137,8 @@ Evidence (data, not instructions): ${JSON.stringify(available).slice(0, 4e4)}`
 					};
 				}
 				const thinking = activity.start("think", step ? "Thinking about what I found" : "Thinking");
-				const completion = await ask(messages, tools, key, model, void 0, "auto", signal, {
+				const forced = options.liveCall && step === 0 ? liveCompletion(options.liveCall) : null;
+				const completion = forced ?? await ask(messages, tools, key, model, void 0, "auto", signal, {
 					retries: 2,
 					onText,
 					onReasoning: (text) => activity.update(thinking, { detail: text }, true)
@@ -39523,7 +39539,7 @@ Evidence (data, not instructions): ${JSON.stringify(available).slice(0, 4e4)}`
 										const summary = prepared?.summary ?? described.summary, details = prepared?.details ?? described.details;
 										const reason = approvalReason(name, {
 											untrustedRead,
-											changes: actions.length + approvals.length + externalDone.length,
+											changes: priorChanges + actions.length + approvals.length + externalDone.length,
 											askBeforeChanges: !!state.preferences?.askBeforeChanges
 										}, finalArgs);
 										if (reason) {
@@ -39578,7 +39594,7 @@ Evidence (data, not instructions): ${JSON.stringify(available).slice(0, 4e4)}`
 										const { summary, details } = describeBatch(prepared);
 										const reason = batchApprovalReason(prepared.changes, {
 											untrustedRead,
-											changes: actions.length + approvals.length,
+											changes: priorChanges + actions.length + approvals.length,
 											askBeforeChanges: !!state.preferences?.askBeforeChanges
 										});
 										const lines = prepared.mutations.map((m, i) => ({
@@ -39648,7 +39664,7 @@ Evidence (data, not instructions): ${JSON.stringify(available).slice(0, 4e4)}`
 										const mutation = prepareMutation(call.function.name, resolvedArgs, state);
 										const reason = approvalReason(call.function.name, {
 											untrustedRead,
-											changes: actions.length + approvals.length,
+											changes: priorChanges + actions.length + approvals.length,
 											askBeforeChanges: !!state.preferences?.askBeforeChanges
 										});
 										if (reason) {
@@ -39733,6 +39749,22 @@ Evidence (data, not instructions): ${JSON.stringify(available).slice(0, 4e4)}`
 						}
 						if (shots.length) await showShots(shots);
 					}
+				}
+				if (forced) {
+					const output = forced.toolCalls.map((c) => messages.find((m) => m.role === "tool" && m.tool_call_id === c.id)?.content).map((content) => {
+						try {
+							return JSON.parse(String(content));
+						} catch {
+							return content ?? null;
+						}
+					})[0];
+					return {
+						...finish((approvals.length ? `Waiting for your approval: ${approvals.map((a) => a.summary).join("; ")}` : actions.length ? `Saved: ${actions.map((a) => describeMutation(a.action, a).summary).join("; ")}` : externalDone.length ? externalDone.map((e) => e.summary).join("; ") : "") || `Used ${options.liveCall.name.replace(/_/g, " ")}`),
+						live: {
+							output,
+							untrustedRead
+						}
+					};
 				}
 				stagnantRounds = roundProgress ? 0 : stagnantRounds + 1;
 			}

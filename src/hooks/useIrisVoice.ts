@@ -25,6 +25,7 @@ import {
 } from "../utils/irisVoice";
 import { speakable } from "../utils/speakable";
 import { getGroqKey, isPhantomTranscript, transcribeWithGroq, transcriptionVocabulary } from "../services/groq";
+import { LIVE_INPUT_RATE, LiveSession, type LiveEvent, type LiveFunctionCall } from "../services/geminiLive";
 
 export type IrisVoiceStatus = "idle" | "listening" | "transcribing" | "speaking";
 
@@ -59,6 +60,41 @@ export interface UseIrisVoiceOptions {
   onSpeakComplete?: () => void;
   /** The user started talking over Iris; she has stopped and is listening. */
   onBargeIn?: () => void;
+}
+
+/** What the app supplies for a Live session (Gemini Live); the hook does the audio, subtitles and tool queue. */
+export interface LiveVoiceConfig {
+  /** The WebSocket address, asked for on every (re)connection. */
+  url: () => Promise<string>;
+  /** The setup message, resuming the conversation when a handle is given. */
+  setup: (resumeHandle?: string) => unknown;
+  /** Runs one tool the model called and resolves with its output for the model. */
+  onToolCall: (call: LiveFunctionCall) => Promise<unknown>;
+  /** The user started a new request (they began speaking after Iris answered). */
+  onUserTurn?: () => void;
+}
+export type LiveState = "off" | "connecting" | "on";
+
+interface LiveRuntime {
+  session: LiveSession;
+  config: LiveVoiceConfig;
+  stream: MediaStream | null;
+  micCtx: AudioContext | null;
+  micAnalyser: AnalyserNode | null;
+  processor: ScriptProcessorNode | null;
+  /** Reply audio scheduled back to back on the playback context. */
+  sources: Set<AudioBufferSourceNode>;
+  nextAt: number;
+  /** Tool calls run one at a time, in order. */
+  tools: Promise<void>;
+  cancelled: Set<string>;
+  heard: string;
+  said: string;
+  /** The next transcript piece starts a new user line / a new reply line. */
+  newHeard: boolean;
+  newSaid: boolean;
+  captionId: number;
+  meter: number;
 }
 
 const BAND_COUNT = 24;
@@ -450,6 +486,17 @@ export function useIrisVoice({
       }
     }
     finishPlaybackRef.current = null;
+    // A Live reply playing: stop its queued audio too (the session itself stays open).
+    const live = liveRef.current;
+    if (live) {
+      for (const queued of live.sources) {
+        queued.onended = null;
+        try { queued.stop(); } catch { /* Already stopped. */ }
+      }
+      live.sources.clear();
+      live.nextAt = 0;
+      live.newSaid = true;
+    }
     setSpeechActive(false);
     if (browserTts) {
       try {
@@ -1083,14 +1130,253 @@ export function useIrisVoice({
     }
   }, [releaseMicResources, setStatusBoth]);
 
+  // --- Live voice (Gemini Live): one continuous session instead of record → transcribe → answer → speak ---
+  const liveRef = useRef<LiveRuntime | null>(null);
+  const [liveState, setLiveState] = useState<LiveState>("off");
+  /** The tool Iris is running in a Live session, as a label. */
+  const [liveWorking, setLiveWorking] = useState("");
+
+  /** Stops whatever Live reply audio is playing or queued (the user interrupted, or the session ended). */
+  const flushLiveAudio = useCallback((live: LiveRuntime) => {
+    for (const source of live.sources) {
+      source.onended = null;
+      try { source.stop(); } catch { /* Already stopped. */ }
+    }
+    live.sources.clear();
+    live.nextAt = 0;
+    playingRef.current = false;
+  }, []);
+
+  const endLive = useCallback((message?: string) => {
+    const live = liveRef.current;
+    if (!live) return;
+    liveRef.current = null;
+    live.session.close();
+    flushLiveAudio(live);
+    if (live.meter) cancelAnimationFrame(live.meter);
+    if (live.processor) { live.processor.onaudioprocess = null; try { live.processor.disconnect(); } catch { /* Ignore */ } }
+    live.stream?.getTracks().forEach((t) => t.stop());
+    if (live.micCtx) void live.micCtx.close().catch(() => {});
+    level.current = 0;
+    setLiveState("off");
+    setLiveWorking("");
+    setSpeechActive(false);
+    setCaptions((prev) => prev.map((c) => (c.state === "speaking" ? { ...c, state: "done" } : c)));
+    setStatusBoth("idle");
+    if (message) setError(message);
+  }, [flushLiveAudio, setStatusBoth]);
+
+  const showLiveCaption = useCallback((live: LiveRuntime, state: CaptionLine["state"]) => {
+    const text = live.said.replace(/\s+/g, " ").trim();
+    if (!text) return;
+    // Words appear as the transcript arrives, which keeps pace with the audio.
+    const line: CaptionLine = { id: live.captionId, text, words: text.split(" ").map((w) => ({ text: w, at: 0 })), durationMs: 0, state };
+    setCaptions((prev) => {
+      const rest = prev.filter((c) => c.id !== line.id).map((c) => (c.state === "speaking" ? { ...c, state: "done" as const } : c));
+      return [...rest, line].slice(-4);
+    });
+  }, []);
+
+  const onLiveEvent = useCallback((live: LiveRuntime, event: LiveEvent) => {
+    if (liveRef.current !== live) return;
+    switch (event.type) {
+      case "setupComplete":
+        setLiveState("on");
+        if (statusRef.current !== "speaking") setStatusBoth("listening");
+        return;
+      case "inputText": {
+        if (live.newHeard) {
+          live.newHeard = false;
+          live.heard = "";
+          live.config.onUserTurn?.();
+        }
+        live.heard += event.text;
+        const heard = live.heard.replace(/\s+/g, " ").trim();
+        finalRef.current = heard;
+        setFinalTranscript(heard);
+        setInterimTranscript("");
+        return;
+      }
+      case "outputText":
+        if (live.newSaid) { live.newSaid = false; live.said = ""; live.captionId = ++segmentIdRef.current; }
+        live.newHeard = true;
+        live.said += event.text;
+        showLiveCaption(live, "speaking");
+        return;
+      case "audio": {
+        live.newHeard = true;
+        if (prefsRef.current.voiceMode === "off") return; // Muted: subtitles only.
+        const ctx = primeAudio();
+        const analyser = playAnalyserRef.current;
+        if (!ctx || !analyser || !event.samples.length) return;
+        const buffer = ctx.createBuffer(1, event.samples.length, event.sampleRate);
+        buffer.copyToChannel(event.samples as Float32Array<ArrayBuffer>, 0);
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.connect(analyser);
+        // Chunks play back to back; a small lead keeps the first one from clipping.
+        const at = Math.max(ctx.currentTime + 0.03, live.nextAt);
+        source.start(at);
+        live.nextAt = at + buffer.duration;
+        live.sources.add(source);
+        playingRef.current = true;
+        setSpeechActive(true);
+        if (statusRef.current !== "speaking") setStatusBoth("speaking");
+        source.onended = () => {
+          live.sources.delete(source);
+          if (live.sources.size || liveRef.current !== live) return;
+          playingRef.current = false;
+          setSpeechActive(false);
+          if (statusRef.current === "speaking") setStatusBoth("listening");
+        };
+        return;
+      }
+      case "interrupted":
+        // The user talked over Iris: Google has already stopped generating; drop what's queued to play.
+        flushLiveAudio(live);
+        live.newSaid = true;
+        setSpeechActive(false);
+        setCaptions((prev) => prev.map((c) => (c.state === "speaking" ? { ...c, state: "done" } : c)));
+        setStatusBoth("listening");
+        return;
+      case "turnComplete":
+        live.newSaid = true;
+        showLiveCaption(live, live.sources.size ? "speaking" : "done");
+        return;
+      case "toolCall":
+        for (const call of event.calls) {
+          live.tools = live.tools.then(async () => {
+            if (liveRef.current !== live || live.cancelled.has(call.id)) return;
+            setLiveWorking(call.name);
+            let output: unknown;
+            try {
+              output = await live.config.onToolCall(call);
+            } catch (err) {
+              output = { error: err instanceof Error ? err.message : "The tool failed.", saved: false };
+            }
+            if (liveRef.current === live && !live.cancelled.has(call.id)) live.session.sendToolResponses([{ id: call.id, name: call.name, output }]);
+          }).finally(() => { if (liveRef.current === live) setLiveWorking(""); });
+        }
+        return;
+      case "toolCancel":
+        // The turn was interrupted. A call already running finishes (a saved change stays saved); its result is dropped.
+        event.ids.forEach((id) => live.cancelled.add(id));
+        return;
+      case "error":
+        setError(event.message);
+        return;
+      default:
+        return;
+    }
+  }, [flushLiveAudio, primeAudio, setStatusBoth, showLiveCaption]);
+
+  /** Opens a Live session: the microphone streams to Gemini and its spoken replies play as they arrive. */
+  const startLive = useCallback(async (config: LiveVoiceConfig) => {
+    if (liveRef.current) return;
+    setError("");
+    listenSessionRef.current++;
+    transcribeAbortRef.current?.abort();
+    releaseMicResources();
+    stopSpeaking();
+    primeAudio();
+    setCaptions([]);
+    finalRef.current = "";
+    setFinalTranscript("");
+    setInterimTranscript("");
+    if (!hasAudioInput) {
+      setError("Live voice needs microphone access, which this browser doesn't offer.");
+      return;
+    }
+    const live: LiveRuntime = {
+      config, stream: null, micCtx: null, micAnalyser: null, processor: null, sources: new Set(), nextAt: 0,
+      tools: Promise.resolve(), cancelled: new Set(), heard: "", said: "", newHeard: true, newSaid: true, captionId: 0, meter: 0,
+      session: new LiveSession({
+        url: config.url,
+        setup: config.setup,
+        onEvent: (event) => onLiveEvent(live, event),
+        onEnd: (message) => { if (liveRef.current === live) endLive(message); },
+      }),
+    };
+    liveRef.current = live;
+    setLiveState("connecting");
+    setStatusBoth("idle");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      if (liveRef.current !== live) { stream.getTracks().forEach((t) => t.stop()); return; }
+      live.stream = stream;
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      const ctx = new AudioCtx();
+      live.micCtx = ctx;
+      if (ctx.state === "suspended") void ctx.resume().catch(() => {});
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.6;
+      source.connect(analyser);
+      live.micAnalyser = analyser;
+      const processor = ctx.createScriptProcessor(2048, 1, 1);
+      processor.onaudioprocess = (e) => {
+        if (liveRef.current !== live || !live.session.isReady) return;
+        live.session.sendAudio(resamplePcm(e.inputBuffer.getChannelData(0), ctx.sampleRate, LIVE_INPUT_RATE));
+      };
+      source.connect(processor);
+      processor.connect(ctx.destination);
+      live.processor = processor;
+      // The orb follows Iris's voice while she talks and the user's otherwise.
+      const mic = new Uint8Array(analyser.fftSize);
+      const out = new Uint8Array(256);
+      let smooth = 0;
+      const tick = () => {
+        if (liveRef.current !== live) return;
+        const playing = live.sources.size > 0 && playAnalyserRef.current;
+        const node = playing ? playAnalyserRef.current! : analyser;
+        const data = playing ? out.subarray(0, node.fftSize) : mic;
+        node.getByteTimeDomainData(data);
+        let sum = 0;
+        for (let i = 0; i < data.length; i++) { const v = (data[i] - 128) / 128; sum += v * v; }
+        const target = Math.min(1, Math.sqrt(sum / data.length) * (playing ? 4.2 : 6));
+        smooth += (target - smooth) * (target > smooth ? 0.5 : 0.18);
+        level.current = smooth;
+        live.meter = requestAnimationFrame(tick);
+      };
+      live.meter = requestAnimationFrame(tick);
+      await live.session.start();
+    } catch (err) {
+      if (liveRef.current !== live) return;
+      const denied = err instanceof DOMException && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError");
+      endLive(denied ? "Microphone access was blocked. Allow microphone permission to talk to Iris."
+        : err instanceof Error ? err.message : "Could not start Live voice.");
+    }
+  }, [endLive, hasAudioInput, onLiveEvent, primeAudio, releaseMicResources, setStatusBoth, stopSpeaking]);
+
+  const stopLive = useCallback(() => endLive(), [endLive]);
+  /** Types to Iris during a Live session; she answers out loud. */
+  const sendLiveText = useCallback((text: string) => {
+    const live = liveRef.current;
+    if (!live || !text.trim()) return false;
+    flushLiveAudio(live);
+    live.newSaid = true;
+    live.newHeard = false;
+    live.heard = text.trim();
+    finalRef.current = live.heard;
+    setFinalTranscript(live.heard);
+    live.config.onUserTurn?.();
+    return live.session.sendText(text.trim());
+  }, [flushLiveAudio]);
+  /** Tells the Live model something it should know, without making it answer (an approval the user decided). */
+  const noteToLive = useCallback((text: string) => liveRef.current?.session.sendText(text, false) ?? false, []);
+
   useEffect(() => {
     return () => {
       listenSessionRef.current++;
       transcribeAbortRef.current?.abort();
       releaseMicResources();
       stopSpeaking();
+      endLive();
     };
-  }, [releaseMicResources, stopSpeaking]);
+  }, [endLive, releaseMicResources, stopSpeaking]);
 
 
   // Close the playback context when the hook goes away.
@@ -1133,5 +1419,13 @@ export function useIrisVoice({
     speakMessage,
     speakStreamChunk,
     stopSpeaking,
+    live: {
+      state: liveState,
+      working: liveWorking,
+      start: startLive,
+      stop: stopLive,
+      sendText: sendLiveText,
+      note: noteToLive,
+    },
   };
 }

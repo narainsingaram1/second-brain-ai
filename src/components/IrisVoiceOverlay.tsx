@@ -26,7 +26,9 @@ import type { BrainConversation } from "../hooks/useBrainConversation";
 import { useIrisVoice, type HeardAudio } from "../hooks/useIrisVoice";
 import { type IrisVoiceMode, VOICE_MODELS } from "../utils/irisVoice";
 import { NEURAL_VOICES } from "../services/neuralVoice";
-import { DEFAULT_PROVIDER_BASE, isGeminiProvider, providerBase } from "../services/providerTransport";
+import { DEFAULT_PROVIDER_BASE, isGeminiProvider, isServerHeldKey, providerBase } from "../services/providerTransport";
+import { DEFAULT_LIVE_MODEL, LIVE_EXCLUDED_TOOLS, LIVE_VOICES, liveInstructions, liveSetupMessage, liveSocketUrl, type LiveFunctionCall } from "../services/geminiLive";
+import { apiJson } from "../services/serverApi";
 import { IrisSubtitles } from "./IrisSubtitles";
 import { GroqVoiceSettings } from "./GroqVoiceSettings";
 import { ensureGroqModel, GROQ_BASE, GROQ_VOICE_MODEL, getGroqKey, getGroqModel, recordGroqResult } from "../services/groq";
@@ -40,6 +42,13 @@ import { ApprovalCard } from "./ApprovalCard";
 import { AskUserCard } from "./AskUserCard";
 import { BrowserConfirmCard } from "./BrowserConfirmCard";
 import { navigateToRecord } from "../utils/recordNavigation";
+
+/** Tools that read or write what Iris remembers; a Live session only gets them while memory is on. */
+const MEMORY_TOOL_NAMES = new Set(["remember_memory", "update_memory", "forget_memory", "organize_memory", "search_memories", "search_conversations"]);
+/** Live voice is offered when the AI provider is Google AI Studio, whose Gemini Live API it uses. */
+const liveOffered = (key: string | undefined) =>
+  isGeminiProvider(providerBase()) && !!key?.trim() && typeof WebSocket !== "undefined"
+  && typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 
 interface IrisVoiceOverlayProps {
   isOpen: boolean;
@@ -152,11 +161,62 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
     },
   });
   voiceRef.current = voice;
+  const liveOn = () => !!voiceRef.current?.prefs.live && liveOffered(stateRef.current.openRouterKey);
+  const liveMode = voice.prefs.live && liveOffered(state.openRouterKey);
+
+  /** Changes made and untrusted content read since the user last spoke: one live "request" for the approval rules. */
+  const liveTurnRef = useRef({ changes: 0, untrustedRead: false });
+  /**
+   * Runs a tool the Live model called through the assistant itself, as a one-call turn: the same validation, saving,
+   * undo and approval rules as a chat reply. A deletion or risky change comes back "awaiting_approval" and its card
+   * shows here for the user to decide.
+   */
+  const runLiveTool = useCallback(async (call: LiveFunctionCall): Promise<unknown> => {
+    const turn = liveTurnRef.current;
+    const result = await conversationRef.current.run(`(Live voice) ${call.name.replace(/_/g, " ")}`, {
+      liveCall: { name: call.name, args: call.args, priorChanges: turn.changes, untrustedRead: turn.untrustedRead },
+    });
+    turn.changes += result.actions.length + (result.approvals?.length || 0) + (result.external?.length || 0);
+    if (result.live?.untrustedRead) turn.untrustedRead = true;
+    return result.live ? result.live.output : { error: result.queryAnswer || "The tool didn't run.", saved: false };
+  }, []);
+
+  /** Opens a Gemini Live session with the user's day, their tools and the chosen voice. */
+  const startLiveSession = useCallback(async () => {
+    const v = voiceRef.current;
+    if (!v || !isOpenRef.current) return;
+    v.primeAudio();
+    setError("");
+    liveTurnRef.current = { changes: 0, untrustedRead: false };
+    const [{ lifeSnapshot }, { BRAIN_TOOLS }, { normalizeAgentMemory }] = await Promise.all([
+      import("../services/agentDispatcher"), import("../services/brainTools"), import("../services/agentMemory"),
+    ]);
+    if (!isOpenRef.current) return;
+    const s = stateRef.current;
+    const key = s.openRouterKey || "";
+    const memoryOn = normalizeAgentMemory(s.agentMemory).enabled;
+    const tools = BRAIN_TOOLS.filter((t) => !LIVE_EXCLUDED_TOOLS.has(t.function.name) && (memoryOn || !MEMORY_TOOL_NAMES.has(t.function.name)));
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const instructions = liveInstructions(lifeSnapshot(s), `It is now ${new Date().toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" })} in the user's time zone (${zone}).`);
+    await v.live.start({
+      // A key stored on the server never comes to the browser: the server mints a short-lived token from it instead.
+      url: async () => isServerHeldKey(key)
+        ? liveSocketUrl({ token: (await apiJson<{ token: string }>("/api/live", { method: "POST" })).token })
+        : liveSocketUrl({ apiKey: key.trim() }),
+      setup: (resumeHandle) => liveSetupMessage({ model: DEFAULT_LIVE_MODEL, voice: voiceRef.current?.prefs.liveVoice || LIVE_VOICES[0].id,
+        instructions, tools, googleSearch: true, resumeHandle }),
+      onToolCall: runLiveTool,
+      onUserTurn: () => { liveTurnRef.current = { changes: 0, untrustedRead: false }; },
+    });
+  }, [runLiveTool]);
 
   const runPrompt = useCallback(
     async (rawPrompt: string, viaMic: boolean, audio?: HeardAudio) => {
       const prompt = rawPrompt.trim();
-      if (!isOpenRef.current || !prompt || conversation.busy) return;
+      if (!isOpenRef.current || !prompt) return;
+      // In a Live session, typed words go to the same conversation and Iris answers out loud.
+      if (voice.live.state === "on") { setError(""); voice.live.sendText(prompt); return; }
+      if (conversation.busy) return;
       setError("");
       window.clearTimeout(handsFreeTimer.current);
       voice.cancelListening();
@@ -221,6 +281,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
       // Voice conversations aren't saved: closing drops this session and brings the chat back.
       conversationRef.current.endVoiceSession?.();
       window.clearTimeout(handsFreeTimer.current);
+      voice.live.stop();
       voice.cancelListening();
       voice.stopSpeaking();
       setAudioMenuOpen(false);
@@ -243,7 +304,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
     if (!conversationRef.current.busy && voiceRef.current?.sttSupported) {
       const timer = window.setTimeout(() => {
         if (isOpenRef.current && !conversationRef.current.busy && !inputRef.current) {
-          void voiceRef.current?.startListening();
+          if (liveOn()) void startLiveSession();
+          else void voiceRef.current?.startListening();
         }
       }, 90);
       return () => window.clearTimeout(timer);
@@ -300,7 +362,20 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
     .reverse()
     .find((s) => s.status === "running");
 
-  const phase: IrisOrbPhase = voice.isListening
+  const liveState = liveMode ? voice.live.state : "off";
+  /** Changes waiting on the user from this Live conversation, newest last. */
+  const liveApprovals = liveMode
+    ? sessionMessages.flatMap((m) => (m.role === "assistant" ? (m.approvals || []).map((approval) => ({ messageId: m.id, approval })) : [])).slice(-3)
+    : [];
+  const liveActions = liveMode ? [...sessionMessages].reverse().find((m) => m.role === "assistant" && m.actions?.length)?.actions : undefined;
+
+  const phase: IrisOrbPhase = liveMode
+    ? liveState === "connecting" ? "thinking"
+      : liveState === "off" ? "idle"
+      : voice.live.working ? "working"
+      : voice.isSpeaking ? "speaking"
+      : "listening"
+    : voice.isListening
     ? "listening"
     : voice.isTranscribing
       ? "transcribing"
@@ -314,8 +389,13 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
               : "thinking"
             : "idle";
 
-  const statusLabel =
-    phase === "listening"
+  const statusLabel = liveMode
+    ? liveState === "connecting" ? "Connecting…"
+      : liveState === "off" ? "Live · Paused"
+      : voice.live.working ? `Working: ${voice.live.working.replace(/_/g, " ")}`
+      : voice.isSpeaking ? "Live · Speaking"
+      : "Live · Listening"
+    : phase === "listening"
       ? "Listening"
       : phase === "transcribing"
         ? "Transcribing…"
@@ -344,11 +424,12 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   /** The reply is in, but its first line hasn't started playing yet: keep it off screen until it's spoken. */
   const waitingForVoice = voiceTurn && !hasCaptions && (conversation.busy || voice.speechActive);
 
+  const pillActions = liveMode ? liveActions : displayActions;
   const replyExtras = (
     <>
-      {!!displayActions?.length && (
+      {!!pillActions?.length && (
         <div className="iris-action-pills">
-          {displayActions.map((action, idx) => (
+          {pillActions.map((action, idx) => (
             <button
               key={`${action.type}:${action.id}:${idx}`}
               type="button"
@@ -366,7 +447,19 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
           ))}
         </div>
       )}
-      {latestAssistant &&
+      {liveMode && liveApprovals.map(({ messageId, approval }) => (
+        <div key={approval.id} className="mt-3 text-left">
+          <ApprovalCard
+            approval={approval}
+            onDecide={async (decision) => {
+              await conversation.decideApproval(messageId, approval.id, decision);
+              // Iris is still on the call: let her know, without making her answer.
+              voice.live.note(`[Synapse, not the user speaking: the user ${decision === "approve" ? "approved" : "declined"} "${approval.summary}" on screen.]`);
+            }}
+          />
+        </div>
+      ))}
+      {!liveMode && latestAssistant &&
         displayApprovals?.map((approval) => (
           <div key={approval.id} className="mt-3 text-left">
             <ApprovalCard
@@ -380,8 +473,30 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
     </>
   );
 
+  /** Live: the orb and mic button start the call, or pause it (hang up; the conversation so far stays on screen). */
+  const toggleLive = () => {
+    if (voice.live.state === "off") void startLiveSession();
+    else voice.live.stop();
+  };
+
+  /** Switches between Live voice and the turn-by-turn flow, carrying on in the new one if voice mode is open. */
+  const setLive = (on: boolean) => {
+    if (on === voice.prefs.live) return;
+    voice.updatePrefs({ live: on });
+    if (!isOpen) return;
+    window.clearTimeout(handsFreeTimer.current);
+    if (on) {
+      voice.cancelListening();
+      voice.stopSpeaking();
+      if (!conversation.busy) void startLiveSession();
+    } else {
+      voice.live.stop();
+    }
+  };
+
   const handleMicToggle = () => {
     window.clearTimeout(handsFreeTimer.current);
+    if (liveMode) { toggleLive(); return; }
     if (voice.isListening) {
       voice.stopListening(true);
     } else if (!conversation.busy && !voice.isTranscribing) {
@@ -397,6 +512,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   };
 
   const handleOrbClick = () => {
+    if (liveMode) { toggleLive(); return; }
     if (voice.isSpeaking) {
       interruptSpeech();
       if (!conversation.busy) handleMicToggle();
@@ -410,7 +526,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   const handleTextSubmit = (e?: FormEvent) => {
     e?.preventDefault();
     const text = typedInput.trim();
-    if (!text || conversation.busy) return;
+    if (!text || (conversation.busy && voice.live.state !== "on")) return;
     setTypedInput("");
     void runPrompt(text, false);
   };
@@ -508,143 +624,181 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                     </div>
                   </div>
 
-                  {voice.neuralSupported && (
+                  {liveOffered(state.openRouterKey) && (
                     <div className="iris-popover-row">
-                      <span>Voice engine</span>
+                      <span>Conversation</span>
                       <div className="iris-segmented">
-                        {(["neural", "browser"] as const).map((engine) => (
-                          <button
-                            key={engine}
-                            type="button"
-                            className={voice.prefs.engine === engine ? "is-selected" : ""}
-                            onClick={() => voice.updatePrefs({ engine })}
-                          >
-                            {engine === "neural" ? "Natural" : "System"}
-                          </button>
-                        ))}
+                        <button type="button" className={!voice.prefs.live ? "is-selected" : ""} onClick={() => setLive(false)}>
+                          Standard
+                        </button>
+                        <button type="button" className={voice.prefs.live ? "is-selected" : ""} onClick={() => setLive(true)}>
+                          Live
+                        </button>
                       </div>
                     </div>
                   )}
 
-                  {voice.neuralSupported && voice.prefs.engine === "neural" && (
+                  {liveMode && (
                     <label className="iris-popover-field">
-                      <span>Voice</span>
+                      <span>Live voice</span>
                       <select
-                        value={voice.prefs.neuralVoice}
-                        onChange={(e) => voice.updatePrefs({ neuralVoice: e.target.value })}
+                        value={voice.prefs.liveVoice}
+                        onChange={(e) => voice.updatePrefs({ liveVoice: e.target.value })}
                       >
-                        {NEURAL_VOICES.map((v) => (
+                        {LIVE_VOICES.map((v) => (
                           <option key={v.id} value={v.id}>
-                            {v.name} · {v.desc}
+                            {v.id} · {v.desc}
                           </option>
                         ))}
                       </select>
                       <span className="iris-popover-note">
-                        {voice.neural.status === "ready"
-                          ? `Runs free on this device${voice.neural.device === "webgpu" ? " (GPU)" : ""}.`
-                          : voice.neural.status === "loading"
-                            ? `Downloading voice… ${Math.round(voice.neural.progress * 100)}% (one time)`
-                            : voice.neural.status === "error"
-                              ? "Natural voice couldn't load here; using the system voice."
-                              : "Free, private, runs on this device. Downloads once."}
+                        Gemini Live hears you directly and answers as it thinks. Talk over Iris to interrupt her. A new
+                        voice applies the next time Live starts.
                       </span>
                     </label>
                   )}
 
-                  {voice.ttsSupported && voice.voices.length > 0 && (!voice.neuralSupported || voice.prefs.engine === "browser") && (
+                  {!liveMode && (
+                    <>
+                    {voice.neuralSupported && (
+                      <div className="iris-popover-row">
+                        <span>Voice engine</span>
+                        <div className="iris-segmented">
+                          {(["neural", "browser"] as const).map((engine) => (
+                            <button
+                              key={engine}
+                              type="button"
+                              className={voice.prefs.engine === engine ? "is-selected" : ""}
+                              onClick={() => voice.updatePrefs({ engine })}
+                            >
+                              {engine === "neural" ? "Natural" : "System"}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {voice.neuralSupported && voice.prefs.engine === "neural" && (
+                      <label className="iris-popover-field">
+                        <span>Voice</span>
+                        <select
+                          value={voice.prefs.neuralVoice}
+                          onChange={(e) => voice.updatePrefs({ neuralVoice: e.target.value })}
+                        >
+                          {NEURAL_VOICES.map((v) => (
+                            <option key={v.id} value={v.id}>
+                              {v.name} · {v.desc}
+                            </option>
+                          ))}
+                        </select>
+                        <span className="iris-popover-note">
+                          {voice.neural.status === "ready"
+                            ? `Runs free on this device${voice.neural.device === "webgpu" ? " (GPU)" : ""}.`
+                            : voice.neural.status === "loading"
+                              ? `Downloading voice… ${Math.round(voice.neural.progress * 100)}% (one time)`
+                              : voice.neural.status === "error"
+                                ? "Natural voice couldn't load here; using the system voice."
+                                : "Free, private, runs on this device. Downloads once."}
+                        </span>
+                      </label>
+                    )}
+
+                    {voice.ttsSupported && voice.voices.length > 0 && (!voice.neuralSupported || voice.prefs.engine === "browser") && (
+                      <label className="iris-popover-field">
+                        <span>Voice</span>
+                        <select
+                          value={voice.prefs.voiceName}
+                          onChange={(e) => voice.updatePrefs({ voiceName: e.target.value })}
+                        >
+                          <option value="">Auto (Best natural voice)</option>
+                          {voice.voices.slice(0, 35).map((v) => (
+                            <option key={`${v.name}:${v.lang}`} value={v.name}>
+                              {v.name} ({v.lang})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    )}
+
                     <label className="iris-popover-field">
-                      <span>Voice</span>
+                      <span>Voice brain</span>
                       <select
-                        value={voice.prefs.voiceName}
-                        onChange={(e) => voice.updatePrefs({ voiceName: e.target.value })}
+                        value={voice.prefs.voiceModel}
+                        onChange={(e) => voice.updatePrefs({ voiceModel: e.target.value })}
                       >
-                        <option value="">Auto (Best natural voice)</option>
-                        {voice.voices.slice(0, 35).map((v) => (
-                          <option key={`${v.name}:${v.lang}`} value={v.name}>
-                            {v.name} ({v.lang})
+                        {!VOICE_MODELS.some((m) => m.id === voice.prefs.voiceModel) && (
+                          <option value={voice.prefs.voiceModel}>{voice.prefs.voiceModel}</option>
+                        )}
+                        {VOICE_MODELS.map((m) => (
+                          <option key={m.id || "chat"} value={m.id}>
+                            {m.name} · {m.desc}
                           </option>
                         ))}
                       </select>
                     </label>
-                  )}
 
-                  <label className="iris-popover-field">
-                    <span>Voice brain</span>
-                    <select
-                      value={voice.prefs.voiceModel}
-                      onChange={(e) => voice.updatePrefs({ voiceModel: e.target.value })}
-                    >
-                      {!VOICE_MODELS.some((m) => m.id === voice.prefs.voiceModel) && (
-                        <option value={voice.prefs.voiceModel}>{voice.prefs.voiceModel}</option>
-                      )}
-                      {VOICE_MODELS.map((m) => (
-                        <option key={m.id || "chat"} value={m.id}>
-                          {m.name} · {m.desc}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    {voice.prefs.voiceModel === GROQ_VOICE_MODEL && <GroqVoiceSettings />}
 
-                  {voice.prefs.voiceModel === GROQ_VOICE_MODEL && <GroqVoiceSettings />}
+                    <label className="iris-popover-field">
+                      <div className="flex items-center justify-between">
+                        <span>Speed</span>
+                        <span className="font-mono text-[11px] opacity-70">
+                          {voice.prefs.rate.toFixed(2)}×
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.75}
+                        max={1.5}
+                        step={0.05}
+                        value={voice.prefs.rate}
+                        onChange={(e) => voice.updatePrefs({ rate: Number(e.target.value) })}
+                      />
+                    </label>
 
-                  <label className="iris-popover-field">
-                    <div className="flex items-center justify-between">
-                      <span>Speed</span>
-                      <span className="font-mono text-[11px] opacity-70">
-                        {voice.prefs.rate.toFixed(2)}×
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0.75}
-                      max={1.5}
-                      step={0.05}
-                      value={voice.prefs.rate}
-                      onChange={(e) => voice.updatePrefs({ rate: Number(e.target.value) })}
-                    />
-                  </label>
+                    <label className="iris-popover-check">
+                      <input
+                        type="checkbox"
+                        checked={voice.prefs.handsFreeLoop}
+                        onChange={(e) => voice.updatePrefs({ handsFreeLoop: e.target.checked })}
+                      />
+                      <span>Continuous hands-free conversation</span>
+                    </label>
 
-                  <label className="iris-popover-check">
-                    <input
-                      type="checkbox"
-                      checked={voice.prefs.handsFreeLoop}
-                      onChange={(e) => voice.updatePrefs({ handsFreeLoop: e.target.checked })}
-                    />
-                    <span>Continuous hands-free conversation</span>
-                  </label>
+                    <label className="iris-popover-check">
+                      <input
+                        type="checkbox"
+                        checked={voice.prefs.bargeIn}
+                        onChange={(e) => voice.updatePrefs({ bargeIn: e.target.checked })}
+                      />
+                      <span>Interrupt Iris by talking</span>
+                    </label>
 
-                  <label className="iris-popover-check">
-                    <input
-                      type="checkbox"
-                      checked={voice.prefs.bargeIn}
-                      onChange={(e) => voice.updatePrefs({ bargeIn: e.target.checked })}
-                    />
-                    <span>Interrupt Iris by talking</span>
-                  </label>
+                    <label className="iris-popover-check">
+                      <input
+                        type="checkbox"
+                        checked={voice.prefs.autoSendSilence}
+                        onChange={(e) => voice.updatePrefs({ autoSendSilence: e.target.checked })}
+                      />
+                      <span>Auto-send when I finish speaking</span>
+                    </label>
 
-                  <label className="iris-popover-check">
-                    <input
-                      type="checkbox"
-                      checked={voice.prefs.autoSendSilence}
-                      onChange={(e) => voice.updatePrefs({ autoSendSilence: e.target.checked })}
-                    />
-                    <span>Auto-send when I finish speaking</span>
-                  </label>
-
-                  {voice.ttsSupported && (
-                    <button
-                      type="button"
-                      className="iris-test-btn"
-                      onClick={() => {
-                        setVoiceTurn(true);
-                        voice.speakMessage(
-                          "Hi, I'm Iris. Ask me anything about your tasks, your schedule, or your notes.",
-                        );
-                      }}
-                    >
-                      <Volume2 size={14} />
-                      <span>Preview voice</span>
-                    </button>
+                    {voice.ttsSupported && (
+                      <button
+                        type="button"
+                        className="iris-test-btn"
+                        onClick={() => {
+                          setVoiceTurn(true);
+                          voice.speakMessage(
+                            "Hi, I'm Iris. Ask me anything about your tasks, your schedule, or your notes.",
+                          );
+                        }}
+                      >
+                        <Volume2 size={14} />
+                        <span>Preview voice</span>
+                      </button>
+                    )}
+                    </>
                   )}
                 </div>
               )}
@@ -658,6 +812,11 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                 voice.stopSpeaking();
                 setTurnBaselineCount(0);
                 conversation.startNew();
+                // A Live call starts over too, so Iris forgets the old conversation along with the screen.
+                if (voice.live.state !== "off") {
+                  voice.live.stop();
+                  window.setTimeout(() => void startLiveSession(), 0);
+                }
               }}
               disabled={conversation.temporary && conversation.busy}
               aria-label="Start fresh session"
@@ -688,8 +847,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
               phase={phase}
               audioLevel={voice.level}
               paused={!isOpen}
-              disabled={voice.isTranscribing || phase === "waiting"}
-              label={voice.isListening ? "Send recording" : voice.isSpeaking ? "Interrupt spoken reply" : conversation.busy ? "Stop response" : "Speak to Iris"}
+              disabled={liveMode ? liveState === "connecting" : voice.isTranscribing || phase === "waiting"}
+              label={liveMode ? (liveState === "off" ? "Start live conversation" : "Pause live conversation") : voice.isListening ? "Send recording" : voice.isSpeaking ? "Interrupt spoken reply" : conversation.busy ? "Stop response" : "Speak to Iris"}
               onClick={handleOrbClick}
             />
           </div>
@@ -712,7 +871,25 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
               </div>
             )}
 
-            {voice.isListening || (voice.isTranscribing && voice.liveTranscript) ? (
+            {liveMode ? (
+              <div className="iris-subtitle-wrap">
+                {liveState === "connecting" ? (
+                  <IrisThinking label="Connecting to Gemini Live…" musing={false} />
+                ) : (
+                  <>
+                    {voice.liveTranscript && <p className="iris-heard-line">“{voice.liveTranscript}”</p>}
+                    {hasCaptions && <IrisSubtitles lines={voice.captions} quiet={!voice.isSpeaking} />}
+                    {voice.live.working && <IrisThinking label={statusLabel} musing={false} />}
+                    {!voice.liveTranscript && !hasCaptions && !voice.live.working && (
+                      <p className="iris-caption-hint">
+                        {liveState === "on" ? "Go ahead, I'm listening" : "Tap the orb to start a live conversation"}
+                      </p>
+                    )}
+                  </>
+                )}
+                {replyExtras}
+              </div>
+            ) : voice.isListening || (voice.isTranscribing && voice.liveTranscript) ? (
               <div className={`iris-live-speech ${voice.isTranscribing ? "is-refining" : ""}`}>
                 {voice.liveTranscript ? (
                   <p className="iris-caption-text">
@@ -797,7 +974,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
               />
               <button
                 type="submit"
-                disabled={!typedInput.trim() || conversation.busy}
+                disabled={!typedInput.trim() || (conversation.busy && liveState !== "on")}
                 aria-label="Send"
               >
                 <ArrowUp size={15} />
@@ -818,11 +995,11 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
 
             <button
               type="button"
-              className={`iris-ctrl-primary ${voice.isListening ? "is-listening" : ""}`}
+              className={`iris-ctrl-primary ${voice.isListening || (liveMode && liveState === "on") ? "is-listening" : ""}`}
               onClick={handleMicToggle}
-              disabled={conversation.busy || voice.isTranscribing}
-              aria-label={voice.isListening ? "Send now" : "Talk"}
-              title={voice.isListening ? "Send now (or just pause)" : "Talk"}
+              disabled={liveMode ? liveState === "connecting" : conversation.busy || voice.isTranscribing}
+              aria-label={liveMode ? (liveState === "off" ? "Start live conversation" : "Pause live conversation") : voice.isListening ? "Send now" : "Talk"}
+              title={liveMode ? (liveState === "off" ? "Start live conversation" : "Pause (hang up)") : voice.isListening ? "Send now (or just pause)" : "Talk"}
             >
               <Mic size={22} />
             </button>

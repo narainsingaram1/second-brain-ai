@@ -1,6 +1,7 @@
 import { AIMessage, BrainState } from "../types";
 import { readableMessage } from "./chatPresentation";
 import { DEFAULT_NEURAL_VOICE, validNeuralVoice } from "../services/neuralVoice";
+import { DEFAULT_LIVE_VOICE, LIVE_VOICES } from "../services/geminiLive";
 
 export type IrisVoiceMode = "always" | "mic" | "off";
 /** "neural": Kokoro running on this device (free, natural). "browser": the system speech voices. */
@@ -21,6 +22,13 @@ export interface IrisVoicePrefs {
   handsFreeLoop: boolean;
   /** Keep listening while Iris talks, and stop her when the user starts speaking. */
   bargeIn: boolean;
+  /**
+   * Live voice (Google AI Studio only): a real-time Gemini Live session that hears the microphone directly and talks
+   * back as it thinks. Off, voice mode records, transcribes and answers turn by turn.
+   */
+  live: boolean;
+  /** Gemini's prebuilt voice for Live. */
+  liveVoice: string;
 }
 
 const PREFS_KEY = "synapse.iris.voicePrefs";
@@ -48,7 +56,11 @@ export const DEFAULT_IRIS_VOICE_PREFS: IrisVoicePrefs = {
   silenceMs: 800,
   handsFreeLoop: true,
   bargeIn: true,
+  live: false,
+  liveVoice: DEFAULT_LIVE_VOICE,
 };
+const validLiveVoice = (voice: unknown) =>
+  typeof voice === "string" && LIVE_VOICES.some(v => v.id === voice) ? voice : DEFAULT_LIVE_VOICE;
 /** The pause the first voice mode waited for; saved preferences still carrying it move to the quicker default. */
 const OLD_DEFAULT_SILENCE_MS = 1250;
 
@@ -98,6 +110,8 @@ export function loadIrisVoicePrefs(): IrisVoicePrefs {
           ? parsed.handsFreeLoop
           : DEFAULT_IRIS_VOICE_PREFS.handsFreeLoop,
       bargeIn: typeof parsed.bargeIn === "boolean" ? parsed.bargeIn : DEFAULT_IRIS_VOICE_PREFS.bargeIn,
+      live: parsed.live === true,
+      liveVoice: validLiveVoice(parsed.liveVoice),
     };
   } catch {
     return { ...DEFAULT_IRIS_VOICE_PREFS };
@@ -116,6 +130,8 @@ export function saveIrisVoicePrefs(prefs: IrisVoicePrefs): IrisVoicePrefs {
     silenceMs: clampSilenceMs(prefs.silenceMs),
     handsFreeLoop: Boolean(prefs.handsFreeLoop),
     bargeIn: prefs.bargeIn !== false,
+    live: prefs.live === true,
+    liveVoice: validLiveVoice(prefs.liveVoice),
   };
   try {
     localStorage.setItem(PREFS_KEY, JSON.stringify(normalized));

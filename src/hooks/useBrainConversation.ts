@@ -712,7 +712,8 @@ export function useBrainConversation(
     try {
       // A turn with its own chat provider (voice through Groq) uses a key held on this device, so it runs here.
       // So does a turn carrying the user's recording: it goes straight to the provider, not through a saved turn.
-      const remote = !options.chatProvider && !options.audio && await runsOnServer();
+      // A live voice tool call runs here too: the voice session's model is waiting on its output.
+      const remote = !options.chatProvider && !options.audio && !options.liveCall && await runsOnServer();
       const local = remote ? null : await Promise.all([
         import("../services/agentDispatcher"),
         import("../services/batchChanges"),
@@ -961,7 +962,7 @@ export function useBrainConversation(
               });
         }
         // Anything waiting on approval already has its next step on screen.
-        if (currentOpenId() === runId && (result.status === "complete" || result.status === "partial") && !result.approvals?.length && initial.openRouterKey?.trim()) {
+        if (!options.liveCall && currentOpenId() === runId && (result.status === "complete" || result.status === "partial") && !result.approvals?.length && initial.openRouterKey?.trim()) {
           const request = new AbortController();
           followUpRequest.current = request;
           setFollowUps({ messageId: assistantId, items: [], loading: true });
