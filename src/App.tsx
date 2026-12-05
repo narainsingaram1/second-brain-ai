@@ -143,19 +143,43 @@ export const App: React.FC = () => {
   const [chatLaunchError, setChatLaunchError] = useState("");
   useEffect(() => {
     const viewport = window.visualViewport;
+    const root = document.documentElement;
+    let lastHeight = 0;
+    let frame = 0;
     const resize = () => {
-      const height = viewport?.height || window.innerHeight;
-      document.documentElement.style.setProperty("--app-viewport-height", `${height}px`);
+      const height = Math.round(viewport?.height || window.innerHeight);
+      const top = Math.max(0, Math.round(viewport?.offsetTop || 0));
+      const keyboardOpen = window.innerHeight - height > 120;
+      root.style.setProperty("--app-viewport-height", `${height}px`);
+      // iOS slides the visible area up under the keyboard instead of resizing the page. The phone layout pins the
+      // app (and its sheets) to the visible area, so nothing is pushed off the top or hidden behind the keyboard.
+      root.style.setProperty("--vv-top", `${top}px`);
       // The on-screen keyboard shrinks the visual viewport; the tab bar steps aside while it is up.
-      document.documentElement.classList.toggle("keyboard-open", window.innerHeight - height > 120);
+      root.classList.toggle("keyboard-open", keyboardOpen);
+      if (!keyboardOpen && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
+      if (height < lastHeight) {
+        // The area shrank: keep the field being typed in on screen.
+        cancelAnimationFrame(frame);
+        frame = requestAnimationFrame(() => {
+          const field = document.activeElement as HTMLElement | null;
+          if (field?.matches?.("input, textarea, select, [contenteditable='true'], [contenteditable='']")) {
+            field.scrollIntoView({ block: "nearest" });
+          }
+        });
+      }
+      lastHeight = height;
     };
     resize();
     viewport?.addEventListener("resize", resize);
+    viewport?.addEventListener("scroll", resize);
     window.addEventListener("resize", resize);
     return () => {
+      cancelAnimationFrame(frame);
       viewport?.removeEventListener("resize", resize);
+      viewport?.removeEventListener("scroll", resize);
       window.removeEventListener("resize", resize);
-      document.documentElement.style.removeProperty("--app-viewport-height");
+      root.style.removeProperty("--app-viewport-height");
+      root.style.removeProperty("--vv-top");
     };
   }, []);
 

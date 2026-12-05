@@ -32,6 +32,25 @@ html.is-phone :is(button, [role="button"], .mobile-tabbar, .synapse-header) {
 }
 html.is-phone .workspace-main { overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
 
+/* Keyboard: iOS keeps the page full height and slides the visible area up under the keyboard. The app and its sheets
+   are pinned to the visible area instead (App.tsx tracks it in --vv-top and --app-viewport-height), and the document
+   itself never scrolls, so the header stays put and the field being typed in sits right above the keyboard. */
+html.is-phone, html.is-phone body { height: 100%; overflow: hidden; }
+html.is-phone .synapse-app {
+  position: fixed;
+  top: var(--vv-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--app-viewport-height, 100dvh);
+}
+html.is-phone :is(.workspace-overlay, .nx-overlay, .ws-overlay, .record-overlay, .msheet-backdrop) {
+  top: var(--vv-top, 0px);
+  bottom: auto;
+  height: var(--app-viewport-height, 100dvh);
+}
+/* With the keyboard up, the home-indicator gap at the bottom of sheets is covered anyway. */
+html.is-phone.keyboard-open :is(.workspace-dialog, .nx-dialog, .ws-dialog, .record-dialog) { padding-bottom: 0; }
+
 /* ---------------------------------------------------------------- Tab bar */
 .mobile-tabbar { display: none; }
 html.is-phone .mobile-tabbar {
