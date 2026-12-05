@@ -348,6 +348,16 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [title, folderId, tags, pinned, favorite]);
 
+  const titleField = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const field = titleField.current;
+    if (!field) return;
+    const fit = () => { field.style.height = "auto"; field.style.height = `${field.scrollHeight}px`; };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(field.parentElement || field);
+    return () => observer.disconnect();
+  }, [title]);
   const handleTitleChange = (val: string) => {
     setTitle(val);
     triggerAutoSave(val, currentContent(), folderId, tags, pinned, favorite);
@@ -749,12 +759,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           <div className="note-document-header">
             {/* Note Title Input */}
             <div className="pb-1">
-              <input
-                type="text"
+              {/* A one-line field that wraps long titles onto more lines instead of cutting them off. */}
+              <textarea
+                ref={titleField}
+                rows={1}
                 aria-label="Note title"
                 placeholder="Untitled Note..."
                 value={title}
-                onChange={(e) => handleTitleChange(e.target.value)}
+                onChange={(e) => handleTitleChange(e.target.value.replace(/[\r\n]+/g, " "))}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
                 className="note-title-input w-full bg-transparent focus:outline-none"
               />
             </div>

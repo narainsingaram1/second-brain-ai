@@ -11,6 +11,7 @@ import "./pages.css";
 import "./forms.css";
 import "./iris-shell.css";
 import "./iris-pages.css";
+import "./mobile.css";
 import { applyRememberedTheme } from "./utils/startupMemory";
 
 const App = lazy(() => import("./App"));

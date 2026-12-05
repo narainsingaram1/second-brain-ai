@@ -477,6 +477,11 @@
   font-size: clamp(26px, 3.2vw, 38px) !important;
   font-weight: 650;
   letter-spacing: -0.028em;
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  resize: none;
+  line-height: 1.18;
 }
 .note-title-input::placeholder { color: color-mix(in srgb, var(--workspace-muted) 50%, transparent); }
 .note-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 0 18px; color: var(--workspace-muted); }

@@ -1,0 +1,384 @@
+/* Phone layout (≤767px). App.tsx puts `is-phone` on <html>, so these rules also reach dialogs rendered outside
+   the app root. Everything is scoped under html.is-phone so the desktop app is untouched. */
+
+html.is-phone {
+  --tabbar-h: calc(50px + env(safe-area-inset-bottom));
+  --phone-bar-h: 44px;
+  --phone-gutter: 16px;
+  --ios-sheet: #f2f2f7;
+  --ios-row: #ffffff;
+  --ios-sep: rgb(60 60 67 / .16);
+  --ios-press: rgb(0 0 0 / .06);
+  --ios-spring: cubic-bezier(.32, .72, 0, 1);
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+html.is-phone.dark {
+  --ios-sheet: #1c1c1e;
+  --ios-row: #2c2c2e;
+  --ios-sep: rgb(84 84 88 / .55);
+  --ios-press: rgb(255 255 255 / .08);
+}
+/* The keyboard covers the bottom of the screen; the tab bar steps aside and content reclaims its room. */
+html.is-phone.keyboard-open { --tabbar-h: 0px; }
+
+/* No rubber-banding of the whole app or double-tap zoom; scrolling happens inside the page. */
+html.is-phone, html.is-phone body { overscroll-behavior: none; }
+html.is-phone :is(button, a, [role="button"], label) { touch-action: manipulation; }
+html.is-phone :is(button, [role="button"], .mobile-tabbar, .synapse-header) {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+html.is-phone .workspace-main { overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; }
+
+/* ---------------------------------------------------------------- Tab bar */
+.mobile-tabbar { display: none; }
+html.is-phone .mobile-tabbar {
+  --mtab-bg-solid: var(--workspace-canvas);
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 45;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  height: var(--tabbar-h);
+  padding: 0 max(4px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px, env(safe-area-inset-left));
+  background: color-mix(in srgb, var(--workspace-canvas) 78%, transparent);
+  backdrop-filter: saturate(180%) blur(22px);
+  -webkit-backdrop-filter: saturate(180%) blur(22px);
+  border-top: .5px solid var(--ios-sep);
+  transition: transform 240ms var(--ios-spring), opacity 180ms ease;
+}
+html.is-phone.keyboard-open .mobile-tabbar { transform: translateY(100%); opacity: 0; pointer-events: none; }
+.mobile-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2px;
+  padding-top: 6px;
+  border: 0;
+  background: none;
+  color: var(--workspace-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: .01em;
+  transition: color 160ms ease, transform 160ms var(--ios-spring);
+}
+.mobile-tab svg { width: 25px; height: 25px; }
+.mobile-tab[aria-current="page"] { color: var(--workspace-ink); }
+.mobile-tab:active { transform: scale(.9); }
+.mobile-tab:focus:not(:focus-visible) { outline: none; }
+
+/* ---------------------------------------------------------------- Navigation bar */
+html.is-phone .synapse-header.is-phone-header {
+  display: grid;
+  grid-template-columns: minmax(88px, 1fr) minmax(0, auto) minmax(88px, 1fr);
+  align-items: center;
+  gap: 4px;
+  height: calc(var(--phone-bar-h) + env(safe-area-inset-top));
+  min-height: calc(var(--phone-bar-h) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) max(6px, env(safe-area-inset-right)) 0 max(6px, env(safe-area-inset-left));
+  background: var(--workspace-canvas);
+  border-bottom: .5px solid transparent;
+  transition: border-color 200ms ease, background-color 200ms ease;
+}
+html.is-phone .synapse-header.is-phone-header.is-scrolled {
+  border-bottom-color: var(--ios-sep);
+  background: color-mix(in srgb, var(--workspace-canvas) 82%, transparent);
+  backdrop-filter: saturate(180%) blur(20px);
+  -webkit-backdrop-filter: saturate(180%) blur(20px);
+}
+.phone-header-side { display: flex; align-items: center; min-width: 0; }
+.phone-header-side.is-end { justify-content: flex-end; }
+.phone-header-title { min-width: 0; text-align: center; }
+.phone-header-title :is(h1, strong) {
+  display: block;
+  overflow: hidden;
+  color: var(--workspace-ink);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* Pages carry a large title of their own; the bar's small one fades in once that has scrolled away. */
+.is-page-header .phone-header-title { opacity: 0; transform: translateY(4px); transition: opacity 180ms ease, transform 220ms var(--ios-spring); }
+.is-page-header.is-scrolled .phone-header-title { opacity: 1; transform: none; }
+.phone-header-btn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--workspace-ink);
+  transition: opacity 120ms ease, transform 160ms var(--ios-spring);
+}
+.phone-header-btn:active { opacity: .45; transform: scale(.92); }
+.phone-header-btn:focus:not(:focus-visible) { outline: none; }
+.phone-header-btn.is-add {
+  width: 34px;
+  height: 34px;
+  margin-right: 6px;
+  background: var(--workspace-ink);
+  color: var(--workspace-canvas);
+}
+
+/* ---------------------------------------------------------------- Sidebar → chat history drawer */
+/* Pages live in the tab bar; on a phone the drawer is just your chats. */
+html.is-phone .synapse-sidebar .sidebar-nav,
+html.is-phone .synapse-sidebar .sidebar-bottom { display: none; }
+html.is-phone .synapse-sidebar.is-mobile-open { transition: transform 320ms var(--ios-spring); }
+html.is-phone .sidebar-backdrop { animation: msheet-fade 220ms ease both; }
+
+/* ---------------------------------------------------------------- Pages */
+html.is-phone .workspace-page {
+  padding: 4px max(var(--phone-gutter), env(safe-area-inset-right)) calc(var(--tabbar-h) + 28px) max(var(--phone-gutter), env(safe-area-inset-left));
+  animation: phone-page-in 260ms var(--ios-spring) backwards;
+}
+@keyframes phone-page-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* Large titles, as on iOS. */
+html.is-phone :is(.page-title, .page-heading h1, .nx-head-text h1, .workspace-page > * > header h1) {
+  font-size: 32px;
+  font-weight: 700;
+  letter-spacing: -.025em;
+  line-height: 1.12;
+}
+html.is-phone .page-heading { gap: 12px; padding-bottom: 12px; margin-bottom: 14px; }
+
+/* Rows of header buttons scroll sideways instead of wrapping into a wall of buttons. */
+html.is-phone .page-heading > div:last-child:not(:first-child) {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  margin-inline: calc(-1 * var(--phone-gutter));
+  padding-inline: var(--phone-gutter);
+  scrollbar-width: none;
+}
+html.is-phone .page-heading > div:last-child:not(:first-child)::-webkit-scrollbar { display: none; }
+html.is-phone .page-heading > div:last-child:not(:first-child) > button { flex: 0 0 auto; height: 34px; border-radius: 999px; font-size: 14px; }
+/* Tasks, Habits, Events: the header "+" adds one, so the page's own primary button would be a second. */
+html.is-phone :is(.page-tasks, .page-habits, .page-events) .page-heading .workspace-primary { display: none; }
+
+/* Segmented controls fill the width, like UISegmentedControl. */
+html.is-phone .workspace-page .segmented { display: flex; width: 100%; }
+html.is-phone .workspace-page .segmented > button { flex: 1; justify-content: center; min-height: 34px; }
+
+/* Touch feedback: cards and rows dim briefly under the finger. */
+html.is-phone :is(.nx-folder, .nx-card, .nx-row, .ws-card, .task-row, .habit-card, .chat-suggestion, .chat-history-item, .page-browser-item):active {
+  background-color: var(--ios-press);
+  transform: scale(.985);
+  transition: transform 120ms ease, background-color 80ms ease;
+}
+/* Controls revealed on hover on desktop stay visible where there is no hover. */
+html.is-phone :is(.nx-menu, .chat-user-actions) { opacity: 1; }
+
+/* ---------------------------------------------------------------- Notes editor */
+html.is-phone .note-title-input { font-size: 28px !important; line-height: 1.18; }
+html.is-phone .note-toolbar { gap: 4px; }
+html.is-phone :is(.note-format-bar, .note-bar-end) {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+html.is-phone :is(.note-format-bar, .note-bar-end)::-webkit-scrollbar { display: none; }
+html.is-phone .note-format-bar > * { flex-shrink: 0; }
+html.is-phone .note-format-bar button { min-width: 36px; min-height: 36px; }
+html.is-phone .note-save-state { display: none; }
+html.is-phone .ProseMirror { font-size: 17px; line-height: 1.6; }
+
+/* ---------------------------------------------------------------- Chat */
+html.is-phone .chat-composer-dock,
+html.is-phone .is-welcome .chat-composer-dock {
+  padding-bottom: calc(var(--tabbar-h) + 8px);
+  transition: padding-bottom 240ms var(--ios-spring);
+}
+html.is-phone.keyboard-open .chat-composer-dock { padding-bottom: 8px; }
+html.is-phone .chat-welcome-orb .iris-voice-orb { --orb-size: clamp(104px, 20dvh, 150px); }
+html.is-phone .chat-welcome-inner > h1 { font-size: 28px; }
+html.is-phone .chat-suggestions { grid-template-columns: minmax(0, 1fr); gap: 0; border-radius: 12px; overflow: hidden; background: var(--ios-row); }
+html.is-phone .chat-suggestions .chat-suggestion {
+  min-height: 48px;
+  padding: 10px 14px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+html.is-phone .chat-suggestions .chat-suggestion + .chat-suggestion { box-shadow: inset 0 .5px var(--ios-sep); }
+html.is-phone .chat-suggestion strong { font-size: 15px; line-height: 20px; }
+html.is-phone .chat-suggestions:has(> :last-child:is(:nth-child(2), :nth-child(4))) { grid-template-columns: minmax(0, 1fr); max-width: none; }
+
+/* ---------------------------------------------------------------- Floating things clear the tab bar */
+html.is-phone .nav-destination-toast { bottom: calc(var(--tabbar-h) + 10px); }
+html.is-phone .synapse-app > [role="alert"] { bottom: calc(var(--tabbar-h) + 10px); }
+
+/* ---------------------------------------------------------------- "+" menu → action sheet */
+html.is-phone .quick-add-dock { z-index: 85; }
+html.is-phone .quick-add-button { display: none; }
+.quick-add-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 84;
+  background: rgb(0 0 0 / .4);
+  animation: msheet-fade 200ms ease both;
+}
+html.is-phone .quick-add-menu {
+  position: fixed;
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+  bottom: max(8px, env(safe-area-inset-bottom));
+  width: auto;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  background: var(--ios-row);
+  box-shadow: 0 10px 40px rgb(0 0 0 / .3);
+  animation: msheet-up 340ms var(--ios-spring) both;
+}
+html.is-phone .quick-add-item {
+  width: 100%;
+  min-height: 54px;
+  padding: 0 18px;
+  gap: 14px;
+  border-radius: 0;
+  font-size: 17px;
+}
+html.is-phone .quick-add-item + .quick-add-item { box-shadow: inset 0 .5px var(--ios-sep); }
+html.is-phone .quick-add-item svg { width: 20px; height: 20px; }
+html.is-phone .quick-add-item kbd { display: none; }
+html.is-phone .quick-add-item:active { background: var(--ios-press); }
+
+/* ---------------------------------------------------------------- Dialogs → bottom sheets */
+html.is-phone :is(.workspace-overlay:has(> .workspace-dialog), .nx-overlay:has(> .nx-dialog), .ws-overlay:has(> .ws-dialog), .record-overlay:has(> .record-dialog)) {
+  display: flex;
+  align-items: flex-end;
+  justify-content: stretch;
+  padding: calc(env(safe-area-inset-top) + 10px) 0 0;
+  overflow: hidden;
+  animation: msheet-fade 220ms ease both;
+}
+html.is-phone :is(.workspace-dialog, .nx-dialog, .ws-dialog, .record-dialog) {
+  width: 100%;
+  max-width: none;
+  max-height: calc(var(--app-viewport-height, 100dvh) - env(safe-area-inset-top) - 10px);
+  margin: 0;
+  border-width: .5px 0 0;
+  border-radius: 14px 14px 0 0;
+  padding-bottom: env(safe-area-inset-bottom);
+  animation: msheet-up 380ms var(--ios-spring) both;
+}
+/* Grabber, as on iOS sheets. */
+html.is-phone :is(.workspace-dialog, .nx-dialog, .ws-dialog, .record-dialog)::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  left: 50%;
+  z-index: 2;
+  width: 36px;
+  height: 5px;
+  margin-left: -18px;
+  border-radius: 3px;
+  background: var(--workspace-line-strong);
+  opacity: .8;
+}
+html.is-phone .workspace-dialog { position: relative; }
+/* Form controls in sheets: full-size touch targets. */
+html.is-phone .workspace-dialog :is(.task-input, select) { min-height: 44px; }
+html.is-phone .workspace-dialog :is(button[type="submit"], .workspace-primary, .task-secondary) { min-height: 44px; }
+
+@keyframes msheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes msheet-down { from { transform: none; } to { transform: translateY(100%); } }
+@keyframes msheet-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes msheet-fade-out { from { opacity: 1; } to { opacity: 0; } }
+
+/* ---------------------------------------------------------------- More sheet */
+.msheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: flex-end;
+  background: rgb(0 0 0 / .4);
+  animation: msheet-fade 220ms ease both;
+}
+.msheet-backdrop.is-closing { animation: msheet-fade-out 220ms ease both; }
+.msheet {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: calc(var(--app-viewport-height, 100dvh) - env(safe-area-inset-top) - 24px);
+  border-radius: 14px 14px 0 0;
+  background: var(--ios-sheet);
+  color: var(--workspace-ink);
+  animation: msheet-up 380ms var(--ios-spring) both;
+  transition: transform 300ms var(--ios-spring);
+  will-change: transform;
+}
+.msheet.is-closing { animation: msheet-down 220ms ease-in both; }
+.msheet-grabber { width: 36px; height: 5px; margin: 6px auto 0; border-radius: 3px; background: var(--workspace-line-strong); }
+.msheet-header { display: flex; align-items: center; justify-content: space-between; padding: 6px 16px 8px 20px; }
+.msheet-header h2 { font-size: 20px; font-weight: 700; letter-spacing: -.01em; }
+.msheet-done { min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--workspace-ink); font-size: 17px; font-weight: 600; }
+.msheet-done:active { opacity: .45; }
+.msheet-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 16px calc(env(safe-area-inset-bottom) + 20px);
+}
+.msheet-caption { margin: 22px 16px 7px; color: var(--workspace-muted); font-size: 13px; letter-spacing: .01em; text-transform: none; }
+.msheet-group { overflow: hidden; border-radius: 12px; background: var(--ios-row); }
+.msheet-group + .msheet-group { margin-top: 22px; }
+.msheet-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 14px 0 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-size: 17px;
+  text-align: left;
+}
+.msheet-row + .msheet-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 58px;
+  height: .5px;
+  background: var(--ios-sep);
+}
+.msheet-row:active { background: var(--ios-press); }
+.msheet-row[aria-current="page"] .msheet-label { font-weight: 600; }
+.msheet-icon { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: 7px; color: #fff; }
+.msheet-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msheet-chevron { flex-shrink: 0; color: var(--workspace-muted); opacity: .7; }
+.msheet-switch { position: relative; width: 51px; height: 31px; flex-shrink: 0; border-radius: 999px; background: var(--ios-sep); transition: background-color 200ms ease; }
+.msheet-switch > span { position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / .2); transition: transform 260ms var(--ios-spring); }
+.msheet-switch.is-on { background: #30d158; }
+.msheet-switch.is-on > span { transform: translateX(20px); }
+
+@media (prefers-reduced-motion: reduce) {
+  html.is-phone *, .msheet, .msheet-backdrop { animation: none !important; transition: none !important; }
+}
+
+/* Notes: the header "+" makes a new note, so the page's own button would be a second one. */
+html.is-phone .page-knowledge .nx-head .nx-btn-primary { display: none; }
+/* Focus rings are for keyboards; on a phone, a sheet focusing its first control shouldn't ring it. */
+html.is-phone :is(button, [role="button"]):focus:not(:focus-visible),
+html.is-phone :is(.workspace-dialog, .msheet) button:focus { outline: none; box-shadow: none; }
+/* Filter chips scroll sideways in one line. */
+html.is-phone .tl-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+/* While a note is open, "+" would start another one out from under you. */
+html.is-phone:has(.note-toolbar) .phone-header-btn.is-add { display: none; }

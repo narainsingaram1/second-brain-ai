@@ -1,5 +1,5 @@
 import React from "react";
-import { Moon, Sun, Bell, Menu, AudioLines } from "lucide-react";
+import { Moon, Sun, Bell, Menu, AudioLines, Plus, SquarePen, PanelLeft } from "lucide-react";
 import { AuthSession } from "../types";
 interface TopHeaderProps {
   onOpenVoice: () => void;
@@ -11,6 +11,12 @@ interface TopHeaderProps {
   activeTab: string;
   pageTitle?: string;
   onOpenMobileNav?: () => void;
+  /** Phone layout: navigation lives in the tab bar, so the header keeps only the page's own actions. */
+  phone?: boolean;
+  /** Phone layout: the page has scrolled past its large title, which the bar then shows in small type. */
+  scrolled?: boolean;
+  onNewChat?: () => void;
+  onAdd?: () => void;
 }
 const titles: Record<string, string> = {
   tasks: "Tasks",
@@ -31,6 +37,10 @@ export const TopHeader = React.memo(function TopHeader({
   activeTab,
   pageTitle,
   onOpenMobileNav,
+  phone = false,
+  scrolled = false,
+  onNewChat,
+  onAdd,
 }: TopHeaderProps) {
   const inChat = activeTab === "home" || activeTab === "copilot";
   const title = pageTitle || titles[activeTab];
@@ -42,6 +52,40 @@ export const TopHeader = React.memo(function TopHeader({
     .join("")
     .toUpperCase()
     .slice(0, 2);
+  if (phone) {
+    return (
+      <header className={`synapse-header is-phone-header${inChat ? " is-chat-header" : " is-page-header"}${scrolled ? " is-scrolled" : ""}`}>
+        <div className="phone-header-side">
+          {inChat && onOpenMobileNav && (
+            <button type="button" className="phone-header-btn" onClick={onOpenMobileNav} aria-label="Chat history">
+              <PanelLeft size={22} strokeWidth={1.8} />
+            </button>
+          )}
+        </div>
+        <div className="phone-header-title" aria-hidden={!inChat && !scrolled}>
+          {title && (inChat ? <h1>{title}</h1> : <strong>{title}</strong>)}
+        </div>
+        <div className="phone-header-side is-end">
+          {inChat ? (
+            <>
+              <button type="button" className="phone-header-btn" onClick={onOpenVoice} aria-label="Talk to Iris">
+                <AudioLines size={21} strokeWidth={1.8} />
+              </button>
+              {onNewChat && (
+                <button type="button" className="phone-header-btn" onClick={onNewChat} aria-label="New chat">
+                  <SquarePen size={21} strokeWidth={1.8} />
+                </button>
+              )}
+            </>
+          ) : onAdd && (
+            <button type="button" className="phone-header-btn is-add" onClick={onAdd} aria-label="Add">
+              <Plus size={24} strokeWidth={2} />
+            </button>
+          )}
+        </div>
+      </header>
+    );
+  }
   return (
     <header className={`synapse-header${inChat ? "" : " is-page-header"}`}>
       {onOpenMobileNav && (

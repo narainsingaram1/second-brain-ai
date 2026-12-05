@@ -16,6 +16,8 @@ import { ChatWorkspace } from "./components/ChatWorkspace";
 import { Sidebar } from "./components/Sidebar";
 import { ChatHistoryRail } from "./components/ChatHistoryRail";
 import { TopHeader } from "./components/TopHeader";
+import { MobileTabBar } from "./components/MobileTabBar";
+import { haptic } from "./utils/haptics";
 import "./taskMatrix.css";
 import "./academic.css";
 import "./health.css";
@@ -102,6 +104,8 @@ export const App: React.FC = () => {
     document.querySelectorAll('meta[name="theme-color"]').forEach(el => {
       el.setAttribute("content", theme === "dark" ? "#0a0a0a" : "#fafafa");
     });
+    // Home-screen app: light text over the dark theme, dark text over the light one.
+    document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute("content", theme === "dark" ? "black-translucent" : "default");
   }, [theme]);
   /**
    * The cached copy on screen while the cloud copy loads (hosted accounts). Saves and cloud refreshes wait until
@@ -120,7 +124,12 @@ export const App: React.FC = () => {
   }, []);
   useEffect(() => {
     if (!isNarrow) setMobileNavOpen(false);
+    // Phone layout styles (also for dialogs, which render outside the app root) hang off this class.
+    document.documentElement.classList.toggle("is-phone", isNarrow);
   }, [isNarrow]);
+  /** Phone layout: the page has scrolled under the header, which then shows the page's title in small type. */
+  const [pageScrolled, setPageScrolled] = useState(false);
+  useEffect(() => setPageScrolled(false), [activeTab]);
   useEffect(() => {
     if (!mobileNavOpen) return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -134,7 +143,12 @@ export const App: React.FC = () => {
   const [chatLaunchError, setChatLaunchError] = useState("");
   useEffect(() => {
     const viewport = window.visualViewport;
-    const resize = () => document.documentElement.style.setProperty("--app-viewport-height", `${viewport?.height || window.innerHeight}px`);
+    const resize = () => {
+      const height = viewport?.height || window.innerHeight;
+      document.documentElement.style.setProperty("--app-viewport-height", `${height}px`);
+      // The on-screen keyboard shrinks the visual viewport; the tab bar steps aside while it is up.
+      document.documentElement.classList.toggle("keyboard-open", window.innerHeight - height > 120);
+    };
     resize();
     viewport?.addEventListener("resize", resize);
     window.addEventListener("resize", resize);
@@ -1200,6 +1214,16 @@ export const App: React.FC = () => {
   const chatTitle = isChatTab && chatMessages.some(message => message.role === "user")
     ? (!conversation.temporary && state.conversations?.find(thread => thread.id === (conversation.openId || state.conversationId))?.aiTitle) || conversationTitle(chatMessages)
     : undefined;
+  const showQuickAdd = !isChatTab && activeTab !== "settings" && !activeTab.startsWith("workspace");
+  /** Phone header "+": the page's own kind of record, or the full menu where there is no single obvious one. */
+  const phoneAdd = !showQuickAdd ? undefined : () => {
+    haptic();
+    if (activeTab === "tasks") openNewTask();
+    else if (activeTab === "habits") openNewHabit();
+    else if (activeTab === "events") openNewEvent();
+    else if (activeTab === "knowledge") window.dispatchEvent(new Event("synapse-new-note"));
+    else setIsQuickAddMenuOpen(true);
+  };
   const workspaceTitle = activeTab.startsWith("workspace:")
     ? state.workspaces?.find(workspace => workspace.id === activeTab.slice(10))?.name || "Workspaces"
     : activeTab.startsWith("workspace") ? "Workspaces" : undefined;
@@ -1244,10 +1268,18 @@ export const App: React.FC = () => {
           onOpenAuth={openAuth}
           onOpenNotifications={openAuditLog}
           onOpenMobileNav={openMobileNav}
+          phone={isNarrow}
+          scrolled={pageScrolled}
+          onNewChat={stableNewChat}
+          onAdd={phoneAdd}
         />
 
         {/* Main Content Viewport */}
-        <main id="main-content" className={`workspace-main flex-1 min-h-0 w-full ${isChatTab ? "flex flex-col overflow-hidden" : "overflow-y-auto"}`}>
+        <main id="main-content" className={`workspace-main flex-1 min-h-0 w-full ${isChatTab ? "flex flex-col overflow-hidden" : "overflow-y-auto"}`}
+          onScroll={isNarrow && !isChatTab ? event => {
+            const past = event.currentTarget.scrollTop > 44;
+            if (past !== pageScrolled) setPageScrolled(past);
+          } : undefined}>
           {isChatTab ? (
             <ChatWorkspace conversation={conversation} state={state} messages={chatMessages} onSaveNote={handleSaveKnowledge} onOpenSettings={openChatSettings} externalError={chatLaunchError} voiceOpen={isVoiceOpen} onOpenVoice={openVoice} />
           ) : (
@@ -1381,7 +1413,10 @@ export const App: React.FC = () => {
       {/* ========================================================= */}
       {/* FLOATING BOTTOM "+ Add" BUTTON (Tabs other than Home)     */}
       {/* ========================================================= */}
-      {!isChatTab && activeTab !== "home" && activeTab !== "settings" && !activeTab.startsWith("workspace") && (
+      {showQuickAdd && isNarrow && isQuickAddMenuOpen && (
+        <div className="quick-add-sheet-backdrop" role="presentation" onClick={() => setIsQuickAddMenuOpen(false)} />
+      )}
+      {showQuickAdd && (
         <div className="quick-add-dock fixed bottom-6 right-6 z-30 flex flex-col items-end">
           {/* Quick Pop-up Menu */}
           {isQuickAddMenuOpen && (
@@ -1617,6 +1652,20 @@ export const App: React.FC = () => {
             }
           />
         </Suspense>
+      )}
+
+      {isNarrow && (
+        <MobileTabBar
+          activeTab={activeTab}
+          onSelect={tab => { setIsQuickAddMenuOpen(false); setActiveTab(tab); }}
+          onPrefetch={prefetchPage}
+          workspaces={state.workspaces || EMPTY_ARRAY}
+          theme={state.theme}
+          onToggleTheme={handleToggleTheme}
+          onOpenActivity={openAuditLog}
+          onOpenSettings={openDefaultSettings}
+          onOpenAccount={openAuth}
+        />
       )}
 
       <RecordingPill

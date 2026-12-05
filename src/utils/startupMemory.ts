@@ -21,7 +21,11 @@ export function rememberTab(tab: string) {
 
 /** Applies the last theme right away, because the saved one only arrives with the user's data. */
 export function applyRememberedTheme() {
-  try { document.documentElement.classList.toggle("dark", localStorage.getItem(THEME_KEY) !== "light"); } catch { document.documentElement.classList.add("dark"); }
+  let dark = true;
+  try { dark = localStorage.getItem(THEME_KEY) !== "light"; } catch { /* Default theme. */ }
+  document.documentElement.classList.toggle("dark", dark);
+  // A home-screen app reads its status bar style as it opens: light text for the dark theme, dark for the light one.
+  document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]')?.setAttribute("content", dark ? "black-translucent" : "default");
 }
 
 export function rememberTheme(theme: string) {

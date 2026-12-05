@@ -241,6 +241,14 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     onSaveNote(note);
     setSelectedNote(note);
   };
+  // The phone layout's header "+" creates a note in whatever folder is open here.
+  const createNoteRef = useRef(createNote);
+  createNoteRef.current = createNote;
+  useEffect(() => {
+    const onNew = () => createNoteRef.current();
+    window.addEventListener("synapse-new-note", onNew);
+    return () => window.removeEventListener("synapse-new-note", onNew);
+  }, []);
 
   /** A new note that starts recording as soon as it opens. */
   const [recordOnOpen, setRecordOnOpen] = useState<string | null>(null);
