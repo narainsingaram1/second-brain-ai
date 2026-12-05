@@ -36,14 +36,11 @@ html.is-phone .workspace-main { overscroll-behavior-y: contain; -webkit-overflow
    are pinned to the visible area instead (App.tsx tracks it in --vv-top and --app-viewport-height), and the document
    itself never scrolls, so the header stays put and the field being typed in sits right above the keyboard. */
 html.is-phone, html.is-phone body { height: 100%; overflow: hidden; }
-html.is-phone .synapse-app {
-  position: fixed;
-  top: var(--vv-top, 0px);
-  left: 0;
-  right: 0;
-  height: var(--app-viewport-height, 100dvh);
-}
-html.is-phone :is(.workspace-overlay, .nx-overlay, .ws-overlay, .record-overlay, .msheet-backdrop) {
+html.is-phone .synapse-app { position: fixed; inset: 0; height: auto; }
+html.is-phone :is(.workspace-overlay, .nx-overlay, .ws-overlay, .record-overlay, .msheet-backdrop) { inset: 0; height: auto; }
+/* Only while typing does the app follow the measured visible area: at rest it simply fills the screen, so a
+   mis-measured viewport (iOS home-screen apps report one now and then) can never leave a gap at the bottom. */
+html.is-phone.keyboard-open :is(.synapse-app, .workspace-overlay, .nx-overlay, .ws-overlay, .record-overlay, .msheet-backdrop) {
   top: var(--vv-top, 0px);
   bottom: auto;
   height: var(--app-viewport-height, 100dvh);
