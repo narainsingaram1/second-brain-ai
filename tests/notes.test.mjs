@@ -428,6 +428,179 @@ test('paragraph and heading indentation round-trips in Tiptap Markdown and sourc
   assert.equal(tabOutdent.selectionStart, 0);
 });
 
+test('bullet, ordered, and task lists follow indentation in Markdown and editor commands', async () => {
+  const {
+    CommandManager,
+    extensions: coreExts,
+    getExtensionField,
+    getSchema,
+    resolveExtensions,
+    sortExtensions,
+  } = await import('@tiptap/core');
+  const { EditorState, TextSelection } = await import('@tiptap/pm/state');
+
+  // 1. Markdown round-trip with indented bullet, ordered, and task lists (plus nested items).
+  const md = [
+    'Discreteness',
+    '',
+    '\u2003Discrete: description',
+    '',
+    '\u2003\u2003Examples:',
+    '',
+    '\u2003\u2003- Chess',
+    '\u2003\u2003  - 8x8 board',
+    '\u2003\u2003- Go',
+    '',
+    '\u2003\u20031. First',
+    '\u2003\u20032. Second',
+    '',
+    '\u2003- [ ] Todo',
+    '\u2003  - [x] Done',
+    '',
+    '- Unindented bullet',
+  ].join('\n');
+
+  const parsed = manager.parse(md);
+  assert.equal(parsed.content[3].type, 'bulletList');
+  assert.equal(parsed.content[3].attrs.indent, 2);
+  assert.equal(parsed.content[3].content[0].content[0].attrs?.indent ?? 0, 0);
+  assert.equal(parsed.content[3].content[0].content[1].type, 'bulletList');
+  assert.equal(parsed.content[3].content[0].content[1].attrs?.indent ?? 0, 0);
+  assert.equal(parsed.content[4].type, 'orderedList');
+  assert.equal(parsed.content[4].attrs.indent, 2);
+  assert.equal(parsed.content[5].type, 'taskList');
+  assert.equal(parsed.content[5].attrs.indent, 1);
+  assert.equal(parsed.content[6].type, 'bulletList');
+  assert.equal(parsed.content[6].attrs?.indent ?? 0, 0);
+
+  const serialized = manager.serialize(parsed);
+  assert.deepEqual(manager.parse(serialized), parsed);
+
+  // 2. Input rules (- , 1. , [ ] ) preserve paragraph indent on the created list and reset inner paragraph indent.
+  const exts = [coreExts.Commands, ...noteExtensions()];
+  const schema = getSchema(exts);
+  const resolved = sortExtensions(resolveExtensions(exts));
+
+  const runListInputRule = (extName, typedText, indent, prevBlocks = []) => {
+    const p = schema.node('paragraph', { indent }, [schema.text(typedText)]);
+    const doc = schema.node('doc', null, [...prevBlocks, p]);
+    const cursorPos = doc.content.size - 1;
+    const state = EditorState.create({ doc, selection: TextSelection.create(doc, cursorPos) });
+    const ext = resolved.find(e => e.name === extName);
+    const rules = ext.config.addInputRules.call({ name: extName, type: schema.nodes[extName], options: ext.options });
+    const match = rules[0].find.exec(typedText);
+    assert.ok(match, `expected input rule match for ${typedText}`);
+    const tr = state.tr;
+    const chainState = new Proxy(state, { get: (target, prop) => (prop === 'tr' ? tr : target[prop]) });
+    rules[0].handler({ state: chainState, range: { from: cursorPos - typedText.length, to: cursorPos }, match });
+    return state.apply(tr).doc.toJSON();
+  };
+
+  // Unindented list before an indented paragraph must stay separate rather than swallowing the indented bullet.
+  const unindentedList = schema.node('bulletList', null, [
+    schema.node('listItem', null, [schema.node('paragraph', null, [schema.text('top')])]),
+  ]);
+  const bulletFromInput = runListInputRule('bulletList', '- ', 2, [unindentedList]);
+  assert.equal(bulletFromInput.content.length, 2);
+  assert.equal(bulletFromInput.content[0].attrs?.indent ?? 0, 0);
+  assert.equal(bulletFromInput.content[1].type, 'bulletList');
+  assert.equal(bulletFromInput.content[1].attrs.indent, 2);
+  assert.equal(bulletFromInput.content[1].content[0].content[0].attrs?.indent ?? 0, 0);
+
+  const orderedFromInput = runListInputRule('orderedList', '1. ', 2);
+  assert.equal(orderedFromInput.content[0].type, 'orderedList');
+  assert.equal(orderedFromInput.content[0].attrs.indent, 2);
+  assert.equal(orderedFromInput.content[0].content[0].content[0].attrs?.indent ?? 0, 0);
+
+  const taskFromInput = runListInputRule('taskItem', '[ ] ', 1);
+  assert.equal(taskFromInput.content[0].type, 'taskList');
+  assert.equal(taskFromInput.content[0].attrs.indent, 1);
+  assert.equal(taskFromInput.content[0].content[0].content[0].attrs?.indent ?? 0, 0);
+
+  // 3. Toggle, indentNote, outdentNote, and lift preserve list indentation end-to-end.
+  let state = null;
+  const fakeEditor = {
+    isEditable: true,
+    isDestroyed: false,
+    schema,
+    options: { parseOptions: {} },
+    extensionStorage: {},
+    emit: () => {},
+    get state() { return state; },
+    view: { dispatch: tr => { state = state.apply(tr); } },
+    isActive: name => {
+      const { $from } = state.selection;
+      for (let d = $from.depth; d >= 0; d--) {
+        if ($from.node(d).type.name === name) return true;
+      }
+      return false;
+    },
+  };
+  const commandsMap = resolved.reduce((acc, ext) => {
+    const fn = getExtensionField(ext, 'addCommands', { name: ext.name, options: ext.options, storage: {}, editor: fakeEditor, type: schema.nodes[ext.name] });
+    return fn ? { ...acc, ...fn() } : acc;
+  }, {});
+  const plugins = resolved.flatMap(ext => {
+    const fn = getExtensionField(ext, 'addProseMirrorPlugins', { name: ext.name, options: ext.options, storage: {}, editor: fakeEditor, type: schema.nodes[ext.name] });
+    return fn ? fn() : [];
+  });
+  fakeEditor.extensionManager = { commands: commandsMap, plugins, attributes: [], splittableMarks: [], extensions: resolved };
+  const initialDoc = schema.node('doc', null, [schema.node('paragraph', { indent: 2 }, [schema.text('First')])]);
+  state = EditorState.create({ doc: initialDoc, selection: TextSelection.create(initialDoc, 6), plugins });
+  Object.defineProperty(fakeEditor, 'commands', { get: () => new CommandManager({ editor: fakeEditor }).commands });
+  Object.defineProperty(fakeEditor, 'chain', { get: () => () => new CommandManager({ editor: fakeEditor }).chain() });
+  Object.defineProperty(fakeEditor, 'can', { get: () => () => new CommandManager({ editor: fakeEditor }).can() });
+
+  fakeEditor.commands.toggleBulletList();
+  assert.equal(state.doc.child(0).type.name, 'bulletList');
+  assert.equal(state.doc.child(0).attrs.indent, 2);
+
+  fakeEditor.commands.toggleOrderedList();
+  assert.equal(state.doc.child(0).type.name, 'orderedList');
+  assert.equal(state.doc.child(0).attrs.indent, 2);
+
+  fakeEditor.commands.toggleTaskList();
+  assert.equal(state.doc.child(0).type.name, 'taskList');
+  assert.equal(state.doc.child(0).attrs.indent, 2);
+
+  // Outdenting top-level task list reduces indent 2 -> 1, then toggling off keeps indent 1 on paragraph.
+  fakeEditor.commands.outdentNote();
+  assert.equal(state.doc.child(0).attrs.indent, 1);
+  fakeEditor.commands.toggleTaskList();
+  assert.equal(state.doc.child(0).type.name, 'paragraph');
+  assert.equal(state.doc.child(0).attrs.indent, 1);
+
+  // Indenting first bullet item shifts list 1 -> 2; second item nests & un-nests; outdent splits & indent rejoins.
+  fakeEditor.commands.toggleBulletList();
+  fakeEditor.commands.indentNote();
+  assert.equal(state.doc.child(0).attrs.indent, 2);
+
+  fakeEditor.commands.splitListItem('listItem');
+  state = state.apply(state.tr.insertText('Second'));
+  fakeEditor.commands.indentNote();
+  assert.equal(state.doc.child(0).child(0).child(1).type.name, 'bulletList');
+
+  fakeEditor.commands.outdentNote();
+  assert.equal(state.doc.child(0).childCount, 2);
+  assert.equal(state.doc.child(0).attrs.indent, 2);
+
+  fakeEditor.commands.outdentNote();
+  assert.equal(state.doc.child(0).attrs.indent, 2);
+  assert.equal(state.doc.child(1).type.name, 'bulletList');
+  assert.equal(state.doc.child(1).attrs.indent, 1);
+
+  fakeEditor.commands.indentNote();
+  assert.equal(state.doc.child(0).attrs.indent, 2);
+  assert.equal(state.doc.child(0).childCount, 2);
+
+  // Pressing Enter on an empty item inside an indented list exits to a paragraph with the same indent.
+  fakeEditor.commands.splitListItem('listItem');
+  assert.equal(state.doc.child(0).childCount, 3);
+  fakeEditor.commands.liftEmptyBlock();
+  assert.equal(state.doc.child(1).type.name, 'paragraph');
+  assert.equal(state.doc.child(1).attrs.indent, 2);
+});
+
 test('note typography converts arrows, dashes, ellipsis, and symbols outside code', async () => {
   const { getSchema } = await import('@tiptap/core');
   const { EditorState, TextSelection } = await import('@tiptap/pm/state');

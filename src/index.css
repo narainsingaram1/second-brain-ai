@@ -115,9 +115,11 @@
 .note-prose a { color: var(--workspace-accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 
 .note-prose ul, .note-prose ol { padding-left: 1.6em; margin: .7em 0; }
+.note-prose ul[data-indent], .note-prose ol[data-indent] { padding-left: calc(1.6em + var(--note-indent, 0) * 2em); }
 .note-prose ul { list-style-type: disc; } .note-prose ol { list-style-type: decimal; }
 .note-prose li { margin: .2em 0; } .note-prose li p { margin: .12em 0; }
 .note-prose ul[data-type="taskList"] { list-style: none; padding-left: 0; }
+.note-prose ul[data-type="taskList"][data-indent] { padding-left: calc(var(--note-indent, 0) * 2em); }
 .note-prose ul[data-type="taskList"] li { display: flex; align-items: flex-start; gap: 10px; }
 .note-prose ul[data-type="taskList"] li > label { flex: 0 0 auto; display: flex; align-items: center; margin-top: .48em; }
 .note-prose ul[data-type="taskList"] li > div { flex: 1; min-width: 0; }
