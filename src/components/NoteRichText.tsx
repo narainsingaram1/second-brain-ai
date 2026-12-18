@@ -10,7 +10,7 @@ import { imageFilesFrom } from "../utils/imageInput";
 import { prepareNoteImage } from "../utils/noteImages";
 import { storeNoteImage } from "../services/noteImageStore";
 import { createEmptyWhiteboardScene, createWhiteboardId, WHITEBOARD_BLANK_SRC } from "../utils/whiteboard";
-import { ImagePlus, PenTool, Bold, Italic, Strikethrough, Highlighter, Code, SquareCode, List, ListOrdered, CheckSquare, IndentIncrease, IndentDecrease, Table, Quote, Minus, Undo2, Redo2, Link2, Unlink, RemoveFormatting, AtSign, Sigma, Trash2 } from "lucide-react";
+import { ImagePlus, PenTool, Bold, Italic, Strikethrough, Highlighter, Code, SquareCode, List, ListOrdered, CheckSquare, IndentIncrease, IndentDecrease, Table, Quote, Minus, Undo2, Redo2, Link2, Unlink, RemoveFormatting, AtSign, Sigma, Trash2, MoreHorizontal, ChevronDown } from "lucide-react";
 import type { BrainState, WhiteboardScene } from "../types";
 import { detectMentionTrigger, type LinkCandidate, type LinkTargetType } from "../utils/noteLinks";
 import { containsMath, extractMarkdownFromClipboardHtml, normalizeMathMarkdown } from "../utils/math";
@@ -146,11 +146,13 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
   const [mathLatex, setMathLatex] = useState("");
   const [mathDisplay, setMathDisplay] = useState(false);
   const [tableOpen, setTableOpen] = useState(false);
+  const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [tableHover, setTableHover] = useState<{ rows: number; cols: number }>({ rows: 3, cols: 3 });
   const editorRef = useRef<Editor | null>(null);
   const [annotating, setAnnotating] = useState<AnnotateDetail | null>(null);
   const [activeBoard, setActiveBoard] = useState<OpenWhiteboardDetail | null>(null);
   const [imageError, setImageError] = useState("");
+  const mentionOpenRef = useRef(false);
   const [mentionState, setMentionState] = useState<{
     trigger: "[[" | "@";
     query: string;
@@ -168,15 +170,22 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
   readOnlyRef.current = readOnly;
 
   const updateMentionFromEditor = (instance: Editor) => {
-    if (readOnlyRef.current || !instance.isEditable) { setMentionState(null); return; }
+    const clear = () => {
+      if (mentionOpenRef.current) {
+        mentionOpenRef.current = false;
+        setMentionState(null);
+      }
+    };
+    if (readOnlyRef.current || !instance.isEditable) { clear(); return; }
     const { selection } = instance.state;
-    if (!selection.empty) { setMentionState(null); return; }
+    if (!selection.empty) { clear(); return; }
     const { $from } = selection;
-    if ($from.parent.type.spec.code || instance.isActive("code")) { setMentionState(null); return; }
+    if ($from.parent.type.spec.code || instance.isActive("code")) { clear(); return; }
     const textBefore = $from.parent.textBetween(0, $from.parentOffset, "\n", "\0");
     const detected = detectMentionTrigger(textBefore);
-    if (!detected) { setMentionState(null); return; }
+    if (!detected) { clear(); return; }
     const coords = instance.view.coordsAtPos($from.pos);
+    mentionOpenRef.current = true;
     setMentionState({
       trigger: detected.trigger,
       query: detected.query,
@@ -287,6 +296,7 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
     } else {
       chain.insertContent([{ type: "recordLink", attrs: nodeAttrs }, { type: "text", text: " " }]).run();
     }
+    mentionOpenRef.current = false;
     setMentionState(null);
   };
   useImperativeHandle(ref, () => ({
@@ -311,18 +321,20 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
     };
   }, [editor]);
   useEffect(() => {
-    if (!tableOpen) return;
+    if (!tableOpen && !moreToolsOpen) return;
     const close = (event: Event) => {
       if (event instanceof KeyboardEvent) {
-        if (event.key === "Escape") setTableOpen(false);
-      } else if (!(event.target as Element | null)?.closest?.("[data-table-picker]")) {
-        setTableOpen(false);
+        if (event.key === "Escape") { setTableOpen(false); setMoreToolsOpen(false); }
+      } else {
+        const el = event.target as Element | null;
+        if (!el?.closest?.("[data-table-picker]")) setTableOpen(false);
+        if (!el?.closest?.("[data-more-tools]")) setMoreToolsOpen(false);
       }
     };
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", close);
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
-  }, [tableOpen]);
+  }, [tableOpen, moreToolsOpen]);
   useEffect(() => {
     // Echoes of our own autosave never reparse the document or move the cursor.
     if (editor && content !== publishedRef.current) {
@@ -333,18 +345,29 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
     }
     if (editor && content.includes("data:image/")) void externalizeImages(editor);
   }, [editor, content]);
-  const state = useEditorState({ editor, selector: ({ editor: e }) => e ? {
-    bold: e.isActive("bold"), italic: e.isActive("italic"), strike: e.isActive("strike"), highlight: e.isActive("highlight"),
-    code: e.isActive("code"), codeBlock: e.isActive("codeBlock"), bullet: e.isActive("bulletList"), ordered: e.isActive("orderedList"),
-    task: e.isActive("taskList"), quote: e.isActive("blockquote"), link: e.isActive("link"), table: e.isActive("table"),
-    heading: [1, 2, 3].find(level => e.isActive("heading", { level })) || 0,
-    undo: e.can().undo(), redo: e.can().redo(),
-  } : null });
+  const state = useEditorState({
+    editor,
+    selector: ({ editor: e }) => e ? {
+      bold: e.isActive("bold"), italic: e.isActive("italic"), strike: e.isActive("strike"), highlight: e.isActive("highlight"),
+      code: e.isActive("code"), codeBlock: e.isActive("codeBlock"), bullet: e.isActive("bulletList"), ordered: e.isActive("orderedList"),
+      task: e.isActive("taskList"), quote: e.isActive("blockquote"), link: e.isActive("link"), table: e.isActive("table"),
+      heading: [1, 2, 3].find(level => e.isActive("heading", { level })) || 0,
+      undo: e.can().undo(), redo: e.can().redo(),
+    } : null,
+    equalityFn: (a, b) => {
+      if (a === b) return true;
+      if (!a || !b) return false;
+      return a.bold === b.bold && a.italic === b.italic && a.strike === b.strike && a.highlight === b.highlight
+        && a.code === b.code && a.codeBlock === b.codeBlock && a.bullet === b.bullet && a.ordered === b.ordered
+        && a.task === b.task && a.quote === b.quote && a.link === b.link && a.table === b.table
+        && a.heading === b.heading && a.undo === b.undo && a.redo === b.redo;
+    },
+  });
   if (!editor) return <div className="min-h-[420px]" />;
   const tool = (label: string, Icon: typeof Bold, action: () => void, active = false, disabled = false) => (
     <button key={label} type="button" title={label} aria-label={label} aria-pressed={active} disabled={disabled}
       onMouseDown={e => e.preventDefault()} onClick={action} className="note-tool">
-      <Icon size={16} strokeWidth={1.8} />
+      <Icon size={14.5} strokeWidth={1.85} />
     </button>
   );
   const insertWhiteboard = () => {
@@ -372,27 +395,31 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
     {!readOnly && <>
       <div className="note-format-shell">
         <div className="note-format-bar" role="toolbar" aria-label="Text formatting">
-          <select aria-label="Text style" value={state?.heading || 0} onChange={e => {
-            const level = Number(e.target.value) as 0 | 1 | 2 | 3;
-            if (level) editor.chain().focus().setHeading({ level }).run();
-            else editor.chain().focus().setParagraph().run();
-          }} className="note-style-select">
-            <option value="0">Text</option><option value="1">Heading 1</option><option value="2">Heading 2</option><option value="3">Heading 3</option>
-          </select>
+          <label className="note-style-wrap">
+            <span className="note-style-label">
+              {state?.heading === 1 ? "H1" : state?.heading === 2 ? "H2" : state?.heading === 3 ? "H3" : "Text"}
+              <ChevronDown size={12} aria-hidden="true" />
+            </span>
+            <select aria-label="Text style" value={state?.heading || 0} onChange={e => {
+              const level = Number(e.target.value) as 0 | 1 | 2 | 3;
+              if (level) editor.chain().focus().setHeading({ level }).run();
+              else editor.chain().focus().setParagraph().run();
+            }} className="note-style-select">
+              <option value="0">Text</option><option value="1">Heading 1</option><option value="2">Heading 2</option><option value="3">Heading 3</option>
+            </select>
+          </label>
           {divider}
           {tool("Bold (⌘/Ctrl+B)", Bold, () => { editor.chain().focus().toggleBold().run(); }, state?.bold)}
           {tool("Italic (⌘/Ctrl+I)", Italic, () => { editor.chain().focus().toggleItalic().run(); }, state?.italic)}
           {tool("Strikethrough", Strikethrough, () => { editor.chain().focus().toggleStrike().run(); }, state?.strike)}
           {tool("Highlight (⌘/Ctrl+Shift+H)", Highlighter, () => { editor.chain().focus().toggleHighlight().run(); }, state?.highlight)}
           {tool("Inline code", Code, () => { editor.chain().focus().toggleCode().run(); }, state?.code)}
-          {tool("Add or edit link", Link2, () => { setMathOpen(false); setTableOpen(false); setLinkUrl(editor.getAttributes("link").href || ""); setLinkError(""); setLinkOpen(!linkOpen); }, state?.link)}
+          {tool("Add or edit link", Link2, () => { setMathOpen(false); setTableOpen(false); setMoreToolsOpen(false); setLinkUrl(editor.getAttributes("link").href || ""); setLinkError(""); setLinkOpen(!linkOpen); }, state?.link)}
           {state?.link && tool("Remove link", Unlink, () => { editor.chain().focus().extendMarkRange("link").unsetLink().run(); })}
           {divider}
           {tool("Bullet list", List, () => { editor.chain().focus().toggleBulletList().run(); }, state?.bullet)}
           {tool("Numbered list", ListOrdered, () => { editor.chain().focus().toggleOrderedList().run(); }, state?.ordered)}
           {tool("Checklist", CheckSquare, () => { editor.chain().focus().toggleTaskList().run(); }, state?.task)}
-          {tool("Indent (Tab)", IndentIncrease, () => { editor.chain().focus().indentNote().run(); })}
-          {tool("Outdent (Shift+Tab)", IndentDecrease, () => { editor.chain().focus().outdentNote().run(); })}
           {divider}
           <div className="relative" data-table-picker>
             <button
@@ -405,12 +432,13 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
               onClick={() => {
                 setLinkOpen(false);
                 setMathOpen(false);
+                setMoreToolsOpen(false);
                 setTableHover({ rows: 3, cols: 3 });
                 setTableOpen(!tableOpen);
               }}
               className="note-tool"
             >
-              <Table size={16} strokeWidth={1.8} />
+              <Table size={14.5} strokeWidth={1.85} />
             </button>
             {tableOpen && (
               <div className="note-table-popover" role="dialog" aria-label="Insert table">
@@ -441,9 +469,6 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
               </div>
             )}
           </div>
-          {tool("Quote", Quote, () => { editor.chain().focus().toggleBlockquote().run(); }, state?.quote)}
-          {tool("Code block", SquareCode, () => { editor.chain().focus().toggleCodeBlock().run(); }, state?.codeBlock)}
-          {tool("Divider", Minus, () => { editor.chain().focus().setHorizontalRule().run(); })}
           {tool("Insert image (or paste / drop one)", ImagePlus, () => fileInput.current?.click())}
           {tool("Insert whiteboard (Apple Pencil / drawing)", PenTool, insertWhiteboard)}
           {tool("Insert LaTeX math equation ($...$ / $$...$$)", Sigma, () => {
@@ -451,6 +476,7 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
             const selected = empty ? "" : editor.state.doc.textBetween(from, to, "\n").trim();
             setLinkOpen(false);
             setTableOpen(false);
+            setMoreToolsOpen(false);
             setMathLatex(selected);
             setMathDisplay(selected.includes("\n"));
             setMathOpen(!mathOpen);
@@ -461,8 +487,44 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
             const needSpace = textBefore.length > 0 && !/[\s(\[{"']$/.test(textBefore);
             editor.chain().focus().insertContent(needSpace ? " @" : "@").run();
           })}
+          <div className="relative" data-more-tools>
+            <button
+              type="button"
+              title="More formatting"
+              aria-label="More formatting"
+              aria-expanded={moreToolsOpen}
+              onMouseDown={e => e.preventDefault()}
+              onClick={() => { setTableOpen(false); setLinkOpen(false); setMathOpen(false); setMoreToolsOpen(v => !v); }}
+              className="note-tool"
+            >
+              <MoreHorizontal size={15} strokeWidth={1.85} />
+            </button>
+            {moreToolsOpen && (
+              <div className="note-more-tools-pop" role="menu">
+                <button type="button" role="menuitem" onMouseDown={e => e.preventDefault()} onClick={() => { editor.chain().focus().toggleBlockquote().run(); setMoreToolsOpen(false); }}>
+                  <Quote size={14} /><span>Quote</span>
+                </button>
+                <button type="button" role="menuitem" onMouseDown={e => e.preventDefault()} onClick={() => { editor.chain().focus().toggleCodeBlock().run(); setMoreToolsOpen(false); }}>
+                  <SquareCode size={14} /><span>Code block</span>
+                </button>
+                <button type="button" role="menuitem" onMouseDown={e => e.preventDefault()} onClick={() => { editor.chain().focus().setHorizontalRule().run(); setMoreToolsOpen(false); }}>
+                  <Minus size={14} /><span>Divider</span>
+                </button>
+                <div className="note-menu-sep" />
+                <button type="button" role="menuitem" onMouseDown={e => e.preventDefault()} onClick={() => { editor.chain().focus().indentNote().run(); setMoreToolsOpen(false); }}>
+                  <IndentIncrease size={14} /><span>Indent</span>
+                </button>
+                <button type="button" role="menuitem" onMouseDown={e => e.preventDefault()} onClick={() => { editor.chain().focus().outdentNote().run(); setMoreToolsOpen(false); }}>
+                  <IndentDecrease size={14} /><span>Outdent</span>
+                </button>
+                <div className="note-menu-sep" />
+                <button type="button" role="menuitem" onMouseDown={e => e.preventDefault()} onClick={() => { editor.chain().focus().unsetAllMarks().clearNodes().run(); setMoreToolsOpen(false); }}>
+                  <RemoveFormatting size={14} /><span>Clear formatting</span>
+                </button>
+              </div>
+            )}
+          </div>
           {divider}
-          {tool("Clear formatting", RemoveFormatting, () => { editor.chain().focus().unsetAllMarks().clearNodes().run(); })}
           {tool("Undo", Undo2, () => { editor.chain().focus().undo().run(); }, false, !state?.undo)}
           {tool("Redo", Redo2, () => { editor.chain().focus().redo().run(); }, false, !state?.redo)}
         </div>

@@ -349,15 +349,22 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   }, [title, folderId, tags, pinned, favorite]);
 
   const titleField = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
+  const fitTitle = useCallback(() => {
     const field = titleField.current;
     if (!field) return;
-    const fit = () => { field.style.height = "auto"; field.style.height = `${field.scrollHeight}px`; };
-    fit();
-    const observer = new ResizeObserver(fit);
+    field.style.height = "auto";
+    field.style.height = `${field.scrollHeight}px`;
+  }, []);
+  useLayoutEffect(() => {
+    fitTitle();
+  }, [title, fitTitle]);
+  useEffect(() => {
+    const field = titleField.current;
+    if (!field) return;
+    const observer = new ResizeObserver(fitTitle);
     observer.observe(field.parentElement || field);
     return () => observer.disconnect();
-  }, [title]);
+  }, [fitTitle]);
   const handleTitleChange = (val: string) => {
     setTitle(val);
     triggerAutoSave(val, currentContent(), folderId, tags, pinned, favorite);
@@ -562,6 +569,18 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     [mode, handleContentChange],
   );
 
+  const folderOptions = useMemo(
+    () =>
+      folders
+        .map((f) => ({ id: f.id, label: folderPath(folders, f.id).map((p) => p.name).join(" / ") }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [folders],
+  );
+  const activeFolderLabel = useMemo(
+    () => (folderId ? folderOptions.find((f) => f.id === folderId)?.label || "No folder" : "No folder"),
+    [folderId, folderOptions],
+  );
+
   const editorView = (
     <div
       ref={editorRootRef}
@@ -581,20 +600,20 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           </button>
           <label className="note-folder-select" title="Move to folder">
             <FolderIcon size={14} aria-hidden="true" />
+            <span className="note-folder-label">
+              <span className="note-folder-name">{activeFolderLabel}</span>
+              <ChevronDown size={13} aria-hidden="true" />
+            </span>
             <select
               aria-label="Note folder"
               value={folderId || ""}
               onChange={(e) => handleFolderChange(e.target.value ? e.target.value : null)}
             >
               <option value="">No folder</option>
-              {folders
-                .map((f) => ({ id: f.id, label: folderPath(folders, f.id).map((p) => p.name).join(" / ") }))
-                .sort((a, b) => a.label.localeCompare(b.label))
-                .map((f) => (
-                  <option key={f.id} value={f.id}>{f.label}</option>
-                ))}
+              {folderOptions.map((f) => (
+                <option key={f.id} value={f.id}>{f.label}</option>
+              ))}
             </select>
-            <ChevronDown size={13} aria-hidden="true" />
           </label>
           {(pinned || favorite) && (
             <span className="note-bar-flags">
@@ -818,9 +837,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           {pane === "transcript" && hasTranscript ? (
             <TranscriptView transcript={note.transcript!} durationSec={note.recording?.durationSec} generating={generating} onRegenerate={regenerate} onDelete={deleteTranscript} />
           ) : <>
-          {mode === "write" && !generating && autocompleteEnabled && autocompleteKey && (
-            <div className="note-reading-controls"><span role="status">{autocompleteLabel}</span></div>
-          )}
           {generating && <div className="note-reading-controls"><span role="status">Generating notes…</span></div>}
           <div className={`note-content-workspace flex-1 min-h-[260px] sm:min-h-[450px] ${generating ? "note-generating" : ""}`} aria-busy={generating || undefined}>
             {mode === "source" ? <textarea
@@ -889,7 +905,17 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             />
           )}
 
-          <div className="note-editor-footer"><span>{words} words · {prose.length.toLocaleString()} characters · {readTime || 1} min read</span><span>{isFullscreen ? "Esc to exit full screen" : "Saved automatically"}</span></div>
+          <div className="note-editor-footer">
+            <span>{words} words · {prose.length.toLocaleString()} characters · {readTime || 1} min read</span>
+            <span className="note-footer-right">
+              {mode === "write" && !generating && autocompleteEnabled && autocompleteKey && (
+                <span className={`note-footer-ac ${autocompleteStatus === "loading" || autocompleteStatus === "ready" ? "is-active" : ""}`} role="status">
+                  {autocompleteLabel}
+                </span>
+              )}
+              <span>{isFullscreen ? "Esc to exit full screen" : "Saved automatically"}</span>
+            </span>
+          </div>
         </div>
 
         {contextOpen && brainState && (

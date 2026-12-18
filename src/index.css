@@ -29,28 +29,75 @@
 .note-reading-controls > span::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: var(--workspace-success); }
 .note-reading-controls label { display: flex; align-items: center; gap: 8px; }
 .note-reading-controls select { background: transparent; padding: 4px 6px; border: 1px solid var(--note-line); border-radius: 7px; color: var(--note-ink); }
-.note-format-shell { position: sticky; top: 60px; z-index: 15; display: flex; flex-direction: column; gap: 6px; margin-bottom: 24px; }
+.note-format-shell {
+  position: sticky;
+  top: 48px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 18px;
+  background: var(--workspace-canvas);
+  padding: 2px 0 8px;
+}
 .note-format-bar {
-  display: flex; flex-wrap: wrap; align-items: center; gap: 2px;
-  padding: 5px 6px;
-  border: 1px solid var(--note-line);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--workspace-panel) 90%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 2px 10px -4px rgb(0 0 0 / .07);
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 0 8px;
+  border: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--note-line) 58%, transparent);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 .dark .note-format-bar {
-  background: color-mix(in srgb, var(--workspace-panel) 90%, transparent);
-  box-shadow: 0 8px 24px -10px rgb(0 0 0 / .5);
+  background: transparent;
+  box-shadow: none;
 }
-.note-tool { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 7px; color: var(--note-muted); transition: background .12s, color .12s; }
+.note-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  color: var(--note-muted);
+  transition: background .1s, color .1s;
+}
 .note-tool:hover { background: var(--workspace-hover); color: var(--workspace-ink); }
-.note-tool[aria-pressed="true"] { background: var(--workspace-tint); color: var(--workspace-accent); }
-.note-tool:disabled { opacity: .28; cursor: default; }
-.note-tool-divider { width: 1px; height: 16px; background: var(--note-line); margin-inline: 4px; }
-.note-style-select { max-width: 112px; height: 30px; background: transparent; font-size: 12.5px; font-weight: 500; padding: 0 6px; border: 0; border-radius: 7px; color: var(--note-ink); cursor: pointer; }
-.note-style-select:hover { background: var(--workspace-hover); }
+.note-tool[aria-pressed="true"] { background: var(--workspace-tint); color: var(--workspace-ink); }
+.note-tool:disabled { opacity: .26; cursor: default; }
+.note-tool-divider { width: 1px; height: 14px; flex-shrink: 0; background: color-mix(in srgb, var(--note-line) 75%, transparent); margin-inline: 5px; }
+.note-style-wrap { position: relative; display: inline-flex; align-items: center; flex-shrink: 0; height: 28px; cursor: pointer; }
+.note-style-label {
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 7px;
+  border-radius: 6px; font-size: 12.5px; font-weight: 500; color: var(--workspace-secondary); white-space: nowrap;
+  transition: background .1s, color .1s;
+}
+.note-style-wrap:hover .note-style-label { background: var(--workspace-hover); color: var(--workspace-ink); }
+.note-style-label svg { color: var(--note-muted); }
+.note-style-select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.note-more-tools-pop {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 30;
+  width: 190px; padding: 4px;
+  border: 1px solid var(--workspace-line-strong); border-radius: 10px;
+  background: var(--workspace-panel);
+  box-shadow: 0 16px 36px -12px rgb(0 0 0 / .42);
+  animation: note-menu-in 120ms var(--ease, ease);
+}
+.note-more-tools-pop button {
+  display: flex; align-items: center; gap: 9px; width: 100%; height: 30px; padding: 0 9px;
+  border-radius: 6px; font-size: 12.5px; color: var(--workspace-secondary); text-align: left;
+}
+.note-more-tools-pop button svg { color: var(--note-muted); flex-shrink: 0; }
+.note-more-tools-pop button:hover { background: var(--workspace-hover); color: var(--workspace-ink); }
+@media (max-width: 640px) {
+  .note-format-bar { overflow-x: auto; scrollbar-width: none; }
+  .note-format-bar::-webkit-scrollbar { display: none; }
+}
 .note-editor select option { color: #0f172a; background: #fff; }
 .dark .note-editor select option { color: #ededed; background: #19191b; }
 .note-tool:focus-visible, .note-editor button:focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: 2px; }
@@ -84,11 +131,9 @@
   width: fit-content; max-width: 100%;
   padding: 4px 6px;
   border: 1px solid var(--note-line);
-  border-radius: 10px;
-  background: color-mix(in srgb, var(--workspace-panel) 94%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  box-shadow: 0 2px 8px -4px rgb(0 0 0 / .08);
+  border-radius: 8px;
+  background: var(--workspace-panel);
+  box-shadow: none;
 }
 .note-table-bar-label { padding: 0 6px; font-size: 11px; font-weight: 600; color: var(--workspace-accent); letter-spacing: .01em; }
 .note-table-bar button {
@@ -108,7 +153,7 @@
 .note-prose [data-indent] { padding-left: calc(var(--note-indent, 0) * 2em); }
 .note-prose > :first-child { margin-top: 0; }
 .note-prose h1, .note-prose h2, .note-prose h3, .note-prose h4, .note-prose h5, .note-prose h6 { line-height: 1.28; font-weight: 600; letter-spacing: -.015em; margin: 1.35em 0 .5em; }
-.note-prose h1, .note-prose h2 { font-family: var(--font-serif); font-weight: 400; }
+.note-prose h1, .note-prose h2 { font-family: var(--font-serif); font-weight: 600; letter-spacing: -0.02em; }
 .note-prose h1 { font-size: 1.85em; } .note-prose h2 { font-size: 1.45em; } .note-prose h3 { font-size: 1.18em; }
 .note-prose strong { font-weight: 600; } .note-prose em { font-style: italic; }
 .note-prose mark { background: #fef08a; color: #422006; padding: .08em .18em; border-radius: 4px; box-decoration-break: clone; }
