@@ -258,8 +258,11 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
     }
   };
 
-  // Counts for filter pills (single pass)
-  const { upcomingCount, inProgressCount, completedCount } = useMemo(() => {
+  // Counts for filter pills and summary (single pass)
+  const { openCount, overdueCount, todayCount, upcomingCount, inProgressCount, completedCount } = useMemo(() => {
+    let open = 0;
+    let overdue = 0;
+    let dueToday = 0;
     let upcoming = 0;
     let inProgress = 0;
     let completed = 0;
@@ -268,28 +271,24 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
       if (status === "completed") {
         completed++;
       } else {
+        open++;
         if (status === "in_progress") inProgress++;
+        if (t.dueDate && t.dueDate < todayStr) overdue++;
+        if (t.dueDate === todayStr) dueToday++;
         if (!t.dueDate || t.dueDate >= todayStr) upcoming++;
       }
     }
-    return { upcomingCount: upcoming, inProgressCount: inProgress, completedCount: completed };
+    return {
+      openCount: open,
+      overdueCount: overdue,
+      todayCount: dueToday,
+      upcomingCount: upcoming,
+      inProgressCount: inProgress,
+      completedCount: completed,
+    };
   }, [tasks, todayStr]);
 
-  // Subtitle courses/categories count
-  const totalSubsectionsCount = useMemo(() => {
-    return sections.reduce(
-      (sum, s) => sum + (subsections[s]?.length || 1),
-      0
-    );
-  }, [sections, subsections]);
-
-  const hasAcademic = sections.some((s) => /academic/i.test(s));
-  const coursesNoun = hasAcademic
-    ? totalSubsectionsCount === 1 ? "course" : "courses"
-    : totalSubsectionsCount === 1 ? "section" : "sections";
-
-  const { sectionCounts, rawBySub, displayedBySub } = useMemo(() => {
-    const secCounts = new Map<string, number>();
+  const { rawBySub, displayedBySub } = useMemo(() => {
     const raw = new Map<string, Task[]>();
     const groupedDisplayed = new Map<string, Task[]>();
     const shouldInclude = (t: Task) => {
@@ -304,7 +303,6 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
       const sec = task.section || "Academic";
       const sub = task.subsection || "General";
       const key = `${sec}::${sub}`;
-      secCounts.set(sec, (secCounts.get(sec) || 0) + 1);
       const rawList = raw.get(key);
       if (rawList) rawList.push(task);
       else raw.set(key, [task]);
@@ -332,12 +330,14 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
       return a.title.localeCompare(b.title);
     };
     for (const list of groupedDisplayed.values()) list.sort(compare);
-    return { sectionCounts: secCounts, rawBySub: raw, displayedBySub: groupedDisplayed };
+    return { rawBySub: raw, displayedBySub: groupedDisplayed };
   }, [tasks, activeFilter, showCompleted, sortBy, todayStr]);
+
+  const allTabCount = showCompleted ? tasks.length : openCount;
 
   return (
     <div
-      className="task-workspace animate-fade-in"
+      className={`task-workspace tl-root animate-fade-in ${viewMode === "calendar" ? "is-calendar" : ""}`}
       style={
         {
           "--task-accent-light": accent.light,
@@ -347,84 +347,157 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
       }
     >
       {/* ========================================================= */}
-      {/* PAGE HEADER: Title, Courses Subtitle, Top Action Buttons  */}
+      {/* PAGE HEADER: Title, Live Summary & Calm Action Controls   */}
       {/* ========================================================= */}
-      <div className="page-heading mb-5">
-        <div>
-          <h1 className="page-title">
-            Tasks
-          </h1>
-          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 font-normal">
-            {tasks.length} {tasks.length === 1 ? "task" : "tasks"} • {totalSubsectionsCount} {coursesNoun}
+      <header className="tl-page-head">
+        <div className="tl-page-title-wrap">
+          <h1 className="page-title">Tasks</h1>
+          <p className="tl-page-summary">
+            <span>{openCount} open</span>
+            {overdueCount > 0 && (
+              <>
+                <span className="tl-dot-sep" aria-hidden="true">·</span>
+                <span className="tl-summary-overdue">{overdueCount} overdue</span>
+              </>
+            )}
+            {todayCount > 0 && (
+              <>
+                <span className="tl-dot-sep" aria-hidden="true">·</span>
+                <span className="tl-summary-today">{todayCount} due today</span>
+              </>
+            )}
+            {completedCount > 0 && (
+              <>
+                <span className="tl-dot-sep" aria-hidden="true">·</span>
+                <span>{completedCount} done</span>
+              </>
+            )}
           </p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
+
+        <div className="tl-page-actions">
           <button
             type="button"
-            className="task-secondary"
+            className="tl-head-btn tl-head-icon-btn"
             onClick={() => setEditor({})}
+            aria-label="Appearance"
+            title="Appearance"
           >
-            <Palette size={16} className="text-zinc-500 dark:text-zinc-400" />
-            <span>Appearance</span>
+            <Palette size={15} />
           </button>
           <button
             type="button"
-            className="task-secondary"
+            className="tl-head-btn"
             onClick={() => {
               setIsAddingSection(true);
               handleViewChange("main");
             }}
           >
-            <FolderPlus size={16} className="text-zinc-500 dark:text-zinc-400" />
-            <span>New section</span>
+            <FolderPlus size={15} />
+            <span>Section</span>
           </button>
           {onAddEvent && (
             <button
               type="button"
-              className="task-secondary"
+              className="tl-head-btn"
               onClick={() => onAddEvent()}
             >
-              <CalendarPlus size={16} className="text-zinc-500 dark:text-zinc-400" />
-              <span>New event</span>
+              <CalendarPlus size={15} />
+              <span>Event</span>
             </button>
           )}
           <button
             type="button"
-            className="workspace-primary"
+            className="workspace-primary tl-primary-btn"
             onClick={() => onAddTask(sections[0] || "Academic")}
           >
-            <Plus size={16} strokeWidth={2.2} />
+            <Plus size={15} strokeWidth={2.4} />
             <span>Add task</span>
           </button>
         </div>
-      </div>
+      </header>
 
       {/* ========================================================= */}
-      {/* VIEW SWITCHER TABS: Sections | Calendar | Checklist       */}
+      {/* UNIFIED TOOLBAR: Views + Filters + Sort + Completed       */}
       {/* ========================================================= */}
-      <div className="mb-5">
-        <div className="segmented" role="group" aria-label="Task view">
-          {(
-            [
-              { id: "main", label: "Sections", Icon: Layers },
-              { id: "calendar", label: "Calendar", Icon: Calendar },
-              { id: "simple", label: "Checklist", Icon: CheckSquare },
-            ] as const
-          ).map(({ id, label, Icon }) => {
-            const isActive = viewMode === id;
-            return (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => handleViewChange(id)}
-              >
-                <Icon size={15} />
-                <span>{label}</span>
-              </button>
-            );
-          })}
+      <div className="tl-topbar">
+        <div className="tl-topbar-left">
+          <div className="segmented tl-view-switch" role="group" aria-label="Task view">
+            {(
+              [
+                { id: "main", label: "Sections", Icon: Layers },
+                { id: "calendar", label: "Calendar", Icon: Calendar },
+                { id: "simple", label: "Checklist", Icon: CheckSquare },
+              ] as const
+            ).map(({ id, label, Icon }) => {
+              const isActive = viewMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => handleViewChange(id)}
+                >
+                  <Icon size={14} />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {viewMode === "main" && (
+            <>
+              <span className="tl-topbar-divider" aria-hidden="true" />
+              <div className="tl-filters" role="group" aria-label="Filter tasks">
+                {([
+                  ["all", "All", allTabCount],
+                  ["upcoming", "Upcoming", upcomingCount],
+                  ["in_progress", "In progress", inProgressCount],
+                  ["completed", "Completed", completedCount],
+                ] as const).map(([id, label, count]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`tl-filter ${count === 0 && activeFilter !== id ? "is-zero" : ""}`}
+                    aria-pressed={activeFilter === id}
+                    onClick={() => setActiveFilter(id)}
+                  >
+                    <span>{label}</span>
+                    <span className="tl-filter-count">{count}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
         </div>
+
+        {viewMode === "main" && (
+          <div className="tl-toolbar-end">
+            <label className="tl-sort">
+              <span className="tl-muted">Sort</span>
+              <span className="tl-sort-value">
+                {sortBy === "dueDate" ? "Due date" : sortBy === "priority" ? "Priority" : sortBy === "status" ? "Status" : "Title"}
+                <ChevronDown size={13} aria-hidden="true" />
+              </span>
+              <select aria-label="Sort tasks by" value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)}>
+                <option value="dueDate">Due date</option>
+                <option value="priority">Priority</option>
+                <option value="status">Status</option>
+                <option value="title">Title</option>
+              </select>
+            </label>
+            <label className="tl-switch">
+              <input
+                type="checkbox"
+                role="switch"
+                checked={showCompleted}
+                onChange={(e) => handleToggleShowCompleted(e.target.checked)}
+              />
+              <span className="tl-switch-track" aria-hidden="true" />
+              <span>Completed</span>
+            </label>
+          </div>
+        )}
       </div>
 
       {/* Main Sections View vs Calendar vs Checklist */}
@@ -457,43 +530,6 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
         />
       ) : (
         <div className="task-sections-container tl">
-          {/* Filters on the left; sort and "show completed" on the right. */}
-          <div className="tl-toolbar">
-            <div className="tl-filters" role="group" aria-label="Filter tasks">
-              {([
-                ["all", "All", tasks.length],
-                ["upcoming", "Upcoming", upcomingCount],
-                ["in_progress", "In progress", inProgressCount],
-                ["completed", "Completed", completedCount],
-              ] as const).map(([id, label, count]) => (
-                <button key={id} type="button" className="tl-filter" aria-pressed={activeFilter === id} onClick={() => setActiveFilter(id)}>
-                  <span>{label}</span>
-                  <span className="tl-filter-count">{count}</span>
-                </button>
-              ))}
-            </div>
-            <div className="tl-toolbar-end">
-              <label className="tl-sort">
-                <span className="tl-muted">Sort</span>
-                <span className="tl-sort-value">
-                  {sortBy === "dueDate" ? "Due date" : sortBy === "priority" ? "Priority" : sortBy === "status" ? "Status" : "Title"}
-                  <ChevronDown size={13} aria-hidden="true" />
-                </span>
-                <select aria-label="Sort tasks by" value={sortBy} onChange={(e) => setSortBy(e.target.value as SortOption)}>
-                  <option value="dueDate">Due date</option>
-                  <option value="priority">Priority</option>
-                  <option value="status">Status</option>
-                  <option value="title">Title</option>
-                </select>
-              </label>
-              <label className="tl-switch">
-                <input type="checkbox" role="switch" checked={showCompleted} onChange={(e) => handleToggleShowCompleted(e.target.checked)} />
-                <span className="tl-switch-track" aria-hidden="true" />
-                <span>Show completed</span>
-              </label>
-            </div>
-          </div>
-
           {isAddingSection && (
             <form className="tl-inline-form" onSubmit={handleCreateSection}>
               <FolderPlus size={16} className="tl-muted" aria-hidden="true" />
@@ -519,22 +555,58 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
           <div className="tl-sections">
             {sections.map((section) => {
               const sectionSubs = subsections[section] || ["General"];
-              const sectionTaskCount = sectionCounts.get(section) || 0;
               const isSectionCollapsed = collapsedSections[section];
+
+              let sectionOpen = 0;
+              let sectionTotal = 0;
+              let sectionVisible = 0;
+              for (const sub of sectionSubs) {
+                const subKey = `${section}::${sub}`;
+                const subAll = rawBySub.get(subKey) || [];
+                sectionTotal += subAll.length;
+                sectionOpen += subAll.filter((t) => (t.status || (t.completed ? "completed" : "not_started")) !== "completed").length;
+                sectionVisible += (displayedBySub.get(subKey) || []).length;
+              }
+              const sectionCountLabel =
+                sectionTotal === 0
+                  ? ""
+                  : activeFilter === "completed"
+                    ? `${sectionVisible} done`
+                    : sectionOpen === 0
+                      ? `${sectionTotal} done`
+                      : `${sectionOpen} open`;
+
               return (
                 <section key={section} className="tl-section" aria-label={section}>
                   <header className="tl-section-head">
-                    <button type="button" className="tl-chevron"
+                    <button
+                      type="button"
+                      className="tl-chevron"
                       onClick={() => setCollapsedSections((prev) => ({ ...prev, [section]: !prev[section] }))}
-                      aria-label={isSectionCollapsed ? `Expand ${section}` : `Collapse ${section}`} aria-expanded={!isSectionCollapsed}>
-                      <ChevronRight size={16} className={isSectionCollapsed ? "" : "is-open"} />
+                      aria-label={isSectionCollapsed ? `Expand ${section}` : `Collapse ${section}`}
+                      aria-expanded={!isSectionCollapsed}
+                    >
+                      <ChevronRight size={14} className={isSectionCollapsed ? "" : "is-open"} />
                     </button>
-                    <button type="button" className="tl-section-icon" onClick={() => setEditor({ section, tab: "icons" })}
-                      title="Change section icon" aria-label={`Change icon for ${section}`}>
-                      <TaskIcon name={iconName(section)} className="w-4 h-4" />
+                    <button
+                      type="button"
+                      className="tl-section-icon"
+                      onClick={() => setEditor({ section, tab: "icons" })}
+                      title="Change section icon"
+                      aria-label={`Change icon for ${section}`}
+                    >
+                      <TaskIcon name={iconName(section)} className="w-[14px] h-[14px]" />
                     </button>
-                    <h2>{section}</h2>
-                    <span className="tl-count">{sectionTaskCount}</span>
+                    <button
+                      type="button"
+                      className="tl-section-title-btn"
+                      onClick={() => setCollapsedSections((prev) => ({ ...prev, [section]: !prev[section] }))}
+                    >
+                      <h2>{section}</h2>
+                    </button>
+                    {sectionCountLabel && (
+                      <span className="tl-section-count">{sectionCountLabel}</span>
+                    )}
                     <div className="tl-head-actions">
                       <button type="button" className="tl-ghost" onClick={() => { setActiveAddingSubFor(section); setNewSubName(""); }}>
                         <Plus size={14} /> <span>Subsection</span>
@@ -565,43 +637,105 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
                         const subKey = `${section}::${sub}`;
                         const subTasks = rawBySub.get(subKey) || [];
                         const displayedTasks = displayedBySub.get(subKey) || [];
-                        const openCount = subTasks.filter((t) => (t.status || (t.completed ? "completed" : "not_started")) !== "completed").length;
+                        const subOpenCount = subTasks.filter((t) => (t.status || (t.completed ? "completed" : "not_started")) !== "completed").length;
+                        const subDoneCount = subTasks.length - subOpenCount;
                         const isSubCollapsed = collapsedSubsections[subKey];
                         const isMenuOpen = openMenuSubKey === subKey;
+                        const hasHiddenCompleted = activeFilter === "all" && !showCompleted && displayedTasks.length === 0 && subDoneCount > 0;
+                        const isFilteredEmpty = displayedTasks.length === 0 && subTasks.length > 0;
+                        const isTrulyEmpty = subTasks.length === 0;
+                        const isCompact = isFilteredEmpty || isTrulyEmpty;
+
+                        const countText = isTrulyEmpty
+                          ? ""
+                          : activeFilter === "completed"
+                            ? `${displayedTasks.length}`
+                            : hasHiddenCompleted
+                              ? `${subDoneCount} done`
+                              : isFilteredEmpty
+                                ? `0 matching`
+                                : showCompleted && subDoneCount > 0
+                                  ? `${subOpenCount} open · ${subDoneCount} done`
+                                  : `${subOpenCount}`;
+
                         return (
-                          <div key={sub} style={taskAccentStyle(localStyle.accent)} className="tl-group task-glass-panel" aria-label={`${section} / ${sub}`}>
+                          <div
+                            key={sub}
+                            style={taskAccentStyle(localStyle.accent)}
+                            className={`tl-group ${isCompact ? "is-compact" : ""}`}
+                            aria-label={`${section} / ${sub}`}
+                          >
                             <div className="tl-group-head">
-                              <button type="button" className="tl-chevron"
+                              <button
+                                type="button"
+                                className="tl-chevron"
                                 onClick={() => setCollapsedSubsections((prev) => ({ ...prev, [subKey]: !prev[subKey] }))}
-                                aria-label={isSubCollapsed ? `Expand ${sub}` : `Collapse ${sub}`} aria-expanded={!isSubCollapsed}>
-                                <ChevronRight size={15} className={isSubCollapsed ? "" : "is-open"} />
+                                aria-label={isSubCollapsed ? `Expand ${sub}` : `Collapse ${sub}`}
+                                aria-expanded={!isSubCollapsed}
+                                style={isCompact ? { visibility: "hidden" } : undefined}
+                              >
+                                <ChevronRight size={14} className={isSubCollapsed ? "" : "is-open"} />
                               </button>
-                              <button type="button" className="tl-group-icon" onClick={() => setEditor({ section, subsection: sub, tab: "icons" })}
-                                title="Change subsection icon" aria-label={`Change icon for ${sub}`}>
-                                <TaskIcon name={iconName(section, sub)} className="w-[15px] h-[15px]" />
+                              <button
+                                type="button"
+                                className="tl-group-icon"
+                                onClick={() => setEditor({ section, subsection: sub, tab: "icons" })}
+                                title="Change subsection icon"
+                                aria-label={`Change icon for ${sub}`}
+                              >
+                                <TaskIcon name={iconName(section, sub)} className="w-[14px] h-[14px]" />
                               </button>
                               {editingSubKey === subKey ? (
                                 <form className="tl-rename" onSubmit={(event) => { event.preventDefault(); handleSaveRename(section, sub); }}>
                                   <input autoFocus aria-label="Subsection name" value={editingSubValue}
                                     onChange={(event) => setEditingSubValue(event.target.value)}
                                     onKeyDown={(event) => { if (event.key === "Escape") setEditingSubKey(null); }} />
-                                  <button type="submit" className="tl-ghost-icon" aria-label="Save subsection name"><Check size={15} /></button>
-                                  <button type="button" className="tl-ghost-icon" onClick={() => setEditingSubKey(null)} aria-label="Cancel rename"><X size={15} /></button>
+                                  <button type="submit" className="tl-ghost-icon" aria-label="Save subsection name"><Check size={14} /></button>
+                                  <button type="button" className="tl-ghost-icon" onClick={() => setEditingSubKey(null)} aria-label="Cancel rename"><X size={14} /></button>
                                 </form>
                               ) : (
                                 <h3 onDoubleClick={() => { setEditingSubKey(subKey); setEditingSubValue(sub); }}>{sub}</h3>
                               )}
-                              <span className="tl-count" title={`${openCount} open of ${subTasks.length}`}>
-                                {openCount === subTasks.length ? subTasks.length : `${openCount} / ${subTasks.length}`}
-                              </span>
-                              <div className="tl-head-actions">
-                                <button type="button" className="tl-ghost-icon" onClick={() => onAddTask(section, sub)} aria-label={`Add task to ${sub}`} title="Add task">
-                                  <Plus size={16} />
+
+                              {countText && (
+                                <span
+                                  className="tl-group-count"
+                                  title={`${subOpenCount} open of ${subTasks.length}`}
+                                >
+                                  {countText}
+                                </span>
+                              )}
+
+                              {hasHiddenCompleted && (
+                                <button
+                                  type="button"
+                                  className="tl-inline-reveal"
+                                  onClick={() => handleToggleShowCompleted(true)}
+                                >
+                                  Show
+                                </button>
+                              )}
+
+                              <div className="tl-head-actions tl-group-actions">
+                                <button
+                                  type="button"
+                                  className={isTrulyEmpty ? "tl-ghost tl-empty-add-inline" : "tl-ghost-icon"}
+                                  onClick={() => onAddTask(section, sub)}
+                                  aria-label={`Add task to ${sub}`}
+                                  title="Add task"
+                                >
+                                  <Plus size={14} />
+                                  {isTrulyEmpty && <span>Add task</span>}
                                 </button>
                                 <div className="relative">
-                                  <button type="button" className="tl-ghost-icon" onClick={() => setOpenMenuSubKey(isMenuOpen ? null : subKey)}
-                                    aria-label={`Options for ${sub}`} aria-expanded={isMenuOpen}>
-                                    <MoreHorizontal size={16} />
+                                  <button
+                                    type="button"
+                                    className="tl-ghost-icon"
+                                    onClick={() => setOpenMenuSubKey(isMenuOpen ? null : subKey)}
+                                    aria-label={`Options for ${sub}`}
+                                    aria-expanded={isMenuOpen}
+                                  >
+                                    <MoreHorizontal size={15} />
                                   </button>
                                   {isMenuOpen && (
                                     <div ref={menuRef} className="tl-menu" role="menu">
@@ -625,39 +759,31 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
                               </div>
                             </div>
 
-                            {!isSubCollapsed && (
+                            {!isSubCollapsed && !isCompact && (
                               <ul className="tl-rows">
                                 {displayedTasks.map((task) => {
                                   const status = task.status || (task.completed ? "completed" : "not_started");
                                   const isCompleted = status === "completed";
                                   const due = dueLabel(task.dueDate, todayStr, isCompleted);
+                                  const isQuietDate = due.tone === "none";
+                                  const isQuietStatus = status !== "in_progress";
+                                  const isQuietPriority = task.priority === "medium" || task.priority === "low";
                                   return (
                                     <li key={task.id} data-task-id={task.id} className={`tl-row ${isCompleted ? "is-done" : ""}`}>
-                                      <button type="button" onClick={(e) => handleCheckboxClick(e, task)}
-                                        className={`tl-check ${isCompleted ? "is-checked" : ""}`}
-                                        aria-label={`${task.title}: mark as ${isCompleted ? "uncompleted" : "completed"}`}>
-                                        {isCompleted && <Check size={11} strokeWidth={3} />}
+                                      <button
+                                        type="button"
+                                        onClick={(e) => handleCheckboxClick(e, task)}
+                                        className={`tl-check ${isCompleted ? "is-checked" : status === "in_progress" ? "is-progress" : ""}`}
+                                        aria-label={`${task.title}: mark as ${isCompleted ? "uncompleted" : "completed"}`}
+                                      >
+                                        {isCompleted && <Check size={10} strokeWidth={3.2} />}
                                       </button>
                                       <button type="button" className="tl-title" onClick={() => onEditTask(task)}>
                                         <span className="tl-title-text">{task.title}</span>
                                         {task.description && <span className="tl-desc">{task.description}</span>}
                                       </button>
                                       <div className="tl-meta">
-                                        <button type="button" className={`tl-due is-${due.tone}`} onClick={() => onEditTask(task)} title={task.dueDate ? formatDueDateDisplay(task.dueDate) || undefined : "Set a due date"}>
-                                          <Calendar size={13} aria-hidden="true" />
-                                          <span>{due.text}</span>
-                                        </button>
-                                        <label className={`tl-select tl-status is-${status}`}>
-                                          <span className="tl-status-dot" aria-hidden="true" />
-                                          <span>{status === "in_progress" ? "In progress" : status === "completed" ? "Done" : "To do"}</span>
-                                          <select aria-label={`Status for ${task.title}`} value={status}
-                                            onChange={(e) => handleTaskStatusChange(task, e.target.value as TaskStatus)}>
-                                            <option value="not_started">To do</option>
-                                            <option value="in_progress">In progress</option>
-                                            <option value="completed">Done</option>
-                                          </select>
-                                        </label>
-                                        <label className={`tl-select tl-priority is-${task.priority}`}>
+                                        <label className={`tl-select tl-priority is-${task.priority} ${isQuietPriority ? "is-quiet" : ""}`}>
                                           <span className="tl-priority-bars" aria-hidden="true"><i /><i /><i /></span>
                                           <span>{task.priority.charAt(0).toUpperCase() + task.priority.slice(1)}</span>
                                           <select aria-label={`Priority for ${task.title}`} value={task.priority}
@@ -668,25 +794,41 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
                                             <option value="urgent">Urgent</option>
                                           </select>
                                         </label>
+                                        <label className={`tl-select tl-status is-${status} ${isQuietStatus ? "is-quiet" : ""}`}>
+                                          <span className="tl-status-dot" aria-hidden="true" />
+                                          <span>{status === "in_progress" ? "In progress" : status === "completed" ? "Done" : "To do"}</span>
+                                          <select aria-label={`Status for ${task.title}`} value={status}
+                                            onChange={(e) => handleTaskStatusChange(task, e.target.value as TaskStatus)}>
+                                            <option value="not_started">To do</option>
+                                            <option value="in_progress">In progress</option>
+                                            <option value="completed">Done</option>
+                                          </select>
+                                        </label>
+                                        <button
+                                          type="button"
+                                          className={`tl-due is-${due.tone} ${isQuietDate ? "is-quiet" : ""}`}
+                                          onClick={() => onEditTask(task)}
+                                          title={task.dueDate ? formatDueDateDisplay(task.dueDate) || undefined : "Set a due date"}
+                                        >
+                                          <Calendar size={12} aria-hidden="true" />
+                                          <span>{isQuietDate ? "Date" : due.text}</span>
+                                        </button>
                                         <div className="tl-row-actions">
                                           <button type="button" className="tl-ghost-icon" onClick={() => onEditTask(task)} aria-label={`Edit task ${task.title}`} title="Edit task">
-                                            <Pencil size={14} />
+                                            <Pencil size={13} />
                                           </button>
                                           <button type="button" className="tl-ghost-icon is-danger" onClick={() => onDeleteTask(task.id)} aria-label={`Delete task ${task.title}`} title="Delete task">
-                                            <Trash2 size={14} />
+                                            <Trash2 size={13} />
                                           </button>
                                         </div>
                                       </div>
                                     </li>
                                   );
                                 })}
-                                {displayedTasks.length === 0 && subTasks.length > 0 && (
-                                  <li className="tl-row-note">No tasks match this filter.</li>
-                                )}
-                                <li>
+                                <li className="tl-add-li">
                                   <button type="button" className="tl-add-row" onClick={() => onAddTask(section, sub)}>
-                                    <Plus size={15} aria-hidden="true" />
-                                    <span>{subTasks.length === 0 ? `Add the first task to ${sub}` : "Add task"}</span>
+                                    <Plus size={14} aria-hidden="true" />
+                                    <span>Add task</span>
                                   </button>
                                 </li>
                               </ul>

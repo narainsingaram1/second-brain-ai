@@ -474,28 +474,62 @@
 .note-title-input {
   color: var(--workspace-ink);
   /* !important: the phone-wide 16px input rule (which stops iOS zoom) would shrink the title; a larger size never zooms. */
-  font-size: clamp(26px, 3.2vw, 38px) !important;
-  font-weight: 650;
+  font-size: clamp(26px, 3.2vw, 36px) !important;
+  font-weight: 640;
   letter-spacing: -0.028em;
   display: block;
   padding: 0;
   overflow: hidden;
   resize: none;
-  line-height: 1.18;
+  line-height: 1.16;
 }
-.note-title-input::placeholder { color: color-mix(in srgb, var(--workspace-muted) 50%, transparent); }
-.note-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 6px 0 18px; color: var(--workspace-muted); }
+.note-title-input::placeholder { color: color-mix(in srgb, var(--workspace-muted) 46%, transparent); }
+.note-tags { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 8px 0 20px; color: color-mix(in srgb, var(--workspace-muted) 78%, transparent); }
 .note-tag {
-  display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 6px 0 9px;
-  border: 1px solid var(--workspace-line); border-radius: 999px;
-  background: var(--workspace-panel); color: var(--workspace-secondary); font-size: 12px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 2px; height: 22px; padding: 0 5px 0 8px;
+  border: 0; border-radius: 999px;
+  background: var(--workspace-raised); color: var(--workspace-secondary); font-size: 11.5px; font-weight: 500;
+  transition: background-color 140ms var(--ease), color 140ms var(--ease);
 }
-.note-tag-input { width: 92px; height: 24px; padding: 0 8px; border-radius: 999px; background: transparent; color: var(--workspace-ink); font-size: 12.5px; outline: none; transition: background .12s; }
-.note-tag-input::placeholder { color: var(--workspace-muted); }
-.note-tag-input:focus { background: var(--workspace-raised); }
+.note-tag:hover { color: var(--workspace-ink); }
+.note-tag-input { width: 84px; height: 22px; padding: 0 7px; border-radius: 999px; background: transparent; color: var(--workspace-ink); font-size: 12px; outline: none; transition: background .12s, width .15s var(--ease); }
+.note-tag-input::placeholder { color: color-mix(in srgb, var(--workspace-muted) 75%, transparent); }
+.note-tag-input:focus { width: 120px; background: var(--workspace-raised); }
 .note-reading-controls { padding: 0 2px 10px; }
 
-.note-editor-footer { border-top-color: color-mix(in srgb, var(--workspace-line) 75%, transparent); }
+.note-editor-footer { border-top-color: color-mix(in srgb, var(--workspace-line) 50%, transparent); padding-top: 14px; font-variant-numeric: tabular-nums; }
+
+/* Sleeker editor toolbar overrides matching Tasks redesign */
+.note-toolbar {
+  min-height: 48px;
+  padding-block: 6px;
+  border-bottom-color: color-mix(in srgb, var(--workspace-line) 55%, transparent);
+  background: color-mix(in srgb, var(--workspace-canvas) 84%, transparent);
+}
+.note-save-state { display: none; }
+.note-mode-switch {
+  padding: 2px;
+  border: 1px solid color-mix(in srgb, var(--workspace-line) 60%, transparent);
+  border-radius: 8px;
+}
+.note-mode-switch button {
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.note-mode-switch button[aria-pressed="true"] {
+  background: var(--workspace-tint);
+  color: var(--workspace-ink);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--workspace-line) 55%, transparent);
+}
+.note-bar-btn {
+  height: 30px;
+  min-width: 30px;
+  border-radius: 7px;
+  font-size: 12.5px;
+}
+.note-fullscreen-button { width: 30px; height: 30px; }
 
 @media (max-width: 1100px) {
   .note-bar-btn.has-label span, .note-mode-switch button span { display: none; }

@@ -67,8 +67,8 @@
 }
 
 .dark .settings-nav-item[aria-selected="true"] {
-  background: #232325;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  background: var(--iris-surface-hover, rgb(255 255 255 / 0.05));
+  box-shadow: none;
 }
 
 .settings-nav-item[aria-selected="true"] svg {

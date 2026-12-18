@@ -286,32 +286,32 @@ export const SemanticGlobalSearch: React.FC<SemanticGlobalSearchProps> = ({
   return (
     <DialogBackdrop onClose={onClose} label="Search workspace"
       onKeyDown={handleKeyDown}
-      className="fixed inset-0 z-50 flex items-start justify-center pt-3 sm:pt-20 p-3 sm:p-4 bg-slate-950/70 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-3 sm:pt-20 p-3 sm:p-4 bg-black/50 backdrop-blur-sm animate-fade-in"
     >
-      <div className="workspace-dialog bg-panel backdrop-blur-2xl rounded-3xl border border-line shadow-2xl w-full max-w-2xl max-h-[calc(100dvh-24px)] overflow-hidden flex flex-col ring-1 ring-slate-900/5 dark:ring-white/10">
+      <div className="workspace-dialog bg-panel rounded-2xl border border-line w-full max-w-2xl max-h-[calc(100dvh-24px)] overflow-hidden flex flex-col">
         {/* Search Omnibar Input */}
-        <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center gap-3">
-          <Search className="w-5 h-5 text-muted shrink-0" />
+        <div className="px-4 py-3 border-b border-line flex items-center gap-3">
+          <Search className="w-4 h-4 text-muted shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search tasks, habits, reflections, and notes semantically... (⌘K)"
-            className="w-full bg-transparent text-sm font-medium text-ink placeholder-slate-400 focus:outline-none"
+            placeholder="Search tasks, habits, reflections, and notes… (⌘K)"
+            className="w-full bg-transparent text-sm text-ink placeholder:text-muted focus:outline-none"
           />
           {isSearching && (
-            <div className="w-4 h-4 border-2 border-line border-t-transparent rounded-full animate-spin shrink-0" />
+            <div className="w-3.5 h-3.5 border-2 border-line border-t-ink rounded-full animate-spin shrink-0" />
           )}
           <button aria-label="Close dialog" onClick={onClose}
-            className="p-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors"
+            className="p-1.5 rounded-lg hover:bg-raised text-muted hover:text-ink transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Filter Pills */}
-        <div className="px-4 sm:px-5 py-2 bg-slate-50/60 dark:bg-slate-900/40 border-b border-slate-100 dark:border-slate-800/60 flex items-center justify-between gap-2 overflow-x-auto text-xs shrink-0">
+        <div className="px-4 py-2 border-b border-line flex items-center justify-between gap-2 overflow-x-auto text-xs shrink-0">
           <div className="flex items-center gap-1 shrink-0">
             {[
               { id: "all", label: "All" },
@@ -323,10 +323,10 @@ export const SemanticGlobalSearch: React.FC<SemanticGlobalSearchProps> = ({
               <button
                 key={f.id}
                 onClick={() => setActiveFilter(f.id)}
-                className={`px-2.5 py-1 rounded-xl text-[11px] font-bold capitalize transition-all ${
+                className={`px-2.5 py-1 rounded-md text-[12px] font-medium transition-colors ${
                   activeFilter === f.id
-                    ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950 shadow-2xs"
-                    : "text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+                    ? "bg-[var(--workspace-tint)] text-ink"
+                    : "text-muted hover:text-ink hover:bg-raised"
                 }`}
               >
                 {f.label}
@@ -334,18 +334,18 @@ export const SemanticGlobalSearch: React.FC<SemanticGlobalSearchProps> = ({
             ))}
           </div>
 
-          <span className="text-[11px] font-mono text-slate-400">
+          <span className="text-[11px] font-mono text-muted">
             {filteredResults.length} {filteredResults.length === 1 ? "result" : "results"}
           </span>
         </div>
 
         {/* Search Results List */}
-        <div className="flex-1 min-h-0 sm:max-h-[380px] overflow-y-auto p-3 space-y-1">
+        <div className="flex-1 min-h-0 sm:max-h-[380px] overflow-y-auto p-2 space-y-0.5">
           {filteredResults.length === 0 ? (
-            <div className="py-12 text-center text-slate-400 space-y-1">
-              <PenLine className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600" />
-              <p className="text-xs font-semibold">No matching entries found</p>
-              <p className="text-[11px]">Try typing another phrase or keyword.</p>
+            <div className="py-12 text-center text-muted space-y-1">
+              <PenLine className="w-6 h-6 mx-auto opacity-50" />
+              <p className="text-[13px] font-medium text-ink">No matching entries</p>
+              <p className="text-xs">Try a different keyword or phrase.</p>
             </div>
           ) : (
             filteredResults.map((item, idx) => {
@@ -357,26 +357,24 @@ export const SemanticGlobalSearch: React.FC<SemanticGlobalSearchProps> = ({
                   key={item.id}
                   onClick={() => handleSelect(item)}
                   onMouseEnter={() => setSelectedIndex(idx)}
-                  className={`p-3 rounded-2xl cursor-pointer transition-all flex items-center justify-between gap-3 ${
-                    isSelected
-                      ? "bg-raised border border-line"
-                      : "hover:bg-slate-50 dark:hover:bg-slate-900/50 border border-transparent"
+                  className={`px-3 py-2.5 rounded-lg cursor-pointer transition-colors flex items-center justify-between gap-3 ${
+                    isSelected ? "bg-[var(--workspace-tint)]" : "hover:bg-raised"
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60 flex items-center justify-center shrink-0">
+                    <div className="w-7 h-7 rounded-md bg-raised flex items-center justify-center shrink-0">
                       {getTypeIcon(item.type)}
                     </div>
                     <div className="min-w-0 space-y-0.5">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-ink truncate">
+                        <span className="text-[13px] font-medium text-ink truncate">
                           {item.title}
                         </span>
-                        <span className="text-[11px] font-mono uppercase tracking-wider px-1.5 py-0.2 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                        <span className="text-[10.5px] font-mono text-muted capitalize shrink-0">
                           {item.type}
                         </span>
                       </div>
-                      <p className="text-[11px] text-muted truncate max-w-full">
+                      <p className="text-xs text-muted truncate max-w-full">
                         {item.snippet}
                       </p>
                     </div>
@@ -384,22 +382,22 @@ export const SemanticGlobalSearch: React.FC<SemanticGlobalSearchProps> = ({
 
                   <div className="flex items-center gap-2 shrink-0">
                     {pct !== null && pct > 40 && (
-                      <span className="text-[11px] font-extrabold px-2 py-0.5 rounded-full bg-raised text-[var(--workspace-success)] dark:bg-raised dark:text-[var(--workspace-success)] border border-line">
-                        {pct}% match
+                      <span className="text-[11px] font-mono text-[var(--workspace-success)]">
+                        {pct}%
                       </span>
                     )}
                     {item.isKeywordMatch && (
-                      <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                      <span className="text-[10.5px] font-mono text-muted">
                         keyword
                       </span>
                     )}
                     {item.date && (
-                      <span className="text-[11px] font-mono text-slate-400 hidden sm:inline">
+                      <span className="text-[11px] font-mono text-muted hidden sm:inline">
                         {item.date}
                       </span>
                     )}
                     {isSelected && (
-                      <CornerDownLeft className="w-3.5 h-3.5 text-muted ml-1" />
+                      <CornerDownLeft className="w-3.5 h-3.5 text-muted ml-0.5" />
                     )}
                   </div>
                 </div>
@@ -409,20 +407,20 @@ export const SemanticGlobalSearch: React.FC<SemanticGlobalSearchProps> = ({
         </div>
 
         {/* Footer shortcuts */}
-        <div className="hidden sm:flex px-5 py-2.5 bg-slate-50/70 dark:bg-slate-900/50 border-t border-slate-100 dark:border-slate-800 items-center justify-between text-[11px] text-slate-400 font-mono">
+        <div className="hidden sm:flex px-4 py-2 border-t border-line items-center justify-between text-[11px] text-muted font-mono">
           <div className="flex items-center gap-3">
             <span>
-              <kbd className="px-1 py-0.5 bg-slate-200 dark:bg-slate-800 rounded font-bold">↑↓</kbd> navigate
+              <kbd>↑↓</kbd> navigate
             </span>
             <span>
-              <kbd className="px-1 py-0.5 bg-slate-200 dark:bg-slate-800 rounded font-bold">↵</kbd> jump to item
+              <kbd>↵</kbd> open
             </span>
             <span>
-              <kbd className="px-1 py-0.5 bg-slate-200 dark:bg-slate-800 rounded font-bold">esc</kbd> close
+              <kbd>esc</kbd> close
             </span>
           </div>
 
-          <span className="text-muted dark:text-slate-400 font-semibold">
+          <span className="font-sans text-[11px]">
             Semantic Vector + Keyword Engine
           </span>
         </div>

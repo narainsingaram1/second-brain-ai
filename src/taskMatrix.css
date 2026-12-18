@@ -226,15 +226,15 @@ button.task-icon-tile:hover { background: var(--workspace-line); }
   max-height: min(720px, 90dvh);
   display: flex;
   flex-direction: column;
-  border: 1px solid var(--task-line);
-  border-radius: 24px;
-  background: #fbfaff;
-  box-shadow: 0 24px 100px #11142940;
-  padding: 24px;
+  border: 1px solid var(--workspace-line-strong);
+  border-radius: 14px;
+  background: var(--workspace-panel);
+  box-shadow: 0 24px 64px -16px rgb(0 0 0 / 0.48);
+  padding: 22px;
   animation: task-editor-in 0.18s ease-out;
 }
 .dark .task-editor {
-  background: #191d2b;
+  background: var(--workspace-panel);
 }
 .task-editor header {
   display: flex;
@@ -598,9 +598,9 @@ button.task-icon-tile:hover { background: var(--workspace-line); }
 .dark .task-subsection-header {
   background: linear-gradient(
     100deg,
-    color-mix(in srgb, var(--task-accent-light) 10%, #202536),
-    color-mix(in srgb, var(--task-accent-light) 22%, #202536) 66%,
-    #202536
+    color-mix(in srgb, var(--task-accent-light) 10%, var(--workspace-panel)),
+    color-mix(in srgb, var(--task-accent-light) 22%, var(--workspace-panel)) 66%,
+    var(--workspace-panel)
   );
 }
 .task-subsection-header > .task-subsection-heading,
@@ -640,8 +640,8 @@ button.task-icon-tile:hover { background: var(--workspace-line); }
 .dark .task-subsection > .task-empty {
   background: linear-gradient(
     105deg,
-    color-mix(in srgb, var(--task-accent-light) 12%, #202536),
-    #202536
+    color-mix(in srgb, var(--task-accent-light) 10%, var(--workspace-panel)),
+    var(--workspace-panel)
   );
 }
 .task-subsection .task-empty-icon {

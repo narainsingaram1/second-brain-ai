@@ -1,10 +1,10 @@
 .memory-backdrop {
-  --mem-text: #24263c;
-  --mem-muted: #747e98;
-  --mem-panel: #fff;
-  --mem-soft: #f5f4fb;
-  --mem-line: #e5e2f2;
-  --mem-accent: #7655d8;
+  --mem-text: var(--workspace-ink, #171717);
+  --mem-muted: var(--workspace-muted, #6b6b70);
+  --mem-panel: var(--workspace-panel, #fff);
+  --mem-soft: var(--workspace-raised, #f4f4f5);
+  --mem-line: var(--workspace-line, #e6e6e8);
+  --mem-accent: var(--workspace-accent, #171717);
   position: fixed;
   inset: 0;
   z-index: 90;
@@ -12,17 +12,17 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: #14152b66;
+  background: rgb(0 0 0 / 0.44);
   backdrop-filter: blur(8px);
   color: var(--mem-text);
 }
 .dark .memory-backdrop {
-  --mem-text: #eeedf8;
-  --mem-muted: #a1a6bc;
-  --mem-panel: #1b1e2e;
-  --mem-soft: #242739;
-  --mem-line: #35394f;
-  --mem-accent: #b8a2ff;
+  --mem-text: var(--workspace-ink, #f2f2f2);
+  --mem-muted: var(--workspace-muted, #8e8e8e);
+  --mem-panel: var(--workspace-panel, #141414);
+  --mem-soft: var(--workspace-raised, #1c1c1c);
+  --mem-line: var(--workspace-line, #262626);
+  --mem-accent: var(--workspace-accent, #ffffff);
 }
 .memory-modal {
   display: flex;
@@ -31,9 +31,9 @@
   max-width: 100%;
   max-height: 90dvh;
   background: var(--mem-panel);
-  border: 1px solid var(--mem-line);
-  border-radius: 24px;
-  box-shadow: 0 20px 90px #11132740;
+  border: 1px solid var(--workspace-line-strong, var(--mem-line));
+  border-radius: 14px;
+  box-shadow: 0 24px 64px -16px rgb(0 0 0 / 0.48);
   overflow: hidden;
 }
 .memory-header {

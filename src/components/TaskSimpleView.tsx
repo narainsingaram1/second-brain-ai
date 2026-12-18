@@ -5,7 +5,6 @@ import { normalizeTask } from "../utils/taskState";
 import {
   Plus,
   Check,
-  ChevronDown,
   ChevronRight,
   Calendar,
   Trash2,
@@ -23,6 +22,41 @@ interface TaskSimpleViewProps {
   onEditTask: (task: Task) => void;
   onDeleteTask: (taskId: string) => void;
   onSaveTask: (task: Task) => void;
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function checklistDueLabel(
+  dueDate: string | undefined,
+  dueTime: string | undefined,
+  todayStr: string,
+  done: boolean,
+): { text: string; tone: "none" | "overdue" | "today" | "soon" | "later" } {
+  if (!dueDate) return { text: "Date", tone: "none" };
+  const parts = dueDate.split("-");
+  const m = parseInt(parts[1] || "", 10);
+  const d = parseInt(parts[2] || "", 10);
+  const short = !Number.isNaN(m) && !Number.isNaN(d) ? `${MONTHS[m - 1] || ""} ${d}` : dueDate;
+  const timeSuffix = dueTime ? ` · ${formatTime(dueTime)}` : "";
+  if (done) return { text: `${short}${timeSuffix}`, tone: "later" };
+
+  const toDay = (val: string) => {
+    const [y, mo, da] = val.split("-").map(Number);
+    return Date.UTC(y, (mo || 1) - 1, da || 1) / 86_400_000;
+  };
+  const diff = Math.round(toDay(dueDate) - toDay(todayStr));
+  if (Number.isNaN(diff)) return { text: `${short}${timeSuffix}`, tone: "later" };
+  if (diff < 0) return { text: `Overdue · ${short}`, tone: "overdue" };
+  if (diff === 0) return { text: `Today${timeSuffix}`, tone: "today" };
+  if (diff === 1) return { text: `Tomorrow${timeSuffix}`, tone: "soon" };
+  if (diff < 7) {
+    const wk = new Date(toDay(dueDate) * 86_400_000).toLocaleDateString("en-US", {
+      weekday: "short",
+      timeZone: "UTC",
+    });
+    return { text: `${wk}${timeSuffix}`, tone: "soon" };
+  }
+  return { text: `${short}${timeSuffix}`, tone: "later" };
 }
 
 export const TaskSimpleView: React.FC<TaskSimpleViewProps> = ({
@@ -44,7 +78,6 @@ export const TaskSimpleView: React.FC<TaskSimpleViewProps> = ({
   const [quickAddSection, setQuickAddSection] = useState(sections[0] || "Academic");
   const [showCompleted, setShowCompleted] = useState(false);
 
-  // Toggle collapse state for a group
   const toggleGroup = (groupId: string) => {
     setCollapsedGroups((prev) => ({
       ...prev,
@@ -52,27 +85,29 @@ export const TaskSimpleView: React.FC<TaskSimpleViewProps> = ({
     }));
   };
 
-  // Cycle status
-  const handleCycleStatus = (e: React.MouseEvent, task: Task) => {
-    e.stopPropagation();
-    const current = task.status || (task.completed ? "completed" : "not_started");
-    let next: TaskStatus;
-    if (current === "not_started") {
-      next = "in_progress";
-    } else if (current === "in_progress") {
-      next = "completed";
-    } else {
-      next = "not_started";
-    }
+  const getStatus = (task: Task): TaskStatus =>
+    task.status || (task.completed ? "completed" : "not_started");
 
+  const handleStatusChange = (task: Task, next: TaskStatus) => {
     if (onStatusChange) {
       onStatusChange(task.id, next);
-    } else {
+    } else if (next === "completed" || getStatus(task) === "completed") {
       onToggleTask(task.id);
+    } else {
+      onSaveTask({ ...task, status: next, completed: false });
     }
   };
 
-  // Inline Quick Add submit
+  const handleCheckboxClick = (e: React.MouseEvent, task: Task) => {
+    e.stopPropagation();
+    const isCompleted = getStatus(task) === "completed";
+    handleStatusChange(task, isCompleted ? "not_started" : "completed");
+  };
+
+  const handlePriorityChange = (task: Task, nextPriority: Task["priority"]) => {
+    onSaveTask({ ...task, priority: nextPriority });
+  };
+
   const handleQuickAdd = (e: React.FormEvent) => {
     e.preventDefault();
     if (!quickAddTitle.trim()) return;
@@ -81,7 +116,7 @@ export const TaskSimpleView: React.FC<TaskSimpleViewProps> = ({
     const newTask: Task = normalizeTask({
       id: `task-${Date.now()}`,
       title: quickAddTitle.trim(),
-      dueDate: todayStr,
+      dueDate: undefined,
       priority: "medium",
       section: quickAddSection,
       subsection: availableSubs[0] || "General",
@@ -92,71 +127,55 @@ export const TaskSimpleView: React.FC<TaskSimpleViewProps> = ({
     setQuickAddTitle("");
   };
 
-  const activeTasks = tasks.filter((t) => t.status !== "completed");
-  const completedTasks = tasks.filter((t) => t.status === "completed");
-  const inProgressCount = tasks.filter((t) => t.status === "in_progress").length;
+  const activeTasks = tasks.filter((t) => getStatus(t) !== "completed");
+  const completedTasks = tasks.filter((t) => getStatus(t) === "completed");
 
-  // Build groups based on groupBy
-  let groups: { id: string; title: string; tasks: Task[]; badge?: string }[] = [];
+  let groups: { id: string; title: string; tasks: Task[]; hiddenDone?: number }[] = [];
 
   if (groupBy === "section") {
     groups = sections.map((sec) => {
       const secTasks = tasks.filter((t) => (t.section || "Academic") === sec);
-      const visible = showCompleted ? secTasks : secTasks.filter((t) => !t.completed && t.status !== "completed");
-      return {
-        id: sec,
-        title: sec,
-        tasks: visible,
-        badge: `${visible.length}`,
-      };
+      const visible = showCompleted
+        ? secTasks
+        : secTasks.filter((t) => getStatus(t) !== "completed");
+      const hiddenDone = showCompleted
+        ? 0
+        : secTasks.length - visible.length;
+      return { id: sec, title: sec, tasks: visible, hiddenDone };
     });
   } else if (groupBy === "status") {
-    const inProgress = tasks.filter((t) => (t.status || (t.completed ? "completed" : "not_started")) === "in_progress");
-    const notStarted = tasks.filter((t) => (t.status || (t.completed ? "completed" : "not_started")) === "not_started");
-    const done = tasks.filter((t) => (t.status || (t.completed ? "completed" : "not_started")) === "completed");
+    const inProgress = tasks.filter((t) => getStatus(t) === "in_progress");
+    const notStarted = tasks.filter((t) => getStatus(t) === "not_started");
+    const done = tasks.filter((t) => getStatus(t) === "completed");
 
     groups = [
-      { id: "in_progress", title: "In progress", tasks: inProgress, badge: `${inProgress.length}` },
-      { id: "not_started", title: "Not started", tasks: notStarted, badge: `${notStarted.length}` },
+      { id: "in_progress", title: "In progress", tasks: inProgress },
+      { id: "not_started", title: "To do", tasks: notStarted },
     ];
     if (showCompleted) {
-      groups.push({ id: "completed", title: "Completed", tasks: done, badge: `${done.length}` });
+      groups.push({ id: "completed", title: "Completed", tasks: done });
     }
   } else {
-    // Group by Date: Overdue, Today, Upcoming, Someday
     const overdue = activeTasks.filter((t) => t.dueDate && t.dueDate < todayStr);
     const todayList = activeTasks.filter((t) => t.dueDate === todayStr);
     const upcoming = activeTasks.filter((t) => t.dueDate && t.dueDate > todayStr);
     const noDate = activeTasks.filter((t) => !t.dueDate);
 
     groups = [
-      { id: "today", title: "Due Today", tasks: todayList, badge: `${todayList.length}` },
-      { id: "upcoming", title: "Upcoming", tasks: upcoming, badge: `${upcoming.length}` },
-      { id: "overdue", title: "Overdue", tasks: overdue, badge: `${overdue.length}` },
-      { id: "no_date", title: "No Due Date", tasks: noDate, badge: `${noDate.length}` },
+      { id: "overdue", title: "Overdue", tasks: overdue },
+      { id: "today", title: "Today", tasks: todayList },
+      { id: "upcoming", title: "Upcoming", tasks: upcoming },
+      { id: "no_date", title: "No date", tasks: noDate },
     ];
   }
 
   return (
-    <div className="w-full max-w-4xl mx-auto space-y-6 animate-fade-in pb-16">
-      {/* Top Simple Header & Controls */}
-      <div className="task-glass-panel rounded-2xl p-4 sm:p-5 border border-line shadow-card flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-lg sm:text-xl font-extrabold text-ink tracking-tight flex flex-wrap items-center gap-2">
-            <span>Simple list view</span>
-            <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-raised text-[var(--workspace-success)] dark:bg-raised dark:text-[var(--workspace-success)] border border-line">
-              {activeTasks.length} active ({inProgressCount} in progress)
-            </span>
-          </h2>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Minimalist checklist layout for rapid focus and execution
-          </p>
-        </div>
-
-        {/* Group By & Completed Toggle */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="flex items-center flex-wrap bg-raised p-1 rounded-2xl border border-slate-200/60 dark:border-slate-700/60">
-            <span className="text-[11px] font-bold text-slate-400 uppercase px-2">Group:</span>
+    <div className="ts-root animate-fade-in">
+      {/* Compact Toolbar matching Sections view */}
+      <div className="ts-toolbar">
+        <div className="ts-toolbar-left">
+          <span className="tl-muted ts-toolbar-label">Group by</span>
+          <div className="segmented tl-view-switch" role="group" aria-label="Group checklist by">
             {(
               [
                 { id: "section", label: "Section" },
@@ -166,269 +185,233 @@ export const TaskSimpleView: React.FC<TaskSimpleViewProps> = ({
             ).map((g) => (
               <button
                 key={g.id}
+                type="button"
+                aria-pressed={groupBy === g.id}
                 onClick={() => setGroupBy(g.id)}
-                className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${
-                  groupBy === g.id
-                    ? "bg-white dark:bg-slate-700 text-ink shadow-xs"
-                    : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                }`}
               >
-                {g.label}
+                <span>{g.label}</span>
               </button>
             ))}
           </div>
-
-          <button
-            onClick={() => setShowCompleted(!showCompleted)}
-            className={`px-3 py-1.5 rounded-2xl text-xs font-bold transition-all border ${
-              showCompleted
-                ? "bg-slate-900 text-white dark:bg-white dark:text-slate-950 border-transparent shadow-xs"
-                : "bg-raised text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200"
-            }`}
-          >
-            {showCompleted ? "Hiding Completed" : "Show Completed"}
-          </button>
         </div>
+
+        <label className="tl-switch">
+          <input
+            type="checkbox"
+            role="switch"
+            checked={showCompleted}
+            onChange={(e) => setShowCompleted(e.target.checked)}
+          />
+          <span className="tl-switch-track" aria-hidden="true" />
+          <span>Completed</span>
+        </label>
       </div>
 
-      {/* Inline Quick Add Input Box */}
-      <form
-        onSubmit={handleQuickAdd}
-        className="task-glass-panel rounded-2xl border border-line p-3 flex flex-wrap sm:flex-nowrap items-center gap-2"
-      >
-        <div className="flex items-center gap-2 flex-1 min-w-[200px]">
-          <div className="w-6 h-6 rounded-full bg-raised text-slate-400 flex items-center justify-center shrink-0 ml-1">
-            <Plus className="w-3.5 h-3.5" />
-          </div>
-          <input
-            type="text"
-            placeholder="Add a new task... (press Enter to create)"
-            value={quickAddTitle}
-            onChange={(e) => setQuickAddTitle(e.target.value)}
-            className="flex-1 min-w-0 bg-transparent text-xs font-bold text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:outline-none px-1"
-          />
-        </div>
-
-        <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-          <select
-            value={quickAddSection}
-            onChange={(e) => setQuickAddSection(e.target.value)}
-            className="flex-1 sm:flex-initial text-[11px] font-bold bg-raised text-slate-600 dark:text-slate-300 px-3 py-1.5 rounded-xl border border-transparent hover:border-slate-200 dark:hover:border-slate-700 focus:outline-none cursor-pointer"
-          >
-            {sections.map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="submit"
-            className="px-4 py-1.5 rounded-xl bg-slate-950 dark:bg-white text-white dark:text-slate-950 text-xs font-bold hover:opacity-90 active:scale-[0.98] transition-all shrink-0"
-          >
-            Add
-          </button>
-        </div>
+      {/* Sleek Quick Add Input */}
+      <form onSubmit={handleQuickAdd} className="ts-quick-add">
+        <Plus size={15} className="tl-muted shrink-0" aria-hidden="true" />
+        <input
+          type="text"
+          aria-label="Quick add task"
+          placeholder="Add a task… press Enter to save"
+          value={quickAddTitle}
+          onChange={(e) => setQuickAddTitle(e.target.value)}
+        />
+        <select
+          aria-label="Section for new task"
+          value={quickAddSection}
+          onChange={(e) => setQuickAddSection(e.target.value)}
+          className="ts-quick-select"
+        >
+          {sections.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+        <button
+          type="submit"
+          className={`ts-quick-submit ${quickAddTitle.trim() ? "is-ready" : ""}`}
+          disabled={!quickAddTitle.trim()}
+        >
+          Add
+        </button>
       </form>
 
-      {/* Groups List */}
-      <div className="space-y-4">
+      {/* Clean Groups reusing Sections styling */}
+      <div className="tl-groups ts-groups">
         {groups.map((group) => {
           const isCollapsed = !!collapsedGroups[group.id];
+          const isEmpty = group.tasks.length === 0;
+          const hasHiddenDone = isEmpty && (group.hiddenDone || 0) > 0;
+          const isCompact = isEmpty;
+
+          const countLabel = isEmpty
+            ? hasHiddenDone
+              ? `${group.hiddenDone} done`
+              : ""
+            : `${group.tasks.length}`;
 
           return (
-            <div
-              key={group.id}
-              className="task-glass-panel rounded-2xl border border-line overflow-hidden"
-            >
-              {/* Group Header */}
+            <div key={group.id} className={`tl-group ${isCompact ? "is-compact" : ""}`}>
               <div
-                onClick={() => toggleGroup(group.id)}
-                className="px-5 py-3.5 flex items-center justify-between cursor-pointer select-none hover:bg-slate-50/80 dark:hover:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800/80 transition-colors"
+                className={`tl-group-head ${!isCompact ? "cursor-pointer" : ""}`}
+                onClick={() => !isCompact && toggleGroup(group.id)}
               >
-                <div className="flex items-center gap-2">
-                  <span className="text-slate-400">
-                    {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                  </span>
-                  <h3 className="font-extrabold text-xs uppercase tracking-wider text-slate-800 dark:text-slate-200">
-                    {group.title}
-                  </h3>
-                  <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-raised text-muted">
-                    {group.tasks.length}
-                  </span>
-                </div>
-
                 <button
+                  type="button"
+                  className="tl-chevron"
                   onClick={(e) => {
                     e.stopPropagation();
-                    const targetSec = groupBy === "section" ? group.id : sections[0];
-                    onAddTask(targetSec);
+                    toggleGroup(group.id);
                   }}
-                  className="flex items-center gap-1 text-[11px] font-bold text-slate-400 hover:text-slate-800 dark:hover:text-slate-200"
+                  aria-label={isCollapsed ? `Expand ${group.title}` : `Collapse ${group.title}`}
+                  aria-expanded={!isCollapsed}
+                  style={isCompact ? { visibility: "hidden" } : undefined}
                 >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add</span>
+                  <ChevronRight size={14} className={isCollapsed ? "" : "is-open"} />
                 </button>
+                <h3 className={group.id === "overdue" && !isEmpty ? "ts-heading-overdue" : undefined}>
+                  {group.title}
+                </h3>
+                {countLabel && <span className="tl-group-count">{countLabel}</span>}
+                {hasHiddenDone && (
+                  <button
+                    type="button"
+                    className="tl-inline-reveal"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setShowCompleted(true);
+                    }}
+                  >
+                    Show
+                  </button>
+                )}
+                <div className="tl-head-actions tl-group-actions">
+                  <button
+                    type="button"
+                    className={isEmpty && !hasHiddenDone ? "tl-ghost tl-empty-add-inline" : "tl-ghost-icon"}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      const targetSec = groupBy === "section" ? group.id : sections[0];
+                      onAddTask(targetSec);
+                    }}
+                    aria-label={`Add task to ${group.title}`}
+                    title="Add task"
+                  >
+                    <Plus size={14} />
+                    {isEmpty && !hasHiddenDone && <span>Add task</span>}
+                  </button>
+                </div>
               </div>
 
-              {/* Group Task Rows */}
-              {!isCollapsed && (
-                <div className="divide-y divide-slate-100 dark:divide-slate-800/60">
-                  {group.tasks.length === 0 ? (
-                    <div className="py-4 px-6 text-xs text-slate-400 italic">
-                      No tasks in this group
-                    </div>
-                  ) : (
-                    group.tasks.map((task) => {
-                      const taskStatus = task.status || (task.completed ? "completed" : "not_started");
-                      const isOverdue = taskStatus !== "completed" && task.dueDate && task.dueDate < todayStr;
-                      const isToday = taskStatus !== "completed" && task.dueDate === todayStr;
+              {!isCollapsed && !isCompact && (
+                <ul className="tl-rows">
+                  {group.tasks.map((task) => {
+                    const status = getStatus(task);
+                    const isCompleted = status === "completed";
+                    const due = checklistDueLabel(task.dueDate, task.dueTime, todayStr, isCompleted);
+                    const isQuietDate = due.tone === "none";
+                    const isQuietStatus = status !== "in_progress";
+                    const isQuietPriority = task.priority === "medium" || task.priority === "low";
+                    const contextLabel =
+                      groupBy !== "section"
+                        ? [task.section, task.subsection].filter(Boolean).join(" · ")
+                        : task.subsection || "";
 
-                      return (
-                        <div
-                          key={task.id}
-                          data-record-id={task.id}
-                          onClick={() => onEditTask(task)}
-                          className={`px-5 py-3 flex items-center justify-between gap-3 cursor-pointer group hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors ${
-                            taskStatus === "completed" ? "opacity-50" : ""
-                          }`}
+                    return (
+                      <li
+                        key={task.id}
+                        data-record-id={task.id}
+                        className={`tl-row ${isCompleted ? "is-done" : ""}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => handleCheckboxClick(e, task)}
+                          className={`tl-check ${isCompleted ? "is-checked" : status === "in_progress" ? "is-progress" : ""}`}
+                          aria-label={`${task.title}: mark as ${isCompleted ? "uncompleted" : "completed"}`}
                         >
-                          {/* Checkbox & Title */}
-                          <div className="flex items-center gap-3 min-w-0 flex-1">
-                            {taskStatus === "completed" ? (
-                              <button
-                                onClick={(e) => handleCycleStatus(e, task)}
-                                title="Complete — click to reset"
-                                className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 bg-raised0 text-white shadow-2xs"
-                              >
-                                <Check className="w-3 h-3 stroke-[3]" />
-                              </button>
-                            ) : taskStatus === "in_progress" ? (
-                              <button
-                                onClick={(e) => handleCycleStatus(e, task)}
-                                title="In Progress — click to mark complete"
-                                className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 border-2 task-theme-border task-theme-bg task-theme-dark-bg task-theme-text"
-                              >
-                                <div className="w-2 h-2 rounded-full task-theme-bg-solid" />
-                              </button>
-                            ) : (
-                              <button
-                                onClick={(e) => handleCycleStatus(e, task)}
-                                title="Not Started — click to set In Progress"
-                                className="w-5 h-5 rounded-full flex items-center justify-center shrink-0 border-2 border-slate-300 dark:border-slate-600 task-theme-hover-border transition-all"
-                              />
-                            )}
+                          {isCompleted && <Check size={10} strokeWidth={3.2} />}
+                        </button>
 
-                            <span
-                              className={`text-xs font-bold truncate ${
-                                taskStatus === "completed"
-                                  ? "line-through text-slate-400"
-                                  : "text-slate-800 dark:text-slate-100"
-                              }`}
+                        <button type="button" className="tl-title" onClick={() => onEditTask(task)}>
+                          <span className="tl-title-text">{task.title}</span>
+                          {contextLabel && <span className="tl-desc">{contextLabel}</span>}
+                        </button>
+
+                        <div className="tl-meta">
+                          <label className={`tl-select tl-priority is-${task.priority} ${isQuietPriority ? "is-quiet" : ""}`}>
+                            <span className="tl-priority-bars" aria-hidden="true"><i /><i /><i /></span>
+                            <span>{task.priority.charAt(0).toUpperCase() + task.priority.slice(1)}</span>
+                            <select
+                              aria-label={`Priority for ${task.title}`}
+                              value={task.priority}
+                              onChange={(e) => handlePriorityChange(task, e.target.value as Task["priority"])}
                             >
-                              {task.title}
-                            </span>
-                          </div>
+                              <option value="low">Low</option>
+                              <option value="medium">Medium</option>
+                              <option value="high">High</option>
+                              <option value="urgent">Urgent</option>
+                            </select>
+                          </label>
 
-                          {/* Metadata Pills */}
-                          <div className="flex items-center gap-2 shrink-0">
-                            {/* Section Pill */}
-                            {groupBy !== "section" && (
-                              <span className="text-[11px] font-semibold text-muted bg-raised px-2 py-0.5 rounded-md">
-                                {task.section}
-                              </span>
-                            )}
-
-                            {/* Status badge */}
-                            <span
-                              className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${
-                                taskStatus === "completed"
-                                  ? "bg-raised text-[var(--workspace-success)] dark:bg-raised dark:text-[var(--workspace-success)]"
-                                  : taskStatus === "in_progress"
-                                  ? "task-theme-bg task-theme-text task-theme-dark-bg task-theme-dark-text ring-1 task-theme-ring"
-                                  : "text-slate-400 bg-raised"
-                              }`}
+                          <label className={`tl-select tl-status is-${status} ${isQuietStatus ? "is-quiet" : ""}`}>
+                            <span className="tl-status-dot" aria-hidden="true" />
+                            <span>{status === "in_progress" ? "In progress" : status === "completed" ? "Done" : "To do"}</span>
+                            <select
+                              aria-label={`Status for ${task.title}`}
+                              value={status}
+                              onChange={(e) => handleStatusChange(task, e.target.value as TaskStatus)}
                             >
-                              {taskStatus === "completed"
-                                ? "Complete"
-                                : taskStatus === "in_progress"
-                                ? "In progress"
-                                : "Not started"}
-                            </span>
+                              <option value="not_started">To do</option>
+                              <option value="in_progress">In progress</option>
+                              <option value="completed">Done</option>
+                            </select>
+                          </label>
 
-                            {/* Due Date */}
-                            {task.dueDate && (
-                              <span
-                                className={`text-[11px] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1 ${
-                                  isOverdue
-                                    ? "bg-rose-50 text-rose-600 dark:bg-rose-950/40 dark:text-rose-400 font-bold"
-                                    : isToday
-                                    ? "task-theme-bg task-theme-text task-theme-dark-bg task-theme-dark-text font-bold"
-                                    : "text-slate-400"
-                                }`}
-                              >
-                                <Calendar className="w-2.5 h-2.5" />
-                                {task.dueDate}{task.dueTime ? ` · ${formatTime(task.dueTime)}` : ""}
-                              </span>
-                            )}
+                          <button
+                            type="button"
+                            className={`tl-due is-${due.tone} ${isQuietDate ? "is-quiet" : ""}`}
+                            onClick={() => onEditTask(task)}
+                          >
+                            <Calendar size={12} aria-hidden="true" />
+                            <span>{due.text}</span>
+                          </button>
 
-                            {/* Priority Dot */}
-                            <div
-                              title={`Priority: ${task.priority}`}
-                              className={`w-2 h-2 rounded-full ${
-                                task.priority === "urgent"
-                                  ? "bg-rose-500"
-                                  : task.priority === "high"
-                                  ? "bg-raised0"
-                                  : task.priority === "medium"
-                                  ? "bg-blue-400"
-                                  : "bg-slate-300 dark:bg-slate-600"
-                              }`}
-                            />
-
-                            {/* Actions on hover (Edit & Delete) */}
+                          <div className="tl-row-actions">
                             <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onEditTask(task);
-                              }}
-                              title="Edit task"
+                              type="button"
+                              className="tl-ghost-icon"
+                              onClick={() => onEditTask(task)}
                               aria-label={`Edit task ${task.title}`}
-                              className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-blue-500 rounded-lg transition-all"
+                              title="Edit task"
                             >
-                              <Pencil className="w-3.5 h-3.5" />
+                              <Pencil size={13} />
                             </button>
                             <button
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onDeleteTask(task.id);
-                              }}
-                              title="Delete task"
+                              type="button"
+                              className="tl-ghost-icon is-danger"
+                              onClick={() => onDeleteTask(task.id)}
                               aria-label={`Delete task ${task.title}`}
-                              className="opacity-0 group-hover:opacity-100 p-1 text-slate-400 hover:text-rose-500 rounded-lg transition-all"
+                              title="Delete task"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 size={13} />
                             </button>
                           </div>
                         </div>
-                      );
-                    })
-                  )}
-                </div>
+                      </li>
+                    );
+                  })}
+                </ul>
               )}
             </div>
           );
         })}
 
-        {/* Collapsible Completed Archive if not already shown in groups */}
-        {!showCompleted && completedTasks.length > 0 && (
-          <div className="pt-2">
-            <button
-              onClick={() => setShowCompleted(true)}
-              className="text-xs font-bold text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 flex items-center gap-1.5 transition-colors"
-            >
-              <span>Show {completedTasks.length} Completed Tasks</span>
-              <ChevronDown className="w-3.5 h-3.5" />
+        {!showCompleted && completedTasks.length > 0 && groupBy !== "section" && (
+          <div className="ts-done-footer">
+            <button type="button" className="tl-inline-reveal" onClick={() => setShowCompleted(true)}>
+              Show {completedTasks.length} completed
             </button>
           </div>
         )}

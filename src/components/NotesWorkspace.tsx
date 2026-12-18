@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowUpRight, ChevronRight, Clock, Copy, FileText, Folder, FolderInput, FolderPlus, Home, LayoutGrid,
+  ArrowUpRight, ChevronDown, ChevronRight, Clock, Copy, FileText, Folder, FolderInput, FolderPlus, Home, LayoutGrid,
   Link2, List as ListIcon, Mic, Network, Palette, PanelLeft, Pencil, Pin, PinOff, Plus, Search, Trash2, X,
 } from "lucide-react";
 import type { BrainState, KnowledgeItem, NoteFolder, Workspace } from "../types";
@@ -98,6 +98,8 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   const [graphFocusId, setGraphFocusId] = useState<string | null>(null);
   const [selectedNote, setSelectedNote] = useState<KnowledgeItem | null>(initialSelectedNote || null);
   const [query, setQuery] = useState("");
+  const [activeTag, setActiveTag] = useState<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [layout, setLayout] = useState<"grid" | "list">(() => store.get(`${prefix}layout`, "grid"));
   const [sort, setSort] = useState<Sort>(() => store.get(`${prefix}sort`, "updated"));
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(store.get<string[]>("expanded", [])));
@@ -126,6 +128,22 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     else setSideCollapsed(v => !v);
   };
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
+
+  // Quick "/" shortcut to jump to Notes search (ignored when typing or inside an open note).
+  useEffect(() => {
+    if (selectedNote) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+      e.preventDefault();
+      if (typeof window !== "undefined" && window.matchMedia("(max-width: 960px)").matches) setSideOpen(true);
+      else setSideCollapsed(false);
+      requestAnimationFrame(() => searchInputRef.current?.focus());
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [selectedNote]);
 
   useEffect(() => {
     if (!initialSelectedNote) return;
@@ -198,21 +216,42 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     return q ? scopeFolders.filter(f => f.id !== rootFolderId && f.name.toLowerCase().includes(q)).sort(byName) : [];
   }, [scopeFolders, query, rootFolderId]);
 
-  const notes = useMemo(() => {
+  const baseNotes = useMemo(() => {
     const q = query.trim().toLowerCase();
     let list: KnowledgeItem[];
     if (q) list = scopeNotes.filter(n => `${titleOf(n)}\n${plainText(n)}\n${(n.tags || []).join(" ")}`.toLowerCase().includes(q));
     else if (view.kind === "all") list = scopeNotes;
     else if (view.kind === "pinned") list = scopeNotes.filter(n => n.pinned);
     else list = items.filter(n => folderOfNote(n) === currentId);
+    return list;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, scopeNotes, view, currentId, query, folderIds]);
+
+  const availableTags = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const n of baseNotes) {
+      for (const raw of n.tags || []) {
+        const tag = raw.trim();
+        if (!tag) continue;
+        map.set(tag, (map.get(tag) || 0) + 1);
+      }
+    }
+    return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10);
+  }, [baseNotes]);
+
+  useEffect(() => {
+    if (activeTag && !availableTags.some(([t]) => t === activeTag)) setActiveTag(null);
+  }, [activeTag, availableTags]);
+
+  const notes = useMemo(() => {
+    const filtered = activeTag ? baseNotes.filter(n => (n.tags || []).some(t => t.trim() === activeTag)) : baseNotes;
     const key = (n: KnowledgeItem) => (sort === "created" ? n.createdAt || "" : n.updatedAt || n.createdAt || "");
-    return [...list].sort((a, b) => {
+    return [...filtered].sort((a, b) => {
       if (view.kind !== "pinned" && !!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
       if (sort === "title") return titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: "base" });
       return key(b).localeCompare(key(a));
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, scopeNotes, view, currentId, query, sort, folderIds]);
+  }, [baseNotes, activeTag, view.kind, sort]);
 
   const pinnedCount = useMemo(() => scopeNotes.filter(n => n.pinned).length, [scopeNotes]);
   const looseCount = useMemo(
@@ -226,7 +265,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     setToast({ message, undo });
     toastTimer.current = window.setTimeout(() => setToast(null), 6000);
   };
-  const go = (next: View) => { setView(next); setQuery(""); setSideOpen(false); };
+  const go = (next: View) => { setView(next); setQuery(""); setActiveTag(null); setSideOpen(false); };
   const toggle = (id: string, open?: boolean) =>
     setExpanded(prev => { const s = new Set(prev); (open ?? !s.has(id)) ? s.add(id) : s.delete(id); return s; });
 
@@ -545,16 +584,29 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
 
   const noteRow = (n: KnowledgeItem) => {
     const { text, words } = plainInfo(n);
+    const linksCount = linkCounts.get(n.id) || 0;
+    const isRec = recordingNotes.has(n.id);
     return (
       <div key={n.id} className={`nx-row ${drag?.id === n.id ? "is-dragging" : ""}`} role="button" tabIndex={0} {...dragSource("note", n.id)}
         onClick={() => setSelectedNote(n)} onKeyDown={e => { if (e.key === "Enter") setSelectedNote(n); }}>
-        <FileText size={16} className="nx-row-icon" />
+        <FileText size={15} className="nx-row-icon" />
         <div className="nx-row-main">
-          <strong>{titleOf(n)}{n.pinned && <Pin size={12} className="nx-pin" aria-label="Pinned" />}</strong>
+          <strong>
+            <span className="nx-row-title">{titleOf(n)}</span>
+            {n.pinned && <Pin size={11} className="nx-pin" aria-label="Pinned" />}
+            {(n.transcript || isRec) && <Mic size={11} className={`nx-pin ${isRec ? "is-rec" : ""}`} aria-label={isRec ? "Recording" : "Has a transcript"} />}
+          </strong>
           <span>{text.split("\n")[0] || "Empty note"}</span>
         </div>
         <div className="nx-row-meta">
           {showLocation && folderChip(n)}
+          {(n.tags || []).slice(0, 2).map(t => <span key={t} className="nx-tag nx-row-tag">#{t}</span>)}
+          {linksCount > 0 && (
+            <span className="nx-card-links" title={`${linksCount} connections`}>
+              <Link2 size={11} />
+              {linksCount}
+            </span>
+          )}
           <span className="nx-row-words">{plural(words, "word")}</span>
           <time>{when(n.updatedAt || n.createdAt)}</time>
         </div>
@@ -588,9 +640,18 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     <div className={`nx ${scoped ? "nx-scoped" : ""} ${drag ? "is-dragging" : ""} ${sideCollapsed ? "is-side-collapsed" : ""}`}>
       <aside className={`nx-side ${sideOpen ? "is-open" : ""}`} aria-label="Folders" id={`${prefix}notes-sidebar`}>
         <label className="nx-search">
-          <Search size={15} />
-          <input type="search" placeholder={scoped ? "Search these notes" : "Search notes"} value={query} onChange={e => setQuery(e.target.value)} />
-          {query && <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X size={14} /></button>}
+          <Search size={14} />
+          <input
+            ref={searchInputRef}
+            type="search"
+            placeholder={scoped ? "Search these notes" : "Search notes"}
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={e => { if (e.key === "Escape" && query) { e.stopPropagation(); setQuery(""); } }}
+          />
+          {query
+            ? <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X size={13} /></button>
+            : <kbd className="nx-search-kbd" aria-hidden="true">/</kbd>}
         </label>
 
         <nav className="nx-nav">
@@ -667,24 +728,27 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
           <div className="nx-head-actions">
             {view.kind !== "graph" && <>
               <label className="nx-sort">
-                <span className="sr-only">Sort notes</span>
-                <select value={sort} onChange={e => setSort(e.target.value as Sort)}>
+                <span className="nx-sort-label">
+                  {sort === "updated" ? "Edited" : sort === "created" ? "Created" : "Title"}
+                  <ChevronDown size={13} aria-hidden="true" />
+                </span>
+                <select aria-label="Sort notes" value={sort} onChange={e => setSort(e.target.value as Sort)}>
                   <option value="updated">Last edited</option>
                   <option value="created">Date created</option>
                   <option value="title">Title</option>
                 </select>
               </label>
               <div className="nx-seg" role="group" aria-label="Layout">
-                <button type="button" aria-pressed={layout === "grid"} aria-label="Cards" title="Cards" onClick={() => setLayout("grid")}><LayoutGrid size={15} /></button>
-                <button type="button" aria-pressed={layout === "list"} aria-label="List" title="List" onClick={() => setLayout("list")}><ListIcon size={15} /></button>
+                <button type="button" aria-pressed={layout === "grid"} aria-label="Cards" title="Cards" onClick={() => setLayout("grid")}><LayoutGrid size={14} /></button>
+                <button type="button" aria-pressed={layout === "list"} aria-label="List" title="List" onClick={() => setLayout("list")}><ListIcon size={14} /></button>
               </div>
               <span className="nx-head-divider" aria-hidden="true" />
             </>}
             {view.kind === "folder" && !query && (
-              <button type="button" className="nx-btn nx-btn-quiet nx-btn-icon" onClick={() => createFolder(currentId)} aria-label="New folder" title="New folder"><FolderPlus size={16} /></button>
+              <button type="button" className="nx-btn nx-btn-quiet nx-btn-icon" onClick={() => createFolder(currentId)} aria-label="New folder" title="New folder"><FolderPlus size={15} /></button>
             )}
-            <button type="button" className="nx-btn nx-btn-quiet" onClick={recordNote} title="New note that records a lecture or meeting and writes notes from it"><Mic size={15} /> Record</button>
-            <button type="button" className="nx-btn nx-btn-primary" onClick={createNote}><Plus size={15} /> New note</button>
+            <button type="button" className="nx-btn nx-btn-quiet" onClick={recordNote} title="New note that records a lecture or meeting and writes notes from it"><Mic size={14} /> Record</button>
+            <button type="button" className="nx-btn nx-btn-primary" onClick={createNote}><Plus size={14} strokeWidth={2.4} /> New note</button>
           </div>
         </header>
 
@@ -698,6 +762,31 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
           </Suspense>
         ) : <>
         {drag && <p className="nx-hint" role="status">Drop on a folder to move it there</p>}
+
+        {availableTags.length > 0 && (
+          <div className="nx-tag-bar" role="group" aria-label="Filter notes by tag">
+            <button
+              type="button"
+              className="nx-tag-pill"
+              aria-pressed={activeTag === null}
+              onClick={() => setActiveTag(null)}
+            >
+              All
+            </button>
+            {availableTags.map(([tag, count]) => (
+              <button
+                key={tag}
+                type="button"
+                className="nx-tag-pill"
+                aria-pressed={activeTag === tag}
+                onClick={() => setActiveTag(prev => (prev === tag ? null : tag))}
+              >
+                <span>#{tag}</span>
+                <em>{count}</em>
+              </button>
+            ))}
+          </div>
+        )}
 
         {!query && view.kind === "folder" && currentId === null && !scoped && subfolders.some(f => f.workspaceId) && (
           <section className="nx-section">
@@ -724,9 +813,13 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
         {empty && (
           <div className="nx-empty" {...(view.kind === "folder" && !query ? drop(currentId === scopeRoot ? ROOT_KEY : currentId!) : {})}>
             <span className="nx-empty-icon">{query ? <Search size={20} /> : view.kind === "pinned" ? <Pin size={20} /> : <FileText size={20} />}</span>
-            <h3>{query ? "Nothing matches" : view.kind === "pinned" ? "No pinned notes" : view.kind === "all" ? "No notes yet" : "This folder is empty"}</h3>
-            <p>{query ? "Try a different word, or check the spelling." : view.kind === "pinned" ? "Pin a note from its menu to keep it here." : "Write a note here, or drop notes onto this folder in the sidebar."}</p>
-            {!query && view.kind !== "pinned" && (
+            <h3>{query ? "Nothing matches" : activeTag ? `No notes tagged #${activeTag}` : view.kind === "pinned" ? "No pinned notes" : view.kind === "all" ? "No notes yet" : "This folder is empty"}</h3>
+            <p>{query ? "Try a different word, or check the spelling." : activeTag ? "Clear the tag filter to see all notes in this view." : view.kind === "pinned" ? "Pin a note from its menu to keep it here." : "Write a note here, or drop notes onto this folder in the sidebar."}</p>
+            {activeTag ? (
+              <div className="nx-empty-actions">
+                <button type="button" className="nx-btn" onClick={() => setActiveTag(null)}>Clear tag filter</button>
+              </div>
+            ) : !query && view.kind !== "pinned" && (
               <div className="nx-empty-actions">
                 <button type="button" className="nx-btn" onClick={recordNote} title="New note that records a lecture or meeting and writes notes from it"><Mic size={15} /> Record</button>
             <button type="button" className="nx-btn nx-btn-primary" onClick={createNote}><Plus size={15} /> New note</button>
