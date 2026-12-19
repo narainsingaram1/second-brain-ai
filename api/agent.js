@@ -354,6 +354,77 @@ function isGeminiProvider(base = providerBase()) {
 		return false;
 	}
 }
+function isOllamaProvider(base = providerBase()) {
+	try {
+		const url = new URL(base);
+		return (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "0.0.0.0") && url.port === "11434";
+	} catch {
+		return false;
+	}
+}
+function getOllamaModel() {
+	try {
+		return window.localStorage.getItem(OLLAMA_MODEL_KEY) || "qwen3.5:9b";
+	} catch {
+		return OLLAMA_DEFAULT_MODEL;
+	}
+}
+/** Whether local Ollama models run extended thinking before answering. Off by default (~8–9× faster on Gemma 4). */
+function getOllamaThink() {
+	try {
+		return window.localStorage.getItem(OLLAMA_THINK_KEY) === "1";
+	} catch {
+		return false;
+	}
+}
+/** Whether local Ollama turns use a compact system prompt + core tools loaded on demand (~5× smaller prompt). */
+function getOllamaCompact() {
+	try {
+		return window.localStorage.getItem(OLLAMA_COMPACT_KEY) !== "0";
+	} catch {
+		return true;
+	}
+}
+/**
+* Background jobs name OpenRouter models ("anthropic/claude-haiku-5.5"); on Ollama they map to the user's selected
+* local model so titles, follow-ups, memory learning, and auto-classify all work offline.
+*/
+function ollamaModelFor(model) {
+	const id = typeof model === "string" ? model.trim() : "";
+	if (id && !OPENROUTER_MODEL_PREFIX.test(id)) return id;
+	return getOllamaModel();
+}
+/**
+* A message whose content is only text parts, as one string. Ollama reuses its prompt cache only for string
+* content: with parts, every turn re-reads the whole prompt (~30 s for 3.6K tokens on a 12B model on an M4,
+* against ~1 s cached). Messages with images keep their parts.
+*/
+function flattenTextParts(message) {
+	const m = message;
+	if (!m || !Array.isArray(m.content)) return message;
+	const parts = m.content;
+	if (!parts.every((p) => p?.type === "text" && typeof p.text === "string")) return message;
+	return {
+		...m,
+		content: parts.map((p) => p.text).join("\n\n")
+	};
+}
+/** A request body as Ollama's OpenAI-compatible endpoint accepts it, tuned for fast local replies. */
+function ollamaBody(endpoint, body) {
+	if (!body || typeof body !== "object" || endpoint === "models") return body;
+	const payload = { ...body };
+	if (endpoint === "embeddings") return payload;
+	const rawModel = typeof payload.model === "string" ? payload.model.trim() : "";
+	const isBackgroundJob = OPENROUTER_MODEL_PREFIX.test(rawModel);
+	for (const field of OPENROUTER_ONLY) delete payload[field];
+	const reasoningEffort = payload.reasoning_effort ?? (isBackgroundJob || !getOllamaThink() ? "none" : void 0);
+	if (Array.isArray(payload.messages)) payload.messages = payload.messages.map(flattenTextParts);
+	return {
+		...payload,
+		model: ollamaModelFor(payload.model),
+		...reasoningEffort !== void 0 ? { reasoning_effort: reasoningEffort } : {}
+	};
+}
 /**
 * Background jobs name OpenRouter models ("anthropic/claude-haiku-5.5"); on Google they become Gemini models: a
 * Gemini model keeps its own name, a small fast model becomes Flash-Lite, anything else the chosen Gemini model.
@@ -364,7 +435,7 @@ function geminiModelFor(model) {
 	if (/^google\/gemini/.test(id)) return id.slice(7).replace(/:.*$/, "");
 	if (FAST_HINT.test(id)) return GEMINI_FAST_MODEL;
 	try {
-		return window.localStorage.getItem(GEMINI_MODEL_KEY) || "gemini-4-hydrogen";
+		return window.localStorage.getItem("synapse.geminiModel") || "gemini-4-hydrogen";
 	} catch {
 		return GEMINI_DEFAULT_MODEL;
 	}
@@ -436,11 +507,12 @@ async function providerFetch(endpoint, apiKey, body, signal, base) {
 		}
 	}
 	if (isGeminiProvider(target)) body = geminiBody(endpoint, body);
+	if (isOllamaProvider(target)) body = ollamaBody(endpoint, body);
 	if (endpoint === "chat/completions" && body && typeof body === "object" && Array.isArray(body.messages)) body = {
 		...body,
 		messages: orderSystemMessages(body.messages)
 	};
-	if (isServerHeldKey(apiKey)) {
+	if (isServerHeldKey(apiKey) && !isOllamaProvider(target)) {
 		if (!accessToken) throw new Error("Sign in again to use the AI provider key stored on the server.");
 		const baseParam = target === "https://openrouter.ai/api/v1" ? "" : `&base=${encodeURIComponent(target)}`;
 		return fetch(`/api/ai?endpoint=${encodeURIComponent(endpoint)}${baseParam}`, {
@@ -453,11 +525,12 @@ async function providerFetch(endpoint, apiKey, body, signal, base) {
 			body: JSON.stringify(body)
 		});
 	}
+	const token = isOllamaProvider(target) ? apiKey.trim() || "ollama" : apiKey.trim();
 	return fetch(`${target.replace(/\/+$/, "")}/${endpoint}`, {
 		method: endpoint === "models" ? "GET" : "POST",
 		signal,
 		headers: {
-			Authorization: `Bearer ${apiKey.trim()}`,
+			...token ? { Authorization: `Bearer ${token}` } : {},
 			"Content-Type": "application/json",
 			...target === "https://openrouter.ai/api/v1" ? {
 				"HTTP-Referer": "https://synapse-second-brain.local",
@@ -467,7 +540,7 @@ async function providerFetch(endpoint, apiKey, body, signal, base) {
 		...endpoint === "models" ? {} : { body: JSON.stringify(body) }
 	});
 }
-var DEFAULT_PROVIDER_BASE, HAI_DEFAULT_MODEL, GEMINI_DEFAULT_MODEL, GEMINI_FAST_MODEL, GEMINI_EMBEDDING_MODEL, GEMINI_MODEL_KEY, OPENROUTER_ONLY, FAST_HINT, SERVER_HELD_KEY, BASE_STORAGE_KEY, accessToken, isServerHeldKey;
+var DEFAULT_PROVIDER_BASE, HAI_DEFAULT_MODEL, GEMINI_DEFAULT_MODEL, GEMINI_FAST_MODEL, GEMINI_EMBEDDING_MODEL, OLLAMA_DEFAULT_MODEL, OLLAMA_MODEL_KEY, OLLAMA_THINK_KEY, OLLAMA_COMPACT_KEY, OPENROUTER_ONLY, OPENROUTER_MODEL_PREFIX, FAST_HINT, SERVER_HELD_KEY, BASE_STORAGE_KEY, accessToken, isServerHeldKey;
 var init_providerTransport = __esmMin((() => {
 	init_messageOrder();
 	DEFAULT_PROVIDER_BASE = "https://openrouter.ai/api/v1";
@@ -475,7 +548,10 @@ var init_providerTransport = __esmMin((() => {
 	GEMINI_DEFAULT_MODEL = "gemini-4-hydrogen";
 	GEMINI_FAST_MODEL = "gemini-3.5-flash-lite";
 	GEMINI_EMBEDDING_MODEL = "gemini-embedding-001";
-	GEMINI_MODEL_KEY = "synapse.geminiModel";
+	OLLAMA_DEFAULT_MODEL = "qwen3.5:9b";
+	OLLAMA_MODEL_KEY = "synapse.ollamaModel";
+	OLLAMA_THINK_KEY = "synapse.ollamaThink";
+	OLLAMA_COMPACT_KEY = "synapse.ollamaCompact";
 	OPENROUTER_ONLY = [
 		"usage",
 		"plugins",
@@ -485,6 +561,7 @@ var init_providerTransport = __esmMin((() => {
 		"models",
 		"route"
 	];
+	OPENROUTER_MODEL_PREFIX = /^(anthropic|google|openai|deepseek|nvidia|x-ai|meta-llama|mistralai|cohere|qwen|perplexity)\//i;
 	FAST_HINT = /haiku|flash-lite|-mini\b|-nano\b|instant|8b\b|nemotron|deepseek-v[\d.]+-flash/i;
 	SERVER_HELD_KEY = "server-held-key";
 	BASE_STORAGE_KEY = "synapse.providerBase";
@@ -577,7 +654,13 @@ function getVisionModel() {
 	}
 }
 function loadCatalog() {
-	return catalog ??= fetch(providerUrl(void 0, "models"), { signal: AbortSignal.timeout(8e3) }).then((res) => {
+	const base = providerBase();
+	if (catalogBase !== base) {
+		catalogBase = base;
+		catalog = void 0;
+	}
+	if (isOllamaProvider(base)) return Promise.resolve(/* @__PURE__ */ new Map());
+	return catalog ??= fetch(providerUrl(base, "models"), { signal: AbortSignal.timeout(8e3) }).then((res) => {
 		if (!res.ok) throw new Error("catalog unavailable");
 		return res.json();
 	}).then((data) => new Map((data?.data || []).map((m) => [m.id, (m.architecture?.input_modalities || []).includes("image")]))).catch(() => {
@@ -586,10 +669,11 @@ function loadCatalog() {
 	});
 }
 function guessVision(model) {
-	return /^(anthropic\/claude|google\/gemini|openai\/gpt-(4o|4\.1|5)|x-ai\/grok-4)|-vl\b|vision|omni/i.test(model);
+	return /^(anthropic\/claude|google\/gemini|openai\/gpt-(4o|4\.1|5)|x-ai\/grok-4)|-vl\b|vision|omni|qwen3\.?5|qwen2\.?5-?vl|gemma4|gemma3|ministral-3|llava|moondream|pixtral|minicpm-v/i.test(model);
 }
 async function modelSupportsImages(model) {
 	const id = resolveModel(model);
+	if (guessVision(id) && isOllamaProvider()) return true;
 	return (await loadCatalog()).get(id) ?? guessVision(id);
 }
 /** Marks the final text part of a message as a cache breakpoint. */
@@ -717,7 +801,7 @@ async function waitRetry(ms, signal) {
 	});
 }
 async function queryOpenRouterWithTools(messages, tools, apiKey, model = DEFAULT_MODEL, systemPrompt, toolChoice = "auto", signal, tuning = {}, providerBase) {
-	if (!apiKey) throw new Error("No AI provider key provided. Please configure it in Settings.");
+	if (!apiKey && !isOllamaProvider(providerBase)) throw new Error("No AI provider key provided. Please configure it in Settings.");
 	const payloadMessages = [];
 	if (systemPrompt) payloadMessages.push({
 		role: "system",
@@ -1026,7 +1110,7 @@ async function describeImages(images, userRequest, apiKey, visionModel, signal, 
 	if (!result.content?.trim()) throw new Error("The vision model returned no description. Try again or choose another vision model in Settings.");
 	return result.content.trim();
 }
-var DEFAULT_MODEL, FAST_MODEL, RETIRED_MODELS, DEFAULT_VISION_MODEL, VISION_MODEL_KEY, catalog, MAX_OUTPUT_TOKENS, MAX_CONTINUATIONS, finishReasoningDetails, usageOf, RETRYABLE_HTTP_STATUS, ProviderHttpError;
+var DEFAULT_MODEL, FAST_MODEL, RETIRED_MODELS, DEFAULT_VISION_MODEL, VISION_MODEL_KEY, catalogBase, catalog, MAX_OUTPUT_TOKENS, MAX_CONTINUATIONS, finishReasoningDetails, usageOf, RETRYABLE_HTTP_STATUS, ProviderHttpError;
 var init_openrouter = __esmMin((() => {
 	init_toolMarkup();
 	init_providerTransport();
@@ -1566,6 +1650,7 @@ async function searchExa(query, key, signal, options = {}, fetchImpl = (...args)
 async function searchOnce(query, key, model, signal, base, options = {}) {
 	const target = base || providerBase();
 	if (isGeminiProvider(target)) throw new Error("Web search on Google AI Studio needs an Exa key: the user can add one in Settings → Browser Agent → Web search. Opening links with read_url still works.");
+	if (isOllamaProvider(target)) throw new Error("Web search on local Ollama needs an Exa key: the user can add one in Settings → Browser Agent → Web search. Opening links with read_url still works.");
 	const openRouter = target === DEFAULT_PROVIDER_BASE;
 	const plugin = {
 		id: "web",
@@ -37523,6 +37608,7 @@ function describeBatch(batch) {
 	};
 }
 // src/services/agentDispatcher.ts
+init_providerTransport();
 init_openrouter();
 init_habitStreaks();
 init_toolMarkup();
@@ -37791,14 +37877,47 @@ function summarizeDroppedHistory(dropped) {
 	}
 	return `Earlier in this conversation (${dropped.length} older messages trimmed from prompt; use search_conversations or recall_conversation for full text):\n${lines.join("\n") || "(earlier small talk)"}`;
 }
-function boundedMessages(state, prompt, options, messageId, vision = false, filesText = "", liveContext = "") {
+/**
+* Compact instructions for local Ollama models (e.g. gemma4:12b, qwen3.5:9b): ~400 tokens instead of ~4,500 tokens.
+* Keeps markdown formatting, safety/approval rules, exact IDs, and on-demand tool loading so local models respond
+* much faster and call tools more accurately within a 16K context window.
+*/
+const LOCAL_COMPACT_INSTRUCTIONS = `You are Synapse (Iris), the user's personal assistant inside their second brain: tasks, habits, journal, notes, calendar events, career trackers, and courses.
+
+## Data & tools
+- A live snapshot of the user's day and records comes with their newest message. Answer everyday questions directly from it when complete; call tools only for missing details, exact filtered lists, full note contents, or changes.
+- Only core tools are loaded initially. To use any other tool (notes, habits, journal edits, memory, courses, career, health, routines, workspaces, web, cards), call \`load_tools\` with its exact name first; it becomes available on your next step.
+- Never invent records, IDs, dates, times, or places. Use exact IDs from the snapshot or tool results inside tool calls, and refer to records by plain title in replies.
+
+## Changes & safety
+- Only change records when the user asks or clearly reports something to track. Edit an existing record instead of creating a duplicate.
+- Batch 2+ changes into one \`apply_changes\` call. A tool result with \`saved: true\` means the change succeeded; otherwise it did not.
+- Times in tool calls use 24-hour \`HH:MM\` in the user's local time zone.
+- If a tool returns \`status: "awaiting_approval"\`, the change has NOT been applied yet: clearly tell the user it is waiting for their approval on screen.
+
+## Replies
+- Be clear, concise, and helpful. Use clean Markdown (short lists, bold key items) when helpful.
+- Never claim you made a change unless a tool actually saved it.`;
+const LOCAL_CORE_TOOLS = /* @__PURE__ */ new Set([
+	"query_records",
+	"search_records",
+	"read_record",
+	"create_task",
+	"update_task",
+	"create_event",
+	"complete_habit",
+	"apply_changes"
+]);
+function boundedMessages(state, prompt, options, messageId, vision = false, filesText = "", liveContext = "", localCompact = false) {
 	const lean = !!options.chatProvider?.lean;
 	const history = state.chatHistory.filter((message) => message.role !== "system");
-	const entries = (lean ? history.slice(-8).map((m) => {
+	const keepCount = lean ? 8 : localCompact ? 12 : 0;
+	const charCap = lean ? 320 : 800;
+	const entries = (keepCount ? history.slice(-keepCount).map((m) => {
 		const text = (m.role === "assistant" ? m.content.replace(CITATION, "") : m.content).replace(/\s+/g, " ").trim();
 		return {
 			...m,
-			content: text.length > 320 ? `${text.slice(0, 319)}…` : text,
+			content: text.length > charCap ? `${text.slice(0, charCap - 1)}…` : text,
 			activity: void 0
 		};
 	}) : history).map((message) => {
@@ -37862,7 +37981,7 @@ function boundedMessages(state, prompt, options, messageId, vision = false, file
 	const browserNote = options.externalTools?.definitions.some((d) => d.function.name.startsWith("browser_")) ? "" : BROWSER_UNAVAILABLE_NOTE;
 	const desktopNote = options.externalTools?.definitions.some((d) => d.function.name.startsWith("desktop_")) ? "" : DESKTOP_UNAVAILABLE_NOTE;
 	const system = [
-		options.chatProvider?.lean ? VOICE_LEAN_INSTRUCTIONS : SYNAPSE_INSTRUCTIONS,
+		options.chatProvider?.lean ? VOICE_LEAN_INSTRUCTIONS : localCompact ? LOCAL_COMPACT_INSTRUCTIONS : SYNAPSE_INSTRUCTIONS,
 		options.externalTools?.instructions || "",
 		options.channelNote || ""
 	].filter(Boolean).join("\n\n");
@@ -38064,10 +38183,12 @@ var AutonomousBrainAgent = class {
 		].filter((t) => !excluded.has(t.function.name));
 		const areas = conversationAreas(prompt, (initialState.chatHistory || []).filter((m) => m.id !== currentMessage.id), images.length > 0, attached);
 		const lean = !!options.chatProvider?.lean;
+		const localCompact = !lean && isOllamaProvider(options.providerBase) && getOllamaCompact();
 		const loaded = /* @__PURE__ */ new Set();
 		const offered = () => {
-			if (lean) {
-				const current = catalog.filter((t) => VOICE_LEAN_TOOLS.has(t.function.name) || loaded.has(t.function.name) || external && externalNames.has(t.function.name));
+			if (lean || localCompact) {
+				const core = localCompact ? LOCAL_CORE_TOOLS : VOICE_LEAN_TOOLS;
+				const current = catalog.filter((t) => core.has(t.function.name) || loaded.has(t.function.name) || external && externalNames.has(t.function.name));
 				const rest = catalog.map((t) => t.function.name).filter((n) => !current.some((t) => t.function.name === n));
 				return [...current.map(leanTool), ...rest.length ? [loadToolsTool(rest)] : []];
 			}
@@ -38077,8 +38198,12 @@ var AutonomousBrainAgent = class {
 		let tools = offered();
 		/** A tool from the catalog. Calling one from an area not offered yet adds that area instead of failing. */
 		const findTool = (name) => {
+			if (localCompact && !loaded.has(name) && catalog.some((t) => t.function.name === name)) {
+				loaded.add(name);
+				tools = offered();
+			}
 			const area = toolArea(name);
-			if (area && !areas.has(area) && catalog.some((t) => t.function.name === name)) {
+			if (!localCompact && !lean && area && !areas.has(area) && catalog.some((t) => t.function.name === name)) {
 				areas.add(area);
 				tools = offered();
 			}
@@ -38155,7 +38280,7 @@ var AutonomousBrainAgent = class {
 		const vision = images.length > 0 || state.chatHistory.some((m) => m.attachments?.length) ? await modelSupportsImages(model) : false;
 		const filesText = attachedFilesText(attached, TURN_FILE_CHARS);
 		const liveContext = external?.context ? await external.context(signal).catch(() => "") : "";
-		const messages = boundedMessages(state, attached.length && !prompt.trim() ? "(The user sent only the attached file(s), with no message. Summarize them and point out what stands out.)" : prompt, options, currentMessage.id, vision, filesText, liveContext);
+		const messages = boundedMessages(state, attached.length && !prompt.trim() ? "(The user sent only the attached file(s), with no message. Summarize them and point out what stands out.)" : prompt, options, currentMessage.id, vision, filesText, liveContext, localCompact);
 		if (images.length) {
 			const last = messages[messages.length - 1];
 			const text = (prompt.trim() || "(The user sent only the image(s), with no message.)") + filesText;

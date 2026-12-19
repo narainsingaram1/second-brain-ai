@@ -33,6 +33,7 @@ import { SavedLoginsSettings } from "./SavedLoginsSettings";
 import { PermissionsSettings } from "./PermissionsSettings";
 import { AgentToolsSettings } from "./AgentToolsSettings";
 import { ServerKeyField } from "./ServerKeyField";
+import { OllamaPanel } from "./OllamaPanel";
 import { ConnectionsPanel } from "./ConnectionsPanel";
 import { TelegramPanel } from "./TelegramPanel";
 import { serverFeatures } from "../services/serverApi";
@@ -52,9 +53,15 @@ import {
   GEMINI_PROVIDER_BASE,
   HAI_DEFAULT_MODEL,
   HAI_PROVIDER_BASE,
+  OLLAMA_DEFAULT_MODEL,
+  OLLAMA_KEY_PLACEHOLDER,
+  OLLAMA_MODELS,
+  OLLAMA_PROVIDER_BASE,
   isGeminiProvider,
   isHaiProvider,
+  isOllamaProvider,
   setGeminiModel,
+  setOllamaModel,
   normalizeProviderBase,
   providerBase,
   providerFetch,
@@ -135,7 +142,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [apiBaseInput, setApiBaseInput] = useState(() => providerBase());
   const [customEndpointMode, setCustomEndpointMode] = useState(() => {
     const base = normalizeProviderBase(providerBase());
-    return base !== DEFAULT_PROVIDER_BASE && !isHaiProvider(base) && !isGeminiProvider(base);
+    return base !== DEFAULT_PROVIDER_BASE && !isHaiProvider(base) && !isGeminiProvider(base) && !isOllamaProvider(base);
   });
 
   const [serverKeys, setServerKeys] = useState(false);
@@ -158,16 +165,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, []);
 
   useEffect(() => {
-    const isCustom = !OPENROUTER_MODELS.some((model) => model.id === selectedModel);
-    setKeyInput(openRouterKey);
+    const currentBase = providerBase();
+    const normalized = normalizeProviderBase(currentBase);
+    const knownModels = isOllamaProvider(normalized)
+      ? OLLAMA_MODELS
+      : isGeminiProvider(normalized)
+        ? GEMINI_MODELS
+        : OPENROUTER_MODELS;
+    const isCustom = !knownModels.some((model) => model.id === selectedModel);
+    setKeyInput(openRouterKey === OLLAMA_KEY_PLACEHOLDER && !isOllamaProvider(normalized) ? "" : openRouterKey);
     setModelInput(selectedModel);
     setUseCustomModel(isCustom);
     setCustomModelInput(isCustom ? selectedModel : "");
     setVisionInput(getVisionModel());
-    const currentBase = providerBase();
     setApiBaseInput(currentBase);
-    const normalized = normalizeProviderBase(currentBase);
-    setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized));
+    setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized) && !isOllamaProvider(normalized));
   }, [openRouterKey, selectedModel]);
 
   const [availableModels, setAvailableModels] = useState<string[]>([]);
@@ -176,20 +188,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const targetBase = normalizeProviderBase(apiBaseInput);
   const hai = isHaiProvider(targetBase);
   const gemini = isGeminiProvider(targetBase);
+  const ollama = isOllamaProvider(targetBase);
   const isOpenRouter = !customEndpointMode && targetBase === DEFAULT_PROVIDER_BASE;
-  const presets = gemini
-    ? GEMINI_MODELS
-    : hai
-    ? [
-        {
-          id: HAI_DEFAULT_MODEL,
-          name: "Qwen3.8 27B",
-          desc: "Suggested alias — use Load models to confirm access",
-        },
-      ]
-    : targetBase === DEFAULT_PROVIDER_BASE
-      ? OPENROUTER_MODELS
-      : [];
+  const presets = ollama
+    ? OLLAMA_MODELS
+    : gemini
+      ? GEMINI_MODELS
+      : hai
+        ? [
+            {
+              id: HAI_DEFAULT_MODEL,
+              name: "Qwen3.8 27B",
+              desc: "Suggested alias — use Load models to confirm access",
+            },
+          ]
+        : targetBase === DEFAULT_PROVIDER_BASE
+          ? OPENROUTER_MODELS
+          : [];
 
   const chooseProvider = (base: string, isCustom = false) => {
     setCustomEndpointMode(isCustom);
@@ -197,13 +212,30 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setAvailableModels([]);
     setTestResult(null);
     setSaveSuccess(false);
+    if (!isCustom && !isOllamaProvider(base) && keyInput === OLLAMA_KEY_PLACEHOLDER) {
+      setKeyInput("");
+    }
     if (!isCustom) {
-      // Gemini models read images themselves, so the chat model is the vision model too.
-      const model = isHaiProvider(base) ? HAI_DEFAULT_MODEL : isGeminiProvider(base) ? GEMINI_DEFAULT_MODEL : DEFAULT_MODEL;
+      // Gemini and recommended Ollama models read images themselves, so the chat model is the vision model too.
+      const model = isOllamaProvider(base)
+        ? OLLAMA_DEFAULT_MODEL
+        : isHaiProvider(base)
+          ? HAI_DEFAULT_MODEL
+          : isGeminiProvider(base)
+            ? GEMINI_DEFAULT_MODEL
+            : DEFAULT_MODEL;
       setModelInput(model);
       setUseCustomModel(false);
       setCustomModelInput("");
-      setVisionInput(isHaiProvider(base) ? HAI_DEFAULT_MODEL : isGeminiProvider(base) ? GEMINI_DEFAULT_MODEL : DEFAULT_VISION_MODEL);
+      setVisionInput(
+        isOllamaProvider(base)
+          ? OLLAMA_DEFAULT_MODEL
+          : isHaiProvider(base)
+            ? HAI_DEFAULT_MODEL
+            : isGeminiProvider(base)
+              ? GEMINI_DEFAULT_MODEL
+              : DEFAULT_VISION_MODEL,
+      );
     } else {
       setUseCustomModel(true);
     }
@@ -236,8 +268,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const modelToSave = useCustomModel ? customModelInput.trim() : modelInput;
   const isModelValid = validProviderModel(modelToSave, targetBase);
-  const visionToSave = (hai && visionInput.trim() === HAI_DEFAULT_MODEL) || (gemini && GEMINI_MODELS.some((m) => m.id === visionInput.trim()))
-    ? modelToSave : visionInput.trim();
+  const visionToSave =
+    (hai && visionInput.trim() === HAI_DEFAULT_MODEL) ||
+    (gemini && GEMINI_MODELS.some((m) => m.id === visionInput.trim())) ||
+    (ollama && OLLAMA_MODELS.some((m) => m.id === visionInput.trim()))
+      ? modelToSave
+      : visionInput.trim();
   const isVisionValid = validProviderModel(visionInput.trim(), targetBase);
   const apiBaseValid =
     apiBaseInput.trim() === "" ||
@@ -273,7 +309,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setCustomModelInput(isCustom ? selectedModel : "");
     setVisionInput(getVisionModel());
     setApiBaseInput(savedBase);
-    setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized));
+    setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized) && !isOllamaProvider(normalized));
     setTestResult(null);
     setSaveSuccess(false);
   };
@@ -306,7 +342,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       }
     }
     if (gemini) setGeminiModel(modelToSave);
-    if (!serverKeys) onSaveKey(keyInput.trim());
+    if (ollama) setOllamaModel(modelToSave);
+    if (!serverKeys) {
+      if (ollama) {
+        if (!openRouterKey?.trim()) onSaveKey(OLLAMA_KEY_PLACEHOLDER);
+      } else {
+        onSaveKey(keyInput.trim());
+      }
+    }
     onSelectModel(modelToSave);
     setVisionModel(visionToSave);
     setSaveSuccess(true);
@@ -315,7 +358,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const hasConnections = googleAvailable || telegramAvailable || activeSection === "connections";
   const isDesktopApp = hasNativeApproval();
-  const missingKey = !serverKeys && !openRouterKey?.trim();
+  const missingKey = !serverKeys && !isOllamaProvider() && !openRouterKey?.trim();
 
   const navGroups: Array<{ label: string; items: NavItem[] }> = [
     {
@@ -436,6 +479,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </button>
                   <button
                     type="button"
+                    aria-pressed={ollama}
+                    onClick={() => chooseProvider(OLLAMA_PROVIDER_BASE, false)}
+                    className="settings-choice-card"
+                  >
+                    <strong>Ollama (Local)</strong>
+                    <span>Free &amp; private · runs on Mac</span>
+                  </button>
+                  <button
+                    type="button"
                     aria-pressed={hai}
                     onClick={() => chooseProvider(HAI_PROVIDER_BASE, false)}
                     className="settings-choice-card"
@@ -470,7 +522,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       const val = event.target.value;
                       setApiBaseInput(val);
                       const normalized = normalizeProviderBase(val);
-                      setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized));
+                      setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized) && !isOllamaProvider(normalized));
                       setAvailableModels([]);
                       setTestResult(null);
                       setSaveSuccess(false);
@@ -500,21 +552,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                 </div>
               </section>
 
-              {/* Card 2: API Key */}
+              {/* Card 2: API Key or Local Ollama Setup */}
               <section className="settings-card" aria-labelledby="api-key-heading">
                 <div className="settings-card-header">
                   <div>
                     <h3 id="api-key-heading" className="settings-card-title">
                       <ShieldCheck size={16} className="text-[var(--workspace-success)]" />
-                      <span>AI Provider Key</span>
+                      <span>{ollama ? "Local Ollama Server" : "AI Provider Key"}</span>
                     </h3>
                     <p className="settings-card-desc">
-                      {serverKeys
-                        ? "Encrypted on the server so your browser never holds the raw key."
-                        : "Stored locally on this device and sent only to your selected AI provider."}
+                      {ollama
+                        ? "Runs completely on your Mac with no API key and zero per-token cost. Pick a multimodal model below to handle text, images, and tools."
+                        : serverKeys
+                          ? "Encrypted on the server so your browser never holds the raw key."
+                          : "Stored locally on this device and sent only to your selected AI provider."}
                     </p>
                   </div>
-                  {!serverKeys && (
+                  {!ollama && !serverKeys && (
                     <a
                       href={hai ? "https://hai.mehapps.com/ui" : gemini ? "https://aistudio.google.com/apikey" : "https://openrouter.ai/keys"}
                       target="_blank"
@@ -527,7 +581,29 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   )}
                 </div>
 
-                {serverKeys ? (
+                {ollama ? (
+                  <OllamaPanel
+                    apiBase={targetBase}
+                    selectedModel={modelToSave}
+                    testing={testing}
+                    onTestConnection={handleTestKey}
+                    onModelsChanged={(ids) => {
+                      if (ids.length) setAvailableModels(ids);
+                    }}
+                    onSelectModel={(model) => {
+                      const inPresets = OLLAMA_MODELS.some((m) => m.id === model);
+                      if (inPresets) {
+                        setModelInput(model);
+                        setUseCustomModel(false);
+                      } else {
+                        setCustomModelInput(model);
+                        setUseCustomModel(true);
+                      }
+                      setVisionInput(model);
+                      setSaveSuccess(false);
+                    }}
+                  />
+                ) : serverKeys ? (
                   <ServerKeyField
                     localKey={openRouterKey}
                     onKeyInputChange={setKeyInput}
@@ -624,7 +700,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                   <button
                     type="button"
-                    disabled={loadingModels || !keyInput || !apiBaseValid}
+                    disabled={loadingModels || (!ollama && !keyInput) || !apiBaseValid}
                     onClick={loadModels}
                     className="settings-btn shrink-0"
                   >
@@ -681,7 +757,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-sm font-medium text-ink">{m.name}</span>
                               <code className="text-[11px] font-mono text-muted">{m.id}</code>
-                              {m.id === DEFAULT_MODEL && (
+                              {m.id === (ollama ? OLLAMA_DEFAULT_MODEL : DEFAULT_MODEL) && (
                                 <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-raised border border-line text-secondary">
                                   Recommended
                                 </span>
@@ -721,7 +797,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       id="custom-openrouter-model-id"
                       type="text"
                       value={customModelInput}
-                      placeholder={hai ? HAI_DEFAULT_MODEL : "provider/model-name"}
+                      placeholder={ollama ? OLLAMA_DEFAULT_MODEL : hai ? HAI_DEFAULT_MODEL : "provider/model-name"}
                       autoComplete="off"
                       spellCheck={false}
                       aria-describedby="custom-openrouter-model-help"
@@ -776,7 +852,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     className="settings-input font-mono"
                   />
                   <datalist id="vision-model-options">
-                    {(hai ? [] : VISION_MODELS).map((m) => (
+                    {(hai ? [] : ollama ? OLLAMA_MODELS : VISION_MODELS).map((m) => (
                       <option key={m.id} value={m.id}>
                         {`${m.name} — ${m.desc}`}
                       </option>
@@ -784,7 +860,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </datalist>
                   {!hai && (
                     <div className="flex flex-wrap gap-1.5 mt-2.5">
-                      {VISION_MODELS.map((m) => {
+                      {(ollama ? OLLAMA_MODELS : VISION_MODELS).map((m) => {
                         const active = visionInput.trim() === m.id;
                         return (
                           <button

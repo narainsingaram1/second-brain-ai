@@ -1,4 +1,5 @@
 import { memoryContext, topicKey, normalizeAgentMemory, prepareMemoryChange, type MemoryChange, type AgentMemory } from "./agentMemory";
+import { getOllamaCompact, isOllamaProvider } from "./providerTransport";
 import { approxTokens, describeProviderFailure, LEAN_HISTORY_CHARS, LEAN_HISTORY_MESSAGES, LEAN_MAX_TOKENS, leanTool, LOAD_TOOLS_NAME,
   loadToolsTool, VOICE_LEAN_INSTRUCTIONS, VOICE_LEAN_TOOLS, VOICE_TURN_REMINDER } from "../utils/voiceChannel";
 import type { AgentStep, AIMessage, ApprovalRequest, FileAttachment } from "../types";
@@ -398,14 +399,42 @@ function summarizeDroppedHistory(dropped: Array<{ message: AIMessage; text: stri
   return `Earlier in this conversation (${dropped.length} older messages trimmed from prompt; use search_conversations or recall_conversation for full text):\n${lines.join("\n") || "(earlier small talk)"}`;
 }
 
-function boundedMessages(state: BrainState, prompt: string, options: AgentOptions, messageId: string, vision = false, filesText = "", liveContext = ""): OpenRouterMessage[] {
+/**
+ * Compact instructions for local Ollama models (e.g. gemma4:12b, qwen3.5:9b): ~400 tokens instead of ~4,500 tokens.
+ * Keeps markdown formatting, safety/approval rules, exact IDs, and on-demand tool loading so local models respond
+ * much faster and call tools more accurately within a 16K context window.
+ */
+export const LOCAL_COMPACT_INSTRUCTIONS = `You are Synapse (Iris), the user's personal assistant inside their second brain: tasks, habits, journal, notes, calendar events, career trackers, and courses.
+
+## Data & tools
+- A live snapshot of the user's day and records comes with their newest message. Answer everyday questions directly from it when complete; call tools only for missing details, exact filtered lists, full note contents, or changes.
+- Only core tools are loaded initially. To use any other tool (notes, habits, journal edits, memory, courses, career, health, routines, workspaces, web, cards), call \`load_tools\` with its exact name first; it becomes available on your next step.
+- Never invent records, IDs, dates, times, or places. Use exact IDs from the snapshot or tool results inside tool calls, and refer to records by plain title in replies.
+
+## Changes & safety
+- Only change records when the user asks or clearly reports something to track. Edit an existing record instead of creating a duplicate.
+- Batch 2+ changes into one \`apply_changes\` call. A tool result with \`saved: true\` means the change succeeded; otherwise it did not.
+- Times in tool calls use 24-hour \`HH:MM\` in the user's local time zone.
+- If a tool returns \`status: "awaiting_approval"\`, the change has NOT been applied yet: clearly tell the user it is waiting for their approval on screen.
+
+## Replies
+- Be clear, concise, and helpful. Use clean Markdown (short lists, bold key items) when helpful.
+- Never claim you made a change unless a tool actually saved it.`;
+
+const LOCAL_CORE_TOOLS = new Set([
+  "query_records", "search_records", "read_record", "create_task", "update_task", "create_event", "complete_habit", "apply_changes",
+]);
+
+function boundedMessages(state: BrainState, prompt: string, options: AgentOptions, messageId: string, vision = false, filesText = "", liveContext = "", localCompact = false): OpenRouterMessage[] {
   const lean = !!options.chatProvider?.lean;
   const history = state.chatHistory.filter(message => message.role !== "system");
   // A compact turn keeps only the last few messages, shortened: enough for "move it to Friday", small enough for a
-  // free tier's per-minute token allowance.
-  const entries = (lean ? history.slice(-LEAN_HISTORY_MESSAGES).map(m => {
+  // free tier's per-minute token allowance or a local model's context budget.
+  const keepCount = lean ? LEAN_HISTORY_MESSAGES : localCompact ? 12 : 0;
+  const charCap = lean ? LEAN_HISTORY_CHARS : 800;
+  const entries = (keepCount ? history.slice(-keepCount).map(m => {
     const text = (m.role === "assistant" ? m.content.replace(CITATION, "") : m.content).replace(/\s+/g, " ").trim();
-    return { ...m, content: text.length > LEAN_HISTORY_CHARS ? `${text.slice(0, LEAN_HISTORY_CHARS - 1)}…` : text, activity: undefined };
+    return { ...m, content: text.length > charCap ? `${text.slice(0, charCap - 1)}…` : text, activity: undefined };
   }) : history)
     .map(message => {
       // Keep the transcript human: no internal IDs or JSON. Referenced records are listed once in context instead.
@@ -475,7 +504,15 @@ function boundedMessages(state: BrainState, prompt: string, options: AgentOption
   // per-turn context (date, snapshot, capability notes, relevant memories, message ID) rides on the newest message.
   const browserNote = options.externalTools?.definitions.some(d => d.function.name.startsWith("browser_")) ? "" : BROWSER_UNAVAILABLE_NOTE;
   const desktopNote = options.externalTools?.definitions.some(d => d.function.name.startsWith("desktop_")) ? "" : DESKTOP_UNAVAILABLE_NOTE;
-  const system = [options.chatProvider?.lean ? VOICE_LEAN_INSTRUCTIONS : SYNAPSE_INSTRUCTIONS, options.externalTools?.instructions || "", options.channelNote || ""].filter(Boolean).join("\n\n");
+  const system = [
+    options.chatProvider?.lean
+      ? VOICE_LEAN_INSTRUCTIONS
+      : localCompact
+        ? LOCAL_COMPACT_INSTRUCTIONS
+        : SYNAPSE_INSTRUCTIONS,
+    options.externalTools?.instructions || "",
+    options.channelNote || "",
+  ].filter(Boolean).join("\n\n");
   const context = [
     `## Current context`,
     (() => {
@@ -624,10 +661,12 @@ export class AutonomousBrainAgent {
     const areas = conversationAreas(prompt, (initialState.chatHistory || []).filter(m => m.id !== currentMessage.id), images.length > 0, attached);
     // A compact turn starts with a few core tools; load_tools adds any other by name.
     const lean = !!options.chatProvider?.lean;
+    const localCompact = !lean && isOllamaProvider(options.providerBase) && getOllamaCompact();
     const loaded = new Set<string>();
     const offered = () => {
-      if (lean) {
-        const current = catalog.filter(t => VOICE_LEAN_TOOLS.has(t.function.name) || loaded.has(t.function.name)
+      if (lean || localCompact) {
+        const core = localCompact ? LOCAL_CORE_TOOLS : VOICE_LEAN_TOOLS;
+        const current = catalog.filter(t => core.has(t.function.name) || loaded.has(t.function.name)
           || (external && externalNames.has(t.function.name)));
         const rest = catalog.map(t => t.function.name).filter(n => !current.some(t => t.function.name === n));
         return [...current.map(leanTool), ...(rest.length ? [loadToolsTool(rest)] : [])];
@@ -638,8 +677,9 @@ export class AutonomousBrainAgent {
     let tools = offered();
     /** A tool from the catalog. Calling one from an area not offered yet adds that area instead of failing. */
     const findTool = (name: string) => {
+      if (localCompact && !loaded.has(name) && catalog.some(t => t.function.name === name)) { loaded.add(name); tools = offered(); }
       const area = toolArea(name);
-      if (area && !areas.has(area) && catalog.some(t => t.function.name === name)) { areas.add(area); tools = offered(); }
+      if (!localCompact && !lean && area && !areas.has(area) && catalog.some(t => t.function.name === name)) { areas.add(area); tools = offered(); }
       return tools.find(t => t.function.name === name);
     };
     const cards: string[] = [];
@@ -699,7 +739,7 @@ export class AutonomousBrainAgent {
     const filesText = attachedFilesText(attached, TURN_FILE_CHARS);
     // Where live work stands (tabs still open from earlier messages), so a follow-up continues instead of starting over.
     const liveContext = external?.context ? await external.context(signal).catch(() => "") : "";
-    const messages = boundedMessages(state, attached.length && !prompt.trim() ? "(The user sent only the attached file(s), with no message. Summarize them and point out what stands out.)" : prompt, options, currentMessage.id, vision, filesText, liveContext);
+    const messages = boundedMessages(state, attached.length && !prompt.trim() ? "(The user sent only the attached file(s), with no message. Summarize them and point out what stands out.)" : prompt, options, currentMessage.id, vision, filesText, liveContext, localCompact);
     if (images.length) {
       const last = messages[messages.length - 1];
       const text = (prompt.trim() || "(The user sent only the image(s), with no message.)") + filesText;

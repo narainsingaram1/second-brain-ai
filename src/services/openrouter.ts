@@ -1,7 +1,7 @@
 import { Task, Habit, JournalEntry } from "../types";
 import { getLocalDateString } from "../utils/habitStreaks";
 import { extractTextToolCalls, stripToolMarkup } from "../utils/toolMarkup";
-import { DEFAULT_PROVIDER_BASE, isServerHeldKey, normalizeProviderBase, providerBase as currentProviderBase, providerFetch, providerUrl } from "./providerTransport";
+import { DEFAULT_PROVIDER_BASE, isOllamaProvider, isServerHeldKey, normalizeProviderBase, providerBase as currentProviderBase, providerFetch, providerUrl } from "./providerTransport";
 import { readUsage, type CallUsage } from "../utils/usage";
 import { orderSystemMessages } from "../utils/messageOrder";
 export { orderSystemMessages };
@@ -43,18 +43,23 @@ export function setVisionModel(model: string): void {
 }
 
 // Whether a model accepts image input, from OpenRouter's public catalog (cached), with a name-based fallback.
+let catalogBase: string | undefined;
 let catalog: Promise<Map<string, boolean>> | undefined;
 function loadCatalog(): Promise<Map<string, boolean>> {
-  return catalog ??= fetch(providerUrl(undefined, "models"), { signal: AbortSignal.timeout(8000) })
+  const base = currentProviderBase();
+  if (catalogBase !== base) { catalogBase = base; catalog = undefined; }
+  if (isOllamaProvider(base)) return Promise.resolve(new Map());
+  return catalog ??= fetch(providerUrl(base, "models"), { signal: AbortSignal.timeout(8000) })
     .then(res => { if (!res.ok) throw new Error("catalog unavailable"); return res.json(); })
     .then(data => new Map<string, boolean>((data?.data || []).map((m: any) => [m.id, (m.architecture?.input_modalities || []).includes("image")])))
     .catch(() => { catalog = undefined; return new Map(); });
 }
 function guessVision(model: string): boolean {
-  return /^(anthropic\/claude|google\/gemini|openai\/gpt-(4o|4\.1|5)|x-ai\/grok-4)|-vl\b|vision|omni/i.test(model);
+  return /^(anthropic\/claude|google\/gemini|openai\/gpt-(4o|4\.1|5)|x-ai\/grok-4)|-vl\b|vision|omni|qwen3\.?5|qwen2\.?5-?vl|gemma4|gemma3|ministral-3|llava|moondream|pixtral|minicpm-v/i.test(model);
 }
 export async function modelSupportsImages(model: string): Promise<boolean> {
   const id = resolveModel(model);
+  if (guessVision(id) && isOllamaProvider()) return true;
   const known = (await loadCatalog()).get(id);
   return known ?? guessVision(id);
 }
@@ -234,7 +239,7 @@ export async function queryOpenRouterWithTools(
   tuning: { temperature?: number; maxTokens?: number; retries?: number; onText?: (textSoFar: string) => void; onReasoning?: (textSoFar: string) => void } = {},
   providerBase?: string
 ): Promise<OpenRouterCompletionResponse> {
-  if (!apiKey) {
+  if (!apiKey && !isOllamaProvider(providerBase)) {
     throw new Error("No AI provider key provided. Please configure it in Settings.");
   }
 
@@ -483,14 +488,32 @@ function completionFrom(data: any, tools: OpenRouterTool[] = []): OpenRouterComp
  * model names may not exist there.
  */
 export async function testOpenRouterKey(apiKey: string, model?: string, base?: string): Promise<{ success: boolean; message: string }> {
-  if (!apiKey || apiKey.trim() === "") {
+  const target = normalizeProviderBase(base);
+  const ollama = isOllamaProvider(target);
+  if (!ollama && (!apiKey || apiKey.trim() === "")) {
     return { success: false, message: "Please provide an API key." };
   }
-  if (isServerHeldKey(apiKey)) return { success: true, message: "Your key is stored encrypted on the server." };
-  const target = normalizeProviderBase(base);
+  if (!ollama && isServerHeldKey(apiKey)) return { success: true, message: "Your key is stored encrypted on the server." };
   const custom = target !== DEFAULT_PROVIDER_BASE;
 
   try {
+    if (ollama) {
+      const modelsRes = await providerFetch("models", apiKey || "ollama", {}, AbortSignal.timeout(8_000), target);
+      if (!modelsRes.ok) {
+        return { success: false, message: `Ollama returned HTTP ${modelsRes.status}. Make sure Ollama is running.` };
+      }
+      const modelsData = await modelsRes.json().catch(() => ({}));
+      const ids: string[] = (modelsData?.data || []).map((m: any) => m?.id).filter((id: unknown): id is string => typeof id === "string");
+      if (model && !ids.some(id => id === model || id.startsWith(`${model}:`) || `${id}:latest` === model)) {
+        return {
+          success: false,
+          message: ids.length
+            ? `Ollama is running, but "${model}" is not downloaded yet. Pull it below or pick an installed model (${ids.slice(0, 4).join(", ")}).`
+            : `Ollama is running, but no models are downloaded yet. Download ${model} below.`,
+        };
+      }
+      return { success: true, message: `Connected to local Ollama (${ids.length} model${ids.length === 1 ? "" : "s"} installed).` };
+    }
     const res = custom ? null : await fetch(providerUrl(target, "auth/key"), {
       headers: {
         Authorization: `Bearer ${apiKey.trim()}`,
@@ -534,7 +557,7 @@ export async function queryOpenRouter(
     /** Streams the reply and reports the text so far, for live progress on long generations. */
     onText?: (textSoFar: string) => void } = {}
 ): Promise<string> {
-  if (!apiKey) {
+  if (!apiKey && !isOllamaProvider(options.providerBase)) {
     throw new Error("No AI provider key provided. Please configure it in Settings.");
   }
 

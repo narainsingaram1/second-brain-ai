@@ -71,7 +71,6 @@ const GEMINI_DEFAULT_MODEL = "gemini-4-hydrogen";
 /** For quick background jobs (titles, suggestions, listing search results). */
 const GEMINI_FAST_MODEL = "gemini-3.5-flash-lite";
 const GEMINI_EMBEDDING_MODEL = "gemini-embedding-001";
-const GEMINI_MODEL_KEY = "synapse.geminiModel";
 function isGeminiProvider(base = providerBase()) {
 	try {
 		return new URL(base).host === "generativelanguage.googleapis.com";
@@ -79,7 +78,33 @@ function isGeminiProvider(base = providerBase()) {
 		return false;
 	}
 }
-/** OpenRouter fields Google's endpoint doesn't know; it refuses a request that has them. */
+const OLLAMA_DEFAULT_MODEL = "qwen3.5:9b";
+const OLLAMA_MODEL_KEY = "synapse.ollamaModel";
+const OLLAMA_THINK_KEY = "synapse.ollamaThink";
+function isOllamaProvider(base = providerBase()) {
+	try {
+		const url = new URL(base);
+		return (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "0.0.0.0") && url.port === "11434";
+	} catch {
+		return false;
+	}
+}
+function getOllamaModel() {
+	try {
+		return window.localStorage.getItem(OLLAMA_MODEL_KEY) || "qwen3.5:9b";
+	} catch {
+		return OLLAMA_DEFAULT_MODEL;
+	}
+}
+/** Whether local Ollama models run extended thinking before answering. Off by default (~8–9× faster on Gemma 4). */
+function getOllamaThink() {
+	try {
+		return window.localStorage.getItem(OLLAMA_THINK_KEY) === "1";
+	} catch {
+		return false;
+	}
+}
+/** OpenRouter fields non-OpenRouter endpoints don't know; they may refuse a request that has them. */
 const OPENROUTER_ONLY = [
 	"usage",
 	"plugins",
@@ -89,7 +114,48 @@ const OPENROUTER_ONLY = [
 	"models",
 	"route"
 ];
+const OPENROUTER_MODEL_PREFIX = /^(anthropic|google|openai|deepseek|nvidia|x-ai|meta-llama|mistralai|cohere|qwen|perplexity)\//i;
 const FAST_HINT = /haiku|flash-lite|-mini\b|-nano\b|instant|8b\b|nemotron|deepseek-v[\d.]+-flash/i;
+/**
+* Background jobs name OpenRouter models ("anthropic/claude-haiku-5.5"); on Ollama they map to the user's selected
+* local model so titles, follow-ups, memory learning, and auto-classify all work offline.
+*/
+function ollamaModelFor(model) {
+	const id = typeof model === "string" ? model.trim() : "";
+	if (id && !OPENROUTER_MODEL_PREFIX.test(id)) return id;
+	return getOllamaModel();
+}
+/**
+* A message whose content is only text parts, as one string. Ollama reuses its prompt cache only for string
+* content: with parts, every turn re-reads the whole prompt (~30 s for 3.6K tokens on a 12B model on an M4,
+* against ~1 s cached). Messages with images keep their parts.
+*/
+function flattenTextParts(message) {
+	const m = message;
+	if (!m || !Array.isArray(m.content)) return message;
+	const parts = m.content;
+	if (!parts.every((p) => p?.type === "text" && typeof p.text === "string")) return message;
+	return {
+		...m,
+		content: parts.map((p) => p.text).join("\n\n")
+	};
+}
+/** A request body as Ollama's OpenAI-compatible endpoint accepts it, tuned for fast local replies. */
+function ollamaBody(endpoint, body) {
+	if (!body || typeof body !== "object" || endpoint === "models") return body;
+	const payload = { ...body };
+	if (endpoint === "embeddings") return payload;
+	const rawModel = typeof payload.model === "string" ? payload.model.trim() : "";
+	const isBackgroundJob = OPENROUTER_MODEL_PREFIX.test(rawModel);
+	for (const field of OPENROUTER_ONLY) delete payload[field];
+	const reasoningEffort = payload.reasoning_effort ?? (isBackgroundJob || !getOllamaThink() ? "none" : void 0);
+	if (Array.isArray(payload.messages)) payload.messages = payload.messages.map(flattenTextParts);
+	return {
+		...payload,
+		model: ollamaModelFor(payload.model),
+		...reasoningEffort !== void 0 ? { reasoning_effort: reasoningEffort } : {}
+	};
+}
 /**
 * Background jobs name OpenRouter models ("anthropic/claude-haiku-5.5"); on Google they become Gemini models: a
 * Gemini model keeps its own name, a small fast model becomes Flash-Lite, anything else the chosen Gemini model.
@@ -100,7 +166,7 @@ function geminiModelFor(model) {
 	if (/^google\/gemini/.test(id)) return id.slice(7).replace(/:.*$/, "");
 	if (FAST_HINT.test(id)) return GEMINI_FAST_MODEL;
 	try {
-		return window.localStorage.getItem(GEMINI_MODEL_KEY) || "gemini-4-hydrogen";
+		return window.localStorage.getItem("synapse.geminiModel") || "gemini-4-hydrogen";
 	} catch {
 		return GEMINI_DEFAULT_MODEL;
 	}
@@ -175,16 +241,18 @@ async function providerFetch(endpoint, apiKey, body, signal, base) {
 		}
 	}
 	if (isGeminiProvider(target)) body = geminiBody(endpoint, body);
+	if (isOllamaProvider(target)) body = ollamaBody(endpoint, body);
 	if (endpoint === "chat/completions" && body && typeof body === "object" && Array.isArray(body.messages)) body = {
 		...body,
 		messages: orderSystemMessages(body.messages)
 	};
-	if (isServerHeldKey(apiKey)) throw new Error("Sign in again to use the AI provider key stored on the server.");
+	if (isServerHeldKey(apiKey) && !isOllamaProvider(target)) throw new Error("Sign in again to use the AI provider key stored on the server.");
+	const token = isOllamaProvider(target) ? apiKey.trim() || "ollama" : apiKey.trim();
 	return fetch(`${target.replace(/\/+$/, "")}/${endpoint}`, {
 		method: endpoint === "models" ? "GET" : "POST",
 		signal,
 		headers: {
-			Authorization: `Bearer ${apiKey.trim()}`,
+			...token ? { Authorization: `Bearer ${token}` } : {},
 			"Content-Type": "application/json",
 			...target === "https://openrouter.ai/api/v1" ? {
 				"HTTP-Referer": "https://synapse-second-brain.local",
@@ -200,17 +268,34 @@ async function providerFetch(endpoint, apiKey, body, signal, base) {
 * model names may not exist there.
 */
 async function testOpenRouterKey(apiKey, model, base) {
-	if (!apiKey || apiKey.trim() === "") return {
+	const target = normalizeProviderBase(base);
+	const ollama = isOllamaProvider(target);
+	if (!ollama && (!apiKey || apiKey.trim() === "")) return {
 		success: false,
 		message: "Please provide an API key."
 	};
-	if (isServerHeldKey(apiKey)) return {
+	if (!ollama && isServerHeldKey(apiKey)) return {
 		success: true,
 		message: "Your key is stored encrypted on the server."
 	};
-	const target = normalizeProviderBase(base);
 	const custom = target !== DEFAULT_PROVIDER_BASE;
 	try {
+		if (ollama) {
+			const modelsRes = await providerFetch("models", apiKey || "ollama", {}, AbortSignal.timeout(8e3), target);
+			if (!modelsRes.ok) return {
+				success: false,
+				message: `Ollama returned HTTP ${modelsRes.status}. Make sure Ollama is running.`
+			};
+			const ids = ((await modelsRes.json().catch(() => ({})))?.data || []).map((m) => m?.id).filter((id) => typeof id === "string");
+			if (model && !ids.some((id) => id === model || id.startsWith(`${model}:`) || `${id}:latest` === model)) return {
+				success: false,
+				message: ids.length ? `Ollama is running, but "${model}" is not downloaded yet. Pull it below or pick an installed model (${ids.slice(0, 4).join(", ")}).` : `Ollama is running, but no models are downloaded yet. Download ${model} below.`
+			};
+			return {
+				success: true,
+				message: `Connected to local Ollama (${ids.length} model${ids.length === 1 ? "" : "s"} installed).`
+			};
+		}
 		const res = custom ? null : await fetch(providerUrl(target, "auth/key"), { headers: { Authorization: `Bearer ${apiKey.trim()}` } });
 		if (res?.ok) {
 			const data = await res.json();

@@ -1,5 +1,6 @@
 mod approval;
 mod desktop;
+mod ollama;
 mod vault;
 mod hub;
 
@@ -246,6 +247,9 @@ pub fn run() {
             hub::mcp_status,
             hub::mcp_set_enabled,
             hub::mcp_result,
+            ollama::ollama_status,
+            ollama::ollama_start,
+            ollama::ollama_pull_model,
             save_brain_data,
             load_brain_data,
             save_openrouter_api_key,

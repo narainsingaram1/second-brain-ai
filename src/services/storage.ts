@@ -16,7 +16,7 @@ import { resolveModel } from "./openrouter";
 import { boundConversations } from "../utils/conversationBudget";
 import { clearLocalUserStateCopy, loadUserStateFromDB, saveUserStateToDB } from "./database";
 import { readStartupCache, writeStartupCache } from "./startupCache";
-import { SERVER_HELD_KEY } from "./providerTransport";
+import { OLLAMA_KEY_PLACEHOLDER, SERVER_HELD_KEY } from "./providerTransport";
 
 let lastSavedNativeKey: string | undefined;
 
@@ -740,7 +740,7 @@ async function persistNow(state: BrainState, targetUserId: string): Promise<void
         throw new Error("Could not save changes to desktop storage.");
       }
       // Credentials are a separate write; failure must not misreport an already saved action.
-      if (cleanState.openRouterKey && cleanState.openRouterKey !== lastSavedNativeKey) {
+      if (cleanState.openRouterKey && cleanState.openRouterKey !== OLLAMA_KEY_PLACEHOLDER && cleanState.openRouterKey !== lastSavedNativeKey) {
         const key = cleanState.openRouterKey;
         import("@tauri-apps/api/core").then(({ invoke }) => invoke("save_openrouter_api_key", { apiKey: key })).then(() => { lastSavedNativeKey = key; }).catch(() => {});
       }

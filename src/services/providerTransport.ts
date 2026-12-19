@@ -26,16 +26,98 @@ export const GEMINI_MODELS = [
   { id: "gemini-3.8-flash", name: "Gemini 3.8 Flash", desc: "Stable, quick and inexpensive" },
   { id: "gemini-3.5-flash-lite", name: "Gemini 3.5 Flash-Lite", desc: "The fastest and cheapest" },
 ];
-const GEMINI_MODEL_KEY = "synapse.geminiModel";
+export const GEMINI_MODEL_KEY = "synapse.geminiModel";
 export function isGeminiProvider(base = providerBase()): boolean {
   try { return new URL(base).host === "generativelanguage.googleapis.com"; } catch { return false; }
 }
 export function setGeminiModel(model: string): void {
   try { window.localStorage.setItem(GEMINI_MODEL_KEY, model); } catch { /* Preference only. */ }
 }
-/** OpenRouter fields Google's endpoint doesn't know; it refuses a request that has them. */
+/** Local Ollama server through its OpenAI-compatible endpoint. No API key required. */
+export const OLLAMA_PROVIDER_BASE = "http://localhost:11434/v1";
+export const OLLAMA_KEY_PLACEHOLDER = "ollama";
+export const OLLAMA_DEFAULT_MODEL = "qwen3.5:9b";
+export const OLLAMA_FAST_MODEL = "qwen3.5:4b";
+export const OLLAMA_MODELS = [
+  { id: "qwen3.5:9b", name: "Qwen 3.5 9B", size: "~6.6 GB", desc: "Recommended for 16 GB Mac: fast, multimodal (vision + tools), 256K context" },
+  { id: "gemma4:12b", name: "Gemma 4 12B", size: "~7.6 GB", desc: "Strongest reasoning & tool calling, multimodal vision, 256K context" },
+  { id: "qwen3.5:4b", name: "Qwen 3.5 4B", size: "~3.4 GB", desc: "Fastest & lightest, multimodal (vision + tools) — great with many apps open" },
+  { id: "ministral-3:8b", name: "Ministral 3 8B", size: "~6.0 GB", desc: "Compact edge model with vision & native function calling" },
+];
+const OLLAMA_MODEL_KEY = "synapse.ollamaModel";
+const OLLAMA_THINK_KEY = "synapse.ollamaThink";
+const OLLAMA_COMPACT_KEY = "synapse.ollamaCompact";
+export function isOllamaProvider(base = providerBase()): boolean {
+  try {
+    const url = new URL(base);
+    return (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "0.0.0.0") && url.port === "11434";
+  } catch {
+    return false;
+  }
+}
+export function getOllamaModel(): string {
+  try { return window.localStorage.getItem(OLLAMA_MODEL_KEY) || OLLAMA_DEFAULT_MODEL; } catch { return OLLAMA_DEFAULT_MODEL; }
+}
+export function setOllamaModel(model: string): void {
+  try { window.localStorage.setItem(OLLAMA_MODEL_KEY, model); } catch { /* Preference only. */ }
+}
+/** Whether local Ollama models run extended thinking before answering. Off by default (~8–9× faster on Gemma 4). */
+export function getOllamaThink(): boolean {
+  try { return window.localStorage.getItem(OLLAMA_THINK_KEY) === "1"; } catch { return false; }
+}
+export function setOllamaThink(enabled: boolean): void {
+  try { window.localStorage.setItem(OLLAMA_THINK_KEY, enabled ? "1" : "0"); } catch { /* Preference only. */ }
+}
+/** Whether local Ollama turns use a compact system prompt + core tools loaded on demand (~5× smaller prompt). */
+export function getOllamaCompact(): boolean {
+  try { return window.localStorage.getItem(OLLAMA_COMPACT_KEY) !== "0"; } catch { return true; }
+}
+export function setOllamaCompact(enabled: boolean): void {
+  try { window.localStorage.setItem(OLLAMA_COMPACT_KEY, enabled ? "1" : "0"); } catch { /* Preference only. */ }
+}
+/** OpenRouter fields non-OpenRouter endpoints don't know; they may refuse a request that has them. */
 const OPENROUTER_ONLY = ["usage", "plugins", "reasoning", "provider", "transforms", "models", "route"];
+const OPENROUTER_MODEL_PREFIX = /^(anthropic|google|openai|deepseek|nvidia|x-ai|meta-llama|mistralai|cohere|qwen|perplexity)\//i;
 const FAST_HINT = /haiku|flash-lite|-mini\b|-nano\b|instant|8b\b|nemotron|deepseek-v[\d.]+-flash/i;
+/**
+ * Background jobs name OpenRouter models ("anthropic/claude-haiku-5.5"); on Ollama they map to the user's selected
+ * local model so titles, follow-ups, memory learning, and auto-classify all work offline.
+ */
+export function ollamaModelFor(model: unknown): string {
+  const id = typeof model === "string" ? model.trim() : "";
+  if (id && !OPENROUTER_MODEL_PREFIX.test(id)) return id;
+  return getOllamaModel();
+}
+/**
+ * A message whose content is only text parts, as one string. Ollama reuses its prompt cache only for string
+ * content: with parts, every turn re-reads the whole prompt (~30 s for 3.6K tokens on a 12B model on an M4,
+ * against ~1 s cached). Messages with images keep their parts.
+ */
+function flattenTextParts(message: unknown): unknown {
+  const m = message as { content?: unknown } | null;
+  if (!m || !Array.isArray(m.content)) return message;
+  const parts = m.content as Array<{ type?: string; text?: unknown }>;
+  if (!parts.every(p => p?.type === "text" && typeof p.text === "string")) return message;
+  return { ...m, content: parts.map(p => p.text as string).join("\n\n") };
+}
+/** A request body as Ollama's OpenAI-compatible endpoint accepts it, tuned for fast local replies. */
+export function ollamaBody(endpoint: ProviderEndpoint, body: unknown): unknown {
+  if (!body || typeof body !== "object" || endpoint === "models") return body;
+  const payload = { ...(body as Record<string, unknown>) };
+  if (endpoint === "embeddings") return payload;
+  const rawModel = typeof payload.model === "string" ? payload.model.trim() : "";
+  const isBackgroundJob = OPENROUTER_MODEL_PREFIX.test(rawModel);
+  for (const field of OPENROUTER_ONLY) delete payload[field];
+  // Ollama's /v1/chat/completions obeys `reasoning_effort: "none"` (it ignores `think: false`).
+  // Background jobs always skip thinking; interactive chat obeys the user's Fast mode preference.
+  const reasoningEffort = payload.reasoning_effort ?? ((isBackgroundJob || !getOllamaThink()) ? "none" : undefined);
+  if (Array.isArray(payload.messages)) payload.messages = payload.messages.map(flattenTextParts);
+  return {
+    ...payload,
+    model: ollamaModelFor(payload.model),
+    ...(reasoningEffort !== undefined ? { reasoning_effort: reasoningEffort } : {}),
+  };
+}
 /**
  * Background jobs name OpenRouter models ("anthropic/claude-haiku-5.5"); on Google they become Gemini models: a
  * Gemini model keeps its own name, a small fast model becomes Flash-Lite, anything else the chosen Gemini model.
@@ -116,10 +198,11 @@ export async function providerFetch(endpoint: ProviderEndpoint, apiKey: string, 
     }
   }
   if (isGeminiProvider(target)) body = geminiBody(endpoint, body);
+  if (isOllamaProvider(target)) body = ollamaBody(endpoint, body);
   // Strict chat templates reject a system message anywhere but first; every chat request is put in order here.
   if (endpoint === "chat/completions" && body && typeof body === "object" && Array.isArray((body as { messages?: unknown }).messages))
     body = { ...(body as object), messages: orderSystemMessages((body as { messages: Array<{ role: string; content: unknown }> }).messages) };
-  if (isServerHeldKey(apiKey)) {
+  if (isServerHeldKey(apiKey) && !isOllamaProvider(target)) {
     if (!accessToken) throw new Error("Sign in again to use the AI provider key stored on the server.");
     const baseParam = target === DEFAULT_PROVIDER_BASE ? "" : `&base=${encodeURIComponent(target)}`;
     return fetch(`/api/ai?endpoint=${encodeURIComponent(endpoint)}${baseParam}`, {
@@ -128,10 +211,11 @@ export async function providerFetch(endpoint: ProviderEndpoint, apiKey: string, 
       body: JSON.stringify(body),
     });
   }
+  const token = (isOllamaProvider(target) ? (apiKey.trim() || OLLAMA_KEY_PLACEHOLDER) : apiKey.trim());
   return fetch(`${target.replace(/\/+$/, "")}/${endpoint}`, {
     method: endpoint === "models" ? "GET" : "POST", signal,
     headers: {
-      Authorization: `Bearer ${apiKey.trim()}`,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       "Content-Type": "application/json",
       // OpenRouter's app attribution. Other providers may refuse unknown headers (Google's endpoint does, in browsers).
       ...(target === DEFAULT_PROVIDER_BASE ? { "HTTP-Referer": "https://synapse-second-brain.local", "X-Title": "Synapse Second Brain" } : {}),

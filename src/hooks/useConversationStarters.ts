@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { BrainState } from "../types";
 import { generateStarters, localStarters, parseStarters, starterFingerprint, type ChatStarter, type ConnectedServices } from "../services/chatSuggestions";
 import { getLocalDateString } from "../utils/habitStreaks";
+import { getOllamaModel, isOllamaProvider, providerBase } from "../services/providerTransport";
+import { preloadOllamaModel } from "../services/ollama";
 
 const MAX_AGE_MS = 6 * 3_600_000;
 /** How soon a change in what's coming up may trigger another rewrite. */
@@ -41,9 +43,12 @@ export function useConversationStarters(state: BrainState | null | undefined, vi
     [state?.tasks, state?.study, state?.trackerItems, state?.events, state?.conversations, personal, services.calendar, services.gmail],
   );
   const fingerprint = state ? starterFingerprint(state) : "";
-  const hasKey = !!state?.openRouterKey?.trim();
+  // A local model takes most of a minute (and the whole GPU) to write starters, so local chats keep the rule-based ones.
+  const hasKey = !!state?.openRouterKey?.trim() && !isOllamaProvider();
 
   useEffect(() => { setWritten(readCache(account)?.starters || null); }, [account]);
+  // Opening the chat with a local model loads it in the background, so the first message doesn't wait for it.
+  useEffect(() => { if (visible && isOllamaProvider()) preloadOllamaModel(getOllamaModel(), providerBase()); }, [visible]);
   useEffect(() => {
     if (!visible || !personal || !hasKey || !latest.current) return;
     const now = Date.now(), force = forced.current, cached = readCache(account);
