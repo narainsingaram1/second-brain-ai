@@ -274,12 +274,12 @@
 .chat-transcript .chat-user-message { position: relative; gap: 4px; margin-bottom: 28px; }
 .chat-transcript .chat-user-bubble {
   max-width: min(78%, 520px);
-  padding: 7px 14px;
+  padding: 8px 15px;
   background: var(--workspace-tint);
   border: 0;
-  border-radius: 16px;
-  font-size: 14.75px;
-  line-height: 1.52;
+  border-radius: 18px;
+  font-size: 15px;
+  line-height: 1.55;
   color: var(--workspace-ink);
 }
 .dark .chat-transcript .chat-user-bubble {
@@ -344,74 +344,7 @@
 .chat-transcript .chat-prose .markdown-code-block pre { font-size: 13.5px; line-height: 1.65; }
 .chat-transcript .chat-prose .chat-table { font-size: 15px; line-height: 1.5; }
 .chat-transcript .chat-prose .chat-table th { font-size: 14px; }
-.chat-transcript .agent-activity { margin-bottom: 8px; font-size: 12px; color: color-mix(in srgb, var(--workspace-muted) 90%, transparent); }
-.chat-transcript .agent-activity button:hover { color: var(--workspace-ink); }
-
-/* Suggested replies: sleek Perplexity / Claude style minimal rows instead of bulky ovals */
-.chat-transcript .chat-follow-ups-section {
-  margin-top: 18px;
-  padding-top: 14px;
-  border-top: 1px solid color-mix(in srgb, var(--workspace-line) 50%, transparent);
-}
-.chat-transcript .chat-follow-ups-section > h2 {
-  display: none;
-}
-.chat-transcript .chat-follow-ups-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-height: 0;
-}
-.chat-transcript .chat-follow-up {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-direction: row-reverse;
-  gap: 12px;
-  width: min(100%, 520px);
-  min-height: 34px;
-  margin-left: -10px;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: color-mix(in srgb, var(--workspace-secondary) 92%, transparent);
-  font-size: 13.5px;
-  font-weight: 450;
-  text-align: left;
-  transition: background-color 140ms var(--ease), color 140ms var(--ease);
-}
-.chat-transcript .chat-follow-up > span {
-  flex: 1;
-  min-width: 0;
-}
-.chat-transcript .chat-follow-up svg {
-  flex-shrink: 0;
-  color: var(--workspace-muted);
-  opacity: 0.65;
-  width: 13px;
-  height: 13px;
-  transition: transform 140ms var(--ease), opacity 140ms var(--ease), color 140ms var(--ease);
-}
-.chat-transcript .chat-follow-up:hover:not(:disabled) {
-  background: var(--workspace-hover);
-  color: var(--workspace-ink);
-  border-color: transparent;
-}
-.dark .chat-transcript .chat-follow-up:hover:not(:disabled) {
-  background: rgb(255 255 255 / 0.055);
-}
-.chat-transcript .chat-follow-up:hover:not(:disabled) svg {
-  opacity: 1;
-  color: var(--workspace-ink);
-  transform: translate(2px, -2px);
-}
-.chat-transcript .chat-follow-up-skeleton {
-  height: 30px;
-  width: 100% !important;
-  max-width: 340px;
-  border-radius: 7px;
-}
+.chat-transcript .agent-activity { margin-bottom: 7px; font-size: 12px; color: var(--workspace-muted); }
 /* Copy, feedback and usage sit quietly: compact and subdued, lighting up on hover. */
 .chat-transcript .chat-message-actions { gap: 1px; margin-top: 8px; margin-left: -5px; }
 .chat-transcript .chat-message-actions .chat-icon-button { width: 26px; height: 26px; border-radius: 6px; color: color-mix(in srgb, var(--workspace-muted) 80%, transparent); }

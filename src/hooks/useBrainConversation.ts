@@ -441,12 +441,11 @@ export function useBrainConversation(
       else clearTimeout(replyFrame as ReturnType<typeof setTimeout>);
       replyFrame = undefined;
     };
-    // Text arrives in uneven network bursts. Smoothly damp the reveal rate across frames so
-    // characters flow continuously at 60-120fps instead of bursting in and pausing between words.
+    // Text arrives in uneven network bursts. It is revealed at a steady pace that follows the incoming rate,
+    // keeping a small buffer, so words flow evenly instead of bursting in and then stalling.
     let revealPos = 0;
     let revealAt = 0;
     let incomingRate = 0;
-    let displayRate = 0;
     let lastArrival = 0;
     let streamDone = false;
     let drained: (() => void) | undefined;
@@ -457,27 +456,22 @@ export function useBrainConversation(
         return streamedText;
       }
       const time = now();
-      const elapsed = revealAt ? Math.min(40, time - revealAt) / 1000 : 1 / 60;
+      const elapsed = revealAt ? Math.min(64, time - revealAt) / 1000 : 1 / 60;
       revealAt = time;
       revealPos = Math.max(revealPos, shownText.length);
       const backlog = streamedText.length - revealPos;
       if (backlog <= 0) return streamedText;
-      // Exponentially smooth the target characters/sec so sudden bursts ramp gracefully
-      // instead of dumping a whole sentence on one frame.
-      const catchup = backlog / (streamDone ? 0.18 : 0.34);
-      const targetRate = Math.max(streamDone ? 180 : 80, incomingRate * 0.9 + catchup);
-      displayRate = displayRate
-        ? displayRate * (streamDone ? 0.55 : 0.82) + targetRate * (streamDone ? 0.45 : 0.18)
-        : targetRate;
-      revealPos = Math.min(streamedText.length, revealPos + displayRate * elapsed);
+      // Characters per second: the incoming pace, plus whatever drains the backlog within ~0.45s
+      // (faster once the stream has ended, so the finished answer never waits long).
+      const rate = Math.max(45, incomingRate * 0.85 + backlog / (streamDone ? 0.22 : 0.45));
+      revealPos = Math.min(streamedText.length, revealPos + rate * elapsed);
       let end = Math.floor(revealPos);
       if (end >= streamedText.length) return streamedText;
-      // Avoid slicing in the middle of a UTF-16 surrogate pair (e.g. emojis).
-      const prevCode = streamedText.charCodeAt(end - 1);
-      if (prevCode >= 0xd800 && prevCode <= 0xdbff) end = Math.min(streamedText.length, end + 1);
-      // Also avoid flashing a single trailing incomplete markdown bracket/token opener.
-      const tail = streamedText.slice(Math.max(0, end - 1), end);
-      if (tail === "[" || tail === "\\") end = Math.max(shownText.length, end - 1);
+      // Whole words only: stop at the last space, unless that would hold back a very long token.
+      const space = streamedText.lastIndexOf(" ", end);
+      const newline = streamedText.lastIndexOf("\n", end);
+      const boundary = Math.max(space, newline);
+      if (boundary > shownText.length && end - boundary < 24) end = boundary;
       return end > shownText.length ? streamedText.slice(0, end) : shownText;
     };
     const queueReplyUpdate = () => {
