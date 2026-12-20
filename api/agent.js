@@ -354,6 +354,13 @@ function isGeminiProvider(base = providerBase()) {
 		return false;
 	}
 }
+function isGroqProvider(base = providerBase()) {
+	try {
+		return new URL(base).host === "api.groq.com";
+	} catch {
+		return false;
+	}
+}
 function isOllamaProvider(base = providerBase()) {
 	try {
 		const url = new URL(base);
@@ -454,6 +461,32 @@ function geminiBody(endpoint, body) {
 		model: geminiModelFor(payload.model)
 	};
 }
+/**
+* Background jobs name OpenRouter models ("anthropic/claude-haiku-5.5"); on Groq they become Groq models:
+* a small fast OpenRouter model becomes Llama 3.1 8B Instant, other OpenRouter defaults become the chosen
+* Groq model, and native Groq model IDs (including slashed ones like meta-llama/llama-4-scout-17b-16e-instruct) stay as-is.
+*/
+function groqModelFor(model) {
+	const id = typeof model === "string" ? model.trim() : "";
+	if (id && !OPENROUTER_NON_GROQ_PREFIX.test(id) && !/:free$/i.test(id)) return id;
+	if (FAST_HINT.test(id)) return GROQ_FAST_MODEL;
+	try {
+		return window.localStorage.getItem("synapse.groqModel") || "meta-llama/llama-4-scout-17b-16e-instruct";
+	} catch {
+		return GROQ_DEFAULT_MODEL;
+	}
+}
+/** A request body as Groq's OpenAI-compatible endpoint accepts it. */
+function groqBody(endpoint, body) {
+	if (!body || typeof body !== "object" || endpoint === "models") return body;
+	const payload = { ...body };
+	if (endpoint === "embeddings") return payload;
+	for (const field of OPENROUTER_ONLY) delete payload[field];
+	return {
+		...payload,
+		model: groqModelFor(payload.model)
+	};
+}
 /** Normalizes an AI provider address; anything unusable falls back to OpenRouter's default. */
 function normalizeProviderBase(value) {
 	const raw = (value || "").trim();
@@ -507,6 +540,7 @@ async function providerFetch(endpoint, apiKey, body, signal, base) {
 		}
 	}
 	if (isGeminiProvider(target)) body = geminiBody(endpoint, body);
+	if (isGroqProvider(target)) body = groqBody(endpoint, body);
 	if (isOllamaProvider(target)) body = ollamaBody(endpoint, body);
 	if (endpoint === "chat/completions" && body && typeof body === "object" && Array.isArray(body.messages)) body = {
 		...body,
@@ -540,7 +574,7 @@ async function providerFetch(endpoint, apiKey, body, signal, base) {
 		...endpoint === "models" ? {} : { body: JSON.stringify(body) }
 	});
 }
-var DEFAULT_PROVIDER_BASE, HAI_DEFAULT_MODEL, GEMINI_DEFAULT_MODEL, GEMINI_FAST_MODEL, GEMINI_EMBEDDING_MODEL, OLLAMA_DEFAULT_MODEL, OLLAMA_MODEL_KEY, OLLAMA_THINK_KEY, OLLAMA_COMPACT_KEY, OPENROUTER_ONLY, OPENROUTER_MODEL_PREFIX, FAST_HINT, SERVER_HELD_KEY, BASE_STORAGE_KEY, accessToken, isServerHeldKey;
+var DEFAULT_PROVIDER_BASE, HAI_DEFAULT_MODEL, GEMINI_DEFAULT_MODEL, GEMINI_FAST_MODEL, GEMINI_EMBEDDING_MODEL, GROQ_DEFAULT_MODEL, GROQ_FAST_MODEL, OLLAMA_DEFAULT_MODEL, OLLAMA_MODEL_KEY, OLLAMA_THINK_KEY, OLLAMA_COMPACT_KEY, OPENROUTER_ONLY, OPENROUTER_MODEL_PREFIX, FAST_HINT, OPENROUTER_NON_GROQ_PREFIX, SERVER_HELD_KEY, BASE_STORAGE_KEY, accessToken, isServerHeldKey;
 var init_providerTransport = __esmMin((() => {
 	init_messageOrder();
 	DEFAULT_PROVIDER_BASE = "https://openrouter.ai/api/v1";
@@ -548,6 +582,8 @@ var init_providerTransport = __esmMin((() => {
 	GEMINI_DEFAULT_MODEL = "gemini-4-hydrogen";
 	GEMINI_FAST_MODEL = "gemini-3.5-flash-lite";
 	GEMINI_EMBEDDING_MODEL = "gemini-embedding-001";
+	GROQ_DEFAULT_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct";
+	GROQ_FAST_MODEL = "llama-3.1-8b-instant";
 	OLLAMA_DEFAULT_MODEL = "qwen3.5:9b";
 	OLLAMA_MODEL_KEY = "synapse.ollamaModel";
 	OLLAMA_THINK_KEY = "synapse.ollamaThink";
@@ -563,6 +599,7 @@ var init_providerTransport = __esmMin((() => {
 	];
 	OPENROUTER_MODEL_PREFIX = /^(anthropic|google|openai|deepseek|nvidia|x-ai|meta-llama|mistralai|cohere|qwen|perplexity)\//i;
 	FAST_HINT = /haiku|flash-lite|-mini\b|-nano\b|instant|8b\b|nemotron|deepseek-v[\d.]+-flash/i;
+	OPENROUTER_NON_GROQ_PREFIX = /^(anthropic|google|deepseek|nvidia|x-ai|mistralai|cohere|perplexity)\//i;
 	SERVER_HELD_KEY = "server-held-key";
 	BASE_STORAGE_KEY = "synapse.providerBase";
 	accessToken = null;
@@ -669,7 +706,7 @@ function loadCatalog() {
 	});
 }
 function guessVision(model) {
-	return /^(anthropic\/claude|google\/gemini|openai\/gpt-(4o|4\.1|5)|x-ai\/grok-4)|-vl\b|vision|omni|qwen3\.?5|qwen2\.?5-?vl|gemma4|gemma3|ministral-3|llava|moondream|pixtral|minicpm-v/i.test(model);
+	return /^(anthropic\/claude|google\/gemini|openai\/gpt-(4o|4\.1|5)|x-ai\/grok-4)|-vl\b|vision|omni|llama-4-(scout|maverick)|qwen3\.?5|qwen2\.?5-?vl|gemma4|gemma3|ministral-3|llava|moondream|pixtral|minicpm-v/i.test(model);
 }
 async function modelSupportsImages(model) {
 	const id = resolveModel(model);
@@ -1650,6 +1687,7 @@ async function searchExa(query, key, signal, options = {}, fetchImpl = (...args)
 async function searchOnce(query, key, model, signal, base, options = {}) {
 	const target = base || providerBase();
 	if (isGeminiProvider(target)) throw new Error("Web search on Google AI Studio needs an Exa key: the user can add one in Settings → Browser Agent → Web search. Opening links with read_url still works.");
+	if (isGroqProvider(target)) throw new Error("Web search on Groq needs an Exa key: the user can add one in Settings → Browser Agent → Web search. Opening links with read_url still works.");
 	if (isOllamaProvider(target)) throw new Error("Web search on local Ollama needs an Exa key: the user can add one in Settings → Browser Agent → Web search. Opening links with read_url still works.");
 	const openRouter = target === DEFAULT_PROVIDER_BASE;
 	const plugin = {

@@ -55,7 +55,7 @@ function loadCatalog(): Promise<Map<string, boolean>> {
     .catch(() => { catalog = undefined; return new Map(); });
 }
 function guessVision(model: string): boolean {
-  return /^(anthropic\/claude|google\/gemini|openai\/gpt-(4o|4\.1|5)|x-ai\/grok-4)|-vl\b|vision|omni|qwen3\.?5|qwen2\.?5-?vl|gemma4|gemma3|ministral-3|llava|moondream|pixtral|minicpm-v/i.test(model);
+  return /^(anthropic\/claude|google\/gemini|openai\/gpt-(4o|4\.1|5)|x-ai\/grok-4)|-vl\b|vision|omni|llama-4-(scout|maverick)|qwen3\.?5|qwen2\.?5-?vl|gemma4|gemma3|ministral-3|llava|moondream|pixtral|minicpm-v/i.test(model);
 }
 export async function modelSupportsImages(model: string): Promise<boolean> {
   const id = resolveModel(model);

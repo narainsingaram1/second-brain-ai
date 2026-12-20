@@ -51,6 +51,9 @@ import {
   GEMINI_DEFAULT_MODEL,
   GEMINI_MODELS,
   GEMINI_PROVIDER_BASE,
+  GROQ_DEFAULT_MODEL,
+  GROQ_MODELS,
+  GROQ_PROVIDER_BASE,
   HAI_DEFAULT_MODEL,
   HAI_PROVIDER_BASE,
   OLLAMA_DEFAULT_MODEL,
@@ -58,9 +61,11 @@ import {
   OLLAMA_MODELS,
   OLLAMA_PROVIDER_BASE,
   isGeminiProvider,
+  isGroqProvider,
   isHaiProvider,
   isOllamaProvider,
   setGeminiModel,
+  setGroqProviderModel,
   setOllamaModel,
   normalizeProviderBase,
   providerBase,
@@ -142,7 +147,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [apiBaseInput, setApiBaseInput] = useState(() => providerBase());
   const [customEndpointMode, setCustomEndpointMode] = useState(() => {
     const base = normalizeProviderBase(providerBase());
-    return base !== DEFAULT_PROVIDER_BASE && !isHaiProvider(base) && !isGeminiProvider(base) && !isOllamaProvider(base);
+    return base !== DEFAULT_PROVIDER_BASE && !isHaiProvider(base) && !isGeminiProvider(base) && !isGroqProvider(base) && !isOllamaProvider(base);
   });
 
   const [serverKeys, setServerKeys] = useState(false);
@@ -171,7 +176,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       ? OLLAMA_MODELS
       : isGeminiProvider(normalized)
         ? GEMINI_MODELS
-        : OPENROUTER_MODELS;
+        : isGroqProvider(normalized)
+          ? GROQ_MODELS
+          : OPENROUTER_MODELS;
     const isCustom = !knownModels.some((model) => model.id === selectedModel);
     setKeyInput(openRouterKey === OLLAMA_KEY_PLACEHOLDER && !isOllamaProvider(normalized) ? "" : openRouterKey);
     setModelInput(selectedModel);
@@ -179,7 +186,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setCustomModelInput(isCustom ? selectedModel : "");
     setVisionInput(getVisionModel());
     setApiBaseInput(currentBase);
-    setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized) && !isOllamaProvider(normalized));
+    setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized) && !isGroqProvider(normalized) && !isOllamaProvider(normalized));
   }, [openRouterKey, selectedModel]);
 
   const [availableModels, setAvailableModels] = useState<string[]>([]);
@@ -188,13 +195,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const targetBase = normalizeProviderBase(apiBaseInput);
   const hai = isHaiProvider(targetBase);
   const gemini = isGeminiProvider(targetBase);
+  const groq = isGroqProvider(targetBase);
   const ollama = isOllamaProvider(targetBase);
   const isOpenRouter = !customEndpointMode && targetBase === DEFAULT_PROVIDER_BASE;
   const presets = ollama
     ? OLLAMA_MODELS
     : gemini
       ? GEMINI_MODELS
-      : hai
+      : groq
+        ? GROQ_MODELS
+        : hai
         ? [
             {
               id: HAI_DEFAULT_MODEL,
@@ -223,7 +233,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           ? HAI_DEFAULT_MODEL
           : isGeminiProvider(base)
             ? GEMINI_DEFAULT_MODEL
-            : DEFAULT_MODEL;
+            : isGroqProvider(base)
+              ? GROQ_DEFAULT_MODEL
+              : DEFAULT_MODEL;
       setModelInput(model);
       setUseCustomModel(false);
       setCustomModelInput("");
@@ -234,7 +246,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             ? HAI_DEFAULT_MODEL
             : isGeminiProvider(base)
               ? GEMINI_DEFAULT_MODEL
-              : DEFAULT_VISION_MODEL,
+              : isGroqProvider(base)
+                ? GROQ_DEFAULT_MODEL
+                : DEFAULT_VISION_MODEL,
       );
     } else {
       setUseCustomModel(true);
@@ -271,6 +285,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const visionToSave =
     (hai && visionInput.trim() === HAI_DEFAULT_MODEL) ||
     (gemini && GEMINI_MODELS.some((m) => m.id === visionInput.trim())) ||
+    (groq && GROQ_MODELS.some((m) => m.id === visionInput.trim())) ||
     (ollama && OLLAMA_MODELS.some((m) => m.id === visionInput.trim()))
       ? modelToSave
       : visionInput.trim();
@@ -309,7 +324,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setCustomModelInput(isCustom ? selectedModel : "");
     setVisionInput(getVisionModel());
     setApiBaseInput(savedBase);
-    setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized) && !isOllamaProvider(normalized));
+    setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized) && !isGroqProvider(normalized) && !isOllamaProvider(normalized));
     setTestResult(null);
     setSaveSuccess(false);
   };
@@ -342,6 +357,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
       }
     }
     if (gemini) setGeminiModel(modelToSave);
+    if (groq) setGroqProviderModel(modelToSave);
     if (ollama) setOllamaModel(modelToSave);
     if (!serverKeys) {
       if (ollama) {
@@ -454,7 +470,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <span>AI Provider</span>
                   </h3>
                   <p className="settings-card-desc">
-                    Use OpenRouter for access to Claude, Gemini, and DeepSeek, connect Google AI Studio directly with a Gemini key, or point to HAI or a custom OpenAI-compatible endpoint. Saved on this device.
+                    Use OpenRouter for access to Claude, Gemini, and DeepSeek, connect Google AI Studio or Groq directly with your own key, run Ollama locally, or point to HAI or a custom OpenAI-compatible endpoint. Saved on this device.
                   </p>
                 </div>
 
@@ -476,6 +492,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   >
                     <strong>Google AI Studio</strong>
                     <span>Gemini · hears your voice</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={groq}
+                    onClick={() => chooseProvider(GROQ_PROVIDER_BASE, false)}
+                    className="settings-choice-card"
+                  >
+                    <strong>Groq</strong>
+                    <span>Ultra-fast · free tier available</span>
                   </button>
                   <button
                     type="button"
@@ -522,7 +547,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       const val = event.target.value;
                       setApiBaseInput(val);
                       const normalized = normalizeProviderBase(val);
-                      setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized) && !isOllamaProvider(normalized));
+                      setCustomEndpointMode(normalized !== DEFAULT_PROVIDER_BASE && !isHaiProvider(normalized) && !isGeminiProvider(normalized) && !isGroqProvider(normalized) && !isOllamaProvider(normalized));
                       setAvailableModels([]);
                       setTestResult(null);
                       setSaveSuccess(false);
@@ -570,7 +595,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                   {!ollama && !serverKeys && (
                     <a
-                      href={hai ? "https://hai.mehapps.com/ui" : gemini ? "https://aistudio.google.com/apikey" : "https://openrouter.ai/keys"}
+                      href={hai ? "https://hai.mehapps.com/ui" : gemini ? "https://aistudio.google.com/apikey" : groq ? "https://console.groq.com/keys" : "https://openrouter.ai/keys"}
                       target="_blank"
                       rel="noreferrer"
                       className="settings-btn shrink-0"
@@ -617,6 +642,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         }
                       }
                       if (gemini) setGeminiModel(modelToSave);
+                      if (groq) setGroqProviderModel(modelToSave);
                       onSelectModel(modelToSave);
                       setVisionModel(visionToSave);
                       onSaveKey(key);
@@ -634,7 +660,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         <input
                           id="provider-api-key"
                           type={showKey ? "text" : "password"}
-                          placeholder="Enter your provider API key (e.g. sk-or-v1-...)"
+                          placeholder={groq ? "Enter your Groq API key (e.g. gsk_...)" : "Enter your provider API key (e.g. sk-or-v1-...)"}
                           value={keyInput}
                           onChange={(e) => {
                             setKeyInput(e.target.value);
@@ -757,7 +783,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                             <div className="flex flex-wrap items-center gap-2">
                               <span className="text-sm font-medium text-ink">{m.name}</span>
                               <code className="text-[11px] font-mono text-muted">{m.id}</code>
-                              {m.id === (ollama ? OLLAMA_DEFAULT_MODEL : DEFAULT_MODEL) && (
+                              {m.id === (ollama ? OLLAMA_DEFAULT_MODEL : groq ? GROQ_DEFAULT_MODEL : gemini ? GEMINI_DEFAULT_MODEL : DEFAULT_MODEL) && (
                                 <span className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-raised border border-line text-secondary">
                                   Recommended
                                 </span>
@@ -797,7 +823,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       id="custom-openrouter-model-id"
                       type="text"
                       value={customModelInput}
-                      placeholder={ollama ? OLLAMA_DEFAULT_MODEL : hai ? HAI_DEFAULT_MODEL : "provider/model-name"}
+                      placeholder={ollama ? OLLAMA_DEFAULT_MODEL : groq ? GROQ_DEFAULT_MODEL : hai ? HAI_DEFAULT_MODEL : "provider/model-name"}
                       autoComplete="off"
                       spellCheck={false}
                       aria-describedby="custom-openrouter-model-help"

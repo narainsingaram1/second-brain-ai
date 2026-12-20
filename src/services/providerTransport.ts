@@ -33,6 +33,25 @@ export function isGeminiProvider(base = providerBase()): boolean {
 export function setGeminiModel(model: string): void {
   try { window.localStorage.setItem(GEMINI_MODEL_KEY, model); } catch { /* Preference only. */ }
 }
+/** Groq through its OpenAI-compatible endpoint. Keys come from console.groq.com/keys. */
+export const GROQ_PROVIDER_BASE = "https://api.groq.com/openai/v1";
+export const GROQ_DEFAULT_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct";
+/** For quick background jobs (titles, suggestions, listing search results). */
+export const GROQ_FAST_MODEL = "llama-3.1-8b-instant";
+export const GROQ_MODELS = [
+  { id: "meta-llama/llama-4-scout-17b-16e-instruct", name: "Llama 4 Scout 17B", desc: "Recommended: fast, multimodal (vision + tools), roomy free tier" },
+  { id: "llama-3.3-70b-versatile", name: "Llama 3.3 70B", desc: "Strong general reasoning and tool calling" },
+  { id: "openai/gpt-oss-120b", name: "GPT-OSS 120B", desc: "High-capability open-weight model" },
+  { id: "qwen/qwen3-32b", name: "Qwen 3 32B", desc: "Fast reasoning and coding" },
+  { id: "llama-3.1-8b-instant", name: "Llama 3.1 8B Instant", desc: "Ultra-fast for quick jobs and chat" },
+];
+export const GROQ_MODEL_KEY = "synapse.groqModel";
+export function isGroqProvider(base = providerBase()): boolean {
+  try { return new URL(base).host === "api.groq.com"; } catch { return false; }
+}
+export function setGroqProviderModel(model: string): void {
+  try { window.localStorage.setItem(GROQ_MODEL_KEY, model); } catch { /* Preference only. */ }
+}
 /** Local Ollama server through its OpenAI-compatible endpoint. No API key required. */
 export const OLLAMA_PROVIDER_BASE = "http://localhost:11434/v1";
 export const OLLAMA_KEY_PLACEHOLDER = "ollama";
@@ -137,6 +156,27 @@ export function geminiBody(endpoint: ProviderEndpoint, body: unknown): unknown {
   for (const field of OPENROUTER_ONLY) delete payload[field];
   return { ...payload, model: geminiModelFor(payload.model) };
 }
+/** OpenRouter-only model namespaces that never exist on Groq (Groq does serve meta-llama/, openai/, qwen/, moonshotai/). */
+const OPENROUTER_NON_GROQ_PREFIX = /^(anthropic|google|deepseek|nvidia|x-ai|mistralai|cohere|perplexity)\//i;
+/**
+ * Background jobs name OpenRouter models ("anthropic/claude-haiku-5.5"); on Groq they become Groq models:
+ * a small fast OpenRouter model becomes Llama 3.1 8B Instant, other OpenRouter defaults become the chosen
+ * Groq model, and native Groq model IDs (including slashed ones like meta-llama/llama-4-scout-17b-16e-instruct) stay as-is.
+ */
+export function groqModelFor(model: unknown): string {
+  const id = typeof model === "string" ? model.trim() : "";
+  if (id && !OPENROUTER_NON_GROQ_PREFIX.test(id) && !/:free$/i.test(id)) return id;
+  if (FAST_HINT.test(id)) return GROQ_FAST_MODEL;
+  try { return window.localStorage.getItem(GROQ_MODEL_KEY) || GROQ_DEFAULT_MODEL; } catch { return GROQ_DEFAULT_MODEL; }
+}
+/** A request body as Groq's OpenAI-compatible endpoint accepts it. */
+export function groqBody(endpoint: ProviderEndpoint, body: unknown): unknown {
+  if (!body || typeof body !== "object" || endpoint === "models") return body;
+  const payload = { ...(body as Record<string, unknown>) };
+  if (endpoint === "embeddings") return payload;
+  for (const field of OPENROUTER_ONLY) delete payload[field];
+  return { ...payload, model: groqModelFor(payload.model) };
+}
 
 export function validProviderModel(model: string, base: string): boolean {
   return base === DEFAULT_PROVIDER_BASE ? /^[^\s/]+\/[^\s]+$/.test(model) : /^[^\s]+$/.test(model);
@@ -198,6 +238,7 @@ export async function providerFetch(endpoint: ProviderEndpoint, apiKey: string, 
     }
   }
   if (isGeminiProvider(target)) body = geminiBody(endpoint, body);
+  if (isGroqProvider(target)) body = groqBody(endpoint, body);
   if (isOllamaProvider(target)) body = ollamaBody(endpoint, body);
   // Strict chat templates reject a system message anywhere but first; every chat request is put in order here.
   if (endpoint === "chat/completions" && body && typeof body === "object" && Array.isArray((body as { messages?: unknown }).messages))

@@ -78,6 +78,16 @@ function isGeminiProvider(base = providerBase()) {
 		return false;
 	}
 }
+const GROQ_DEFAULT_MODEL = "meta-llama/llama-4-scout-17b-16e-instruct";
+/** For quick background jobs (titles, suggestions, listing search results). */
+const GROQ_FAST_MODEL = "llama-3.1-8b-instant";
+function isGroqProvider(base = providerBase()) {
+	try {
+		return new URL(base).host === "api.groq.com";
+	} catch {
+		return false;
+	}
+}
 const OLLAMA_DEFAULT_MODEL = "qwen3.5:9b";
 const OLLAMA_MODEL_KEY = "synapse.ollamaModel";
 const OLLAMA_THINK_KEY = "synapse.ollamaThink";
@@ -185,6 +195,34 @@ function geminiBody(endpoint, body) {
 		model: geminiModelFor(payload.model)
 	};
 }
+/** OpenRouter-only model namespaces that never exist on Groq (Groq does serve meta-llama/, openai/, qwen/, moonshotai/). */
+const OPENROUTER_NON_GROQ_PREFIX = /^(anthropic|google|deepseek|nvidia|x-ai|mistralai|cohere|perplexity)\//i;
+/**
+* Background jobs name OpenRouter models ("anthropic/claude-haiku-5.5"); on Groq they become Groq models:
+* a small fast OpenRouter model becomes Llama 3.1 8B Instant, other OpenRouter defaults become the chosen
+* Groq model, and native Groq model IDs (including slashed ones like meta-llama/llama-4-scout-17b-16e-instruct) stay as-is.
+*/
+function groqModelFor(model) {
+	const id = typeof model === "string" ? model.trim() : "";
+	if (id && !OPENROUTER_NON_GROQ_PREFIX.test(id) && !/:free$/i.test(id)) return id;
+	if (FAST_HINT.test(id)) return GROQ_FAST_MODEL;
+	try {
+		return window.localStorage.getItem("synapse.groqModel") || "meta-llama/llama-4-scout-17b-16e-instruct";
+	} catch {
+		return GROQ_DEFAULT_MODEL;
+	}
+}
+/** A request body as Groq's OpenAI-compatible endpoint accepts it. */
+function groqBody(endpoint, body) {
+	if (!body || typeof body !== "object" || endpoint === "models") return body;
+	const payload = { ...body };
+	if (endpoint === "embeddings") return payload;
+	for (const field of OPENROUTER_ONLY) delete payload[field];
+	return {
+		...payload,
+		model: groqModelFor(payload.model)
+	};
+}
 const SERVER_HELD_KEY = "server-held-key";
 const BASE_STORAGE_KEY = "synapse.providerBase";
 /** Normalizes an AI provider address; anything unusable falls back to OpenRouter's default. */
@@ -241,6 +279,7 @@ async function providerFetch(endpoint, apiKey, body, signal, base) {
 		}
 	}
 	if (isGeminiProvider(target)) body = geminiBody(endpoint, body);
+	if (isGroqProvider(target)) body = groqBody(endpoint, body);
 	if (isOllamaProvider(target)) body = ollamaBody(endpoint, body);
 	if (endpoint === "chat/completions" && body && typeof body === "object" && Array.isArray(body.messages)) body = {
 		...body,
