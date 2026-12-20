@@ -248,31 +248,32 @@ test('local history drops old messages in blocks so the prompt start stays the s
   }
 });
 
-test('tools a local model loaded stay offered on the next turn, after the core tools', async () => {
+test('a local turn keeps one tool list: load_tools sends definitions back and the tool can then be called', async () => {
   const previous = globalThis.fetch;
-  const previousWindow = globalThis.window;
-  if (!previousWindow) globalThis.window = {};
   try {
     const bodies = [];
-    let call = 0;
+    const replies = [
+      { content: '', tool_calls: [{ id: 't1', type: 'function', function: { name: 'load_tools', arguments: JSON.stringify({ tools: ['create_note'] }) } }] },
+      { content: '', tool_calls: [{ id: 't2', type: 'function', function: { name: 'create_note', arguments: JSON.stringify({ title: 'Groceries', content: 'milk, eggs' }) } }] },
+      { content: 'Saved your Groceries note.' },
+    ];
     globalThis.fetch = async (_url, init = {}) => {
       bodies.push(JSON.parse(init.body));
-      if (call++ === 0) {
-        return Response.json({ choices: [{ message: { content: '', tool_calls: [{ id: 't1', type: 'function',
-          function: { name: 'load_tools', arguments: JSON.stringify({ tools: ['create_note'] }) } }] } }] });
-      }
-      return Response.json({ choices: [{ message: { content: 'Done!' } }] });
+      return Response.json({ choices: [{ message: replies[Math.min(bodies.length - 1, replies.length - 1)] }] });
     };
-    await AutonomousBrainAgent.execute('make a note', localState(), OLLAMA_KEY_PLACEHOLDER, 'qwen3.5:4b', { providerBase: OLLAMA_PROVIDER_BASE });
-    const afterLoad = bodies.at(-1).tools.map((t) => t.function.name);
-    await AutonomousBrainAgent.execute('thanks', localState(), OLLAMA_KEY_PLACEHOLDER, 'qwen3.5:4b', { providerBase: OLLAMA_PROVIDER_BASE });
-    const nextTurn = bodies.at(-1).tools.map((t) => t.function.name);
-    assert.ok(nextTurn.includes('create_note'));
-    assert.deepEqual(nextTurn, afterLoad);
-    assert.ok(nextTurn.indexOf('create_note') > nextTurn.indexOf('apply_changes'));
+    await AutonomousBrainAgent.execute('make a groceries note', localState(), OLLAMA_KEY_PLACEHOLDER, 'qwen3.5:4b', { providerBase: OLLAMA_PROVIDER_BASE });
+    assert.ok(bodies.length >= 3, `expected 3 requests, got ${bodies.length}`);
+    const lists = bodies.map((b) => JSON.stringify(b.tools));
+    for (const list of lists) assert.equal(list, lists[0], 'the tool list must not change within the turn');
+    assert.ok(!bodies[0].tools.some((t) => t.function.name === 'create_note'));
+    const loadResult = JSON.parse(bodies[1].messages.find((m) => m.role === 'tool' && m.tool_call_id === 't1').content);
+    assert.equal(loadResult.definitions[0].name, 'create_note');
+    assert.ok(loadResult.definitions[0].parameters);
+    const noteResult = bodies[2].messages.find((m) => m.role === 'tool' && m.tool_call_id === 't2').content;
+    assert.doesNotMatch(noteResult, /Unsupported tool/);
+    assert.match(noteResult, /"saved"/, 'create_note ran (this test session has no storage, so it reports saved: false)');
   } finally {
     globalThis.fetch = previous;
-    globalThis.window = previousWindow;
   }
 });
 

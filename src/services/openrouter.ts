@@ -30,6 +30,8 @@ export const DEFAULT_VISION_MODEL = "nvidia/nemotron-3.5-super-vl";
 export const VISION_MODELS = [
   { id: "nvidia/nemotron-3.5-super-vl", name: "NVIDIA Nemotron 3.5 Super VL", desc: "Recommended: strong OCR, charts and documents" },
   { id: "nvidia/nemotron-3.5-super-vl:free", name: "Nemotron 3.5 Super VL (free)", desc: "Free tier; provider may log inputs" },
+  { id: "google/gemma-4-31b-it:free", name: "Gemma 4 31B (free)", desc: "Free; reliable screenshots and photos" },
+  { id: "google/gemma-4-26b-a4b-it:free", name: "Gemma 4 26B (free)", desc: "Free and quick" },
   { id: "google/gemini-3.8-flash", name: "Gemini 3.8 Flash", desc: "Fast general vision" },
   { id: "anthropic/claude-sonnet-5.5", name: "Claude Sonnet 5.5", desc: "Careful visual reasoning" },
 ];
@@ -40,6 +42,17 @@ export function getVisionModel(): string {
 }
 export function setVisionModel(model: string): void {
   try { localStorage.setItem(VISION_MODEL_KEY, model.trim() || DEFAULT_VISION_MODEL); } catch { /* Preference only. */ }
+}
+const VISION_ALWAYS_KEY = "synapse_vision_always";
+/**
+ * Whether the vision model reads every image, even when the chat model says it can see them. For pairing a free
+ * text model with a free vision model: some free endpoints accept images but quietly drop them. Per device.
+ */
+export function getVisionAlways(): boolean {
+  try { return localStorage.getItem(VISION_ALWAYS_KEY) === "1"; } catch { return false; }
+}
+export function setVisionAlways(enabled: boolean): void {
+  try { localStorage.setItem(VISION_ALWAYS_KEY, enabled ? "1" : "0"); } catch { /* Preference only. */ }
 }
 
 // Whether a model accepts image input, from OpenRouter's public catalog (cached), with a name-based fallback.

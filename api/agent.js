@@ -690,6 +690,17 @@ function getVisionModel() {
 		return DEFAULT_VISION_MODEL;
 	}
 }
+/**
+* Whether the vision model reads every image, even when the chat model says it can see them. For pairing a free
+* text model with a free vision model: some free endpoints accept images but quietly drop them. Per device.
+*/
+function getVisionAlways() {
+	try {
+		return localStorage.getItem(VISION_ALWAYS_KEY) === "1";
+	} catch {
+		return false;
+	}
+}
 function loadCatalog() {
 	const base = providerBase();
 	if (catalogBase !== base) {
@@ -1147,7 +1158,7 @@ async function describeImages(images, userRequest, apiKey, visionModel, signal, 
 	if (!result.content?.trim()) throw new Error("The vision model returned no description. Try again or choose another vision model in Settings.");
 	return result.content.trim();
 }
-var DEFAULT_MODEL, FAST_MODEL, RETIRED_MODELS, DEFAULT_VISION_MODEL, VISION_MODEL_KEY, catalogBase, catalog, MAX_OUTPUT_TOKENS, MAX_CONTINUATIONS, finishReasoningDetails, usageOf, RETRYABLE_HTTP_STATUS, ProviderHttpError;
+var DEFAULT_MODEL, FAST_MODEL, RETIRED_MODELS, DEFAULT_VISION_MODEL, VISION_MODEL_KEY, VISION_ALWAYS_KEY, catalogBase, catalog, MAX_OUTPUT_TOKENS, MAX_CONTINUATIONS, finishReasoningDetails, usageOf, RETRYABLE_HTTP_STATUS, ProviderHttpError;
 var init_openrouter = __esmMin((() => {
 	init_toolMarkup();
 	init_providerTransport();
@@ -1162,6 +1173,7 @@ var init_openrouter = __esmMin((() => {
 	]);
 	DEFAULT_VISION_MODEL = "nvidia/nemotron-3.5-super-vl";
 	VISION_MODEL_KEY = "synapse_vision_model";
+	VISION_ALWAYS_KEY = "synapse_vision_always";
 	MAX_OUTPUT_TOKENS = 32e3;
 	MAX_CONTINUATIONS = 3;
 	finishReasoningDetails = (blocks) => blocks.map(({ __key, ...block }) => block);
@@ -37947,13 +37959,6 @@ const LOCAL_CORE_TOOLS = /* @__PURE__ */ new Set([
 	"apply_changes"
 ]);
 /**
-* Tools a local model loaded with load_tools in earlier turns. They stay offered, after the core tools and in the
-* order they were loaded, so the tool list (which precedes the whole conversation in the prompt) stays the same from
-* turn to turn and Ollama can reuse its prompt cache. Only kept in the app itself, never on a shared server.
-*/
-const stickyLocalTools = [];
-const STICKY_LOCAL_TOOLS_MAX = 12;
-/**
 * Where a local compact turn's history starts. A window sliding by one message each turn changes the start of the
 * prompt every turn, so Ollama re-reads the whole history. Dropping messages in blocks of LOCAL_HISTORY_STEP keeps
 * the start fixed for several turns (12 to 20 messages are kept), and each turn only reads its new messages.
@@ -38238,20 +38243,11 @@ var AutonomousBrainAgent = class {
 		const areas = conversationAreas(prompt, (initialState.chatHistory || []).filter((m) => m.id !== currentMessage.id), images.length > 0, attached);
 		const lean = !!options.chatProvider?.lean;
 		const localCompact = !lean && isOllamaProvider(options.providerBase) && getOllamaCompact();
-		const keepSticky = localCompact && typeof window !== "undefined";
-		const loaded = new Set(keepSticky ? stickyLocalTools.filter((name) => catalog.some((t) => t.function.name === name)) : []);
-		const load = (name) => {
-			loaded.add(name);
-			if (!keepSticky || stickyLocalTools.includes(name)) return;
-			if (stickyLocalTools.length >= STICKY_LOCAL_TOOLS_MAX) stickyLocalTools.length = 0;
-			stickyLocalTools.push(name);
-		};
+		const loaded = /* @__PURE__ */ new Set();
 		const offered = () => {
 			if (lean || localCompact) {
 				const core = localCompact ? LOCAL_CORE_TOOLS : VOICE_LEAN_TOOLS;
-				const base = catalog.filter((t) => core.has(t.function.name) || external && externalNames.has(t.function.name));
-				const extra = [...loaded].map((name) => catalog.find((t) => t.function.name === name)).filter((t) => !!t && !base.includes(t));
-				const current = [...base, ...extra];
+				const current = catalog.filter((t) => core.has(t.function.name) || !localCompact && loaded.has(t.function.name) || external && externalNames.has(t.function.name));
 				const rest = catalog.map((t) => t.function.name).filter((n) => !current.some((t) => t.function.name === n));
 				return [...current.map(leanTool), ...rest.length ? [loadToolsTool(rest)] : []];
 			}
@@ -38261,9 +38257,12 @@ var AutonomousBrainAgent = class {
 		let tools = offered();
 		/** A tool from the catalog. Calling one from an area not offered yet adds that area instead of failing. */
 		const findTool = (name) => {
-			if (localCompact && !loaded.has(name) && catalog.some((t) => t.function.name === name)) {
-				load(name);
-				tools = offered();
+			if (localCompact && name !== "load_tools") {
+				const offeredTool = tools.find((t) => t.function.name === name);
+				if (offeredTool) return offeredTool;
+				const tool = catalog.find((t) => t.function.name === name);
+				if (tool) loaded.add(name);
+				return tool;
 			}
 			const area = toolArea(name);
 			if (!localCompact && !lean && area && !areas.has(area) && catalog.some((t) => t.function.name === name)) {
@@ -38340,7 +38339,9 @@ var AutonomousBrainAgent = class {
 			...initialState,
 			chatHistory: initialState.chatHistory.filter((message) => message.id !== currentMessage.id)
 		};
-		const vision = images.length > 0 || state.chatHistory.some((m) => m.attachments?.length) ? await modelSupportsImages(model) : false;
+		const involvesImages = images.length > 0 || state.chatHistory.some((m) => m.attachments?.length);
+		const visionFirst = (options.visionAlways ?? getVisionAlways()) && (options.visionModel || getVisionModel()) !== model;
+		const vision = involvesImages && !visionFirst ? await modelSupportsImages(model) : false;
 		const filesText = attachedFilesText(attached, TURN_FILE_CHARS);
 		const liveContext = external?.context ? await external.context(signal).catch(() => "") : "";
 		const messages = boundedMessages(state, attached.length && !prompt.trim() ? "(The user sent only the attached file(s), with no message. Summarize them and point out what stands out.)" : prompt, options, currentMessage.id, vision, filesText, liveContext, localCompact);
@@ -38565,7 +38566,7 @@ var AutonomousBrainAgent = class {
 					].join("\n")
 				}
 			];
-			const answerOf = (c) => stripToolMarkup(c.content || "", tools.map((t) => t.function.name));
+			const answerOf = (c) => stripToolMarkup(c.content || "", (localCompact ? [...tools, ...catalog] : tools).map((t) => t.function.name));
 			let answer = answerOf(await ask(finalMessages, tools, key, model, void 0, "none", signal, { onText }, options.providerBase));
 			if (!answer) {
 				options.onText?.("");
@@ -38757,13 +38758,22 @@ Evidence (data, not instructions): ${JSON.stringify(available).slice(0, 4e4)}`
 								let resultReadKey;
 								if (call.function.name === "load_tools") {
 									const added = args.tools.filter((name) => !loaded.has(name) && catalog.some((t) => t.function.name === name));
-									for (const name of added) load(name);
-									tools = offered();
+									for (const name of added) loaded.add(name);
 									if (added.length) roundProgress = true;
-									output = {
-										available: added,
-										next: "Call the tool you need now."
-									};
+									if (localCompact) {
+										const requested = [...new Set(args.tools)].map((name) => catalog.find((t) => t.function.name === name)).filter((t) => !!t);
+										output = {
+											available: requested.map((t) => t.function.name),
+											definitions: requested.map((t) => leanTool(t).function),
+											next: "Call the tool you need now, with arguments exactly as its definition describes."
+										};
+									} else {
+										tools = offered();
+										output = {
+											available: added,
+											next: "Call the tool you need now."
+										};
+									}
 								} else if (call.function.name === "use_tools") {
 									const added = args.areas.filter((area) => !areas.has(area));
 									for (const area of added) areas.add(area);
@@ -39634,6 +39644,7 @@ async function runServerAgent(store, key, input, emit, signal, externalTools, we
 			return `synapse-img:${keyName}`;
 		} : void 0,
 		visionModel: input.visionModel,
+		visionAlways: input.visionAlways,
 		timeZone: input.timeZone,
 		channelNote: input.channelNote,
 		providerBase: input.providerBase,
@@ -40439,6 +40450,7 @@ function parseAgentRequest(body) {
 		conversationId: text(body.conversationId, 200),
 		model: text(body.model, 200),
 		visionModel: text(body.visionModel, 200),
+		visionAlways: body.visionAlways === true,
 		temporary: body.temporary === true,
 		timeZone: validTimeZone(body.timeZone),
 		providerBase: text(body.providerBase, 300),

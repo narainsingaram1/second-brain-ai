@@ -6,7 +6,7 @@ import type { AgentStep, AIMessage, ApprovalRequest, FileAttachment } from "../t
 import { attachedFilesText, HISTORY_FILE_CHARS, TURN_FILE_CHARS } from "../utils/chatFiles";
 import { ActivityTracker, describeCall, describeResult, pastTense } from "./agentActivity";
 import { BrainState, Task } from "../types";
-import { describeImages, getVisionModel, modelSupportsImages, OpenRouterContentPart, OpenRouterMessage, queryOpenRouterWithTools, type OpenRouterTool, type OpenRouterCompletionResponse, type OpenRouterToolCall } from "./openrouter";
+import { describeImages, getVisionAlways, getVisionModel, modelSupportsImages, OpenRouterContentPart, OpenRouterMessage, queryOpenRouterWithTools, type OpenRouterTool, type OpenRouterCompletionResponse, type OpenRouterToolCall } from "./openrouter";
 import { PreparedImage, sessionImage } from "../utils/imageInput";
 import { applyMutation, BRAIN_TOOLS, executeRead, Mutation, prepareMutation, READ_TOOLS, parseToolArguments, recordTitle } from "./brainTools";
 import { Source, type RetrievalContext } from "./brainRetrieval";
@@ -146,6 +146,8 @@ export interface AgentOptions {
   retrieval?: RetrievalContext;
   /** Model used to read images when the chat model cannot; defaults to the device preference. */
   visionModel?: string;
+  /** The vision model reads every image, even when the chat model could; defaults to the device preference. */
+  visionAlways?: boolean;
   /** How the reply will be shown, when that is not the app (for example a text message). */
   channelNote?: string;
   /** Model for this turn instead of the user's chat model (voice mode uses a faster one). Read by the conversation. */
@@ -425,14 +427,6 @@ const LOCAL_CORE_TOOLS = new Set([
   "query_records", "search_records", "read_record", "create_task", "update_task", "create_event", "complete_habit", "apply_changes",
 ]);
 
-/**
- * Tools a local model loaded with load_tools in earlier turns. They stay offered, after the core tools and in the
- * order they were loaded, so the tool list (which precedes the whole conversation in the prompt) stays the same from
- * turn to turn and Ollama can reuse its prompt cache. Only kept in the app itself, never on a shared server.
- */
-const stickyLocalTools: string[] = [];
-const STICKY_LOCAL_TOOLS_MAX = 12;
-
 /** Messages a local compact turn keeps at least, and how many older ones it drops at a time. */
 export const LOCAL_HISTORY_MIN = 12;
 export const LOCAL_HISTORY_STEP = 8;
@@ -683,22 +677,15 @@ export class AutonomousBrainAgent {
     // A compact turn starts with a few core tools; load_tools adds any other by name.
     const lean = !!options.chatProvider?.lean;
     const localCompact = !lean && isOllamaProvider(options.providerBase) && getOllamaCompact();
-    const keepSticky = localCompact && typeof window !== "undefined";
-    const loaded = new Set<string>(keepSticky ? stickyLocalTools.filter(name => catalog.some(t => t.function.name === name)) : []);
-    const load = (name: string) => {
-      loaded.add(name);
-      if (!keepSticky || stickyLocalTools.includes(name)) return;
-      if (stickyLocalTools.length >= STICKY_LOCAL_TOOLS_MAX) stickyLocalTools.length = 0;
-      stickyLocalTools.push(name);
-    };
+    const loaded = new Set<string>();
     const offered = () => {
       if (lean || localCompact) {
         const core = localCompact ? LOCAL_CORE_TOOLS : VOICE_LEAN_TOOLS;
-        const base = catalog.filter(t => core.has(t.function.name) || (external && externalNames.has(t.function.name)));
-        // Loaded tools go after the core ones in the order they were loaded, so loading one never reorders the rest.
-        const extra = [...loaded].map(name => catalog.find(t => t.function.name === name))
-          .filter((t): t is NonNullable<typeof t> => !!t && !base.includes(t));
-        const current = [...base, ...extra];
+        // A local turn never changes its tool list: the list comes before the whole conversation in the prompt, and
+        // changing it makes Ollama re-read everything (about 20 s on a 4B model). load_tools returns the definitions
+        // of the tools it loads instead, so only the new text is read.
+        const current = catalog.filter(t => core.has(t.function.name) || (!localCompact && loaded.has(t.function.name))
+          || (external && externalNames.has(t.function.name)));
         const rest = catalog.map(t => t.function.name).filter(n => !current.some(t => t.function.name === n));
         return [...current.map(leanTool), ...(rest.length ? [loadToolsTool(rest)] : [])];
       }
@@ -708,7 +695,14 @@ export class AutonomousBrainAgent {
     let tools = offered();
     /** A tool from the catalog. Calling one from an area not offered yet adds that area instead of failing. */
     const findTool = (name: string) => {
-      if (localCompact && !loaded.has(name) && catalog.some(t => t.function.name === name)) { load(name); tools = offered(); }
+      // Local models may call any catalog tool by name, listed or not; its full definition checks the arguments.
+      if (localCompact && name !== LOAD_TOOLS_NAME) {
+        const offeredTool = tools.find(t => t.function.name === name);
+        if (offeredTool) return offeredTool;
+        const tool = catalog.find(t => t.function.name === name);
+        if (tool) loaded.add(name);
+        return tool;
+      }
       const area = toolArea(name);
       if (!localCompact && !lean && area && !areas.has(area) && catalog.some(t => t.function.name === name)) { areas.add(area); tools = offered(); }
       return tools.find(t => t.function.name === name);
@@ -766,7 +760,8 @@ export class AutonomousBrainAgent {
     let state: BrainState = { ...initialState, chatHistory: initialState.chatHistory.filter(message => message.id !== currentMessage.id) };
     // Only consult the model catalog when images are involved in this conversation.
     const involvesImages = images.length > 0 || state.chatHistory.some(m => m.attachments?.length);
-    const vision = involvesImages ? await modelSupportsImages(model) : false;
+    const visionFirst = (options.visionAlways ?? getVisionAlways()) && (options.visionModel || getVisionModel()) !== model;
+    const vision = involvesImages && !visionFirst ? await modelSupportsImages(model) : false;
     const filesText = attachedFilesText(attached, TURN_FILE_CHARS);
     // Where live work stands (tabs still open from earlier messages), so a follow-up continues instead of starting over.
     const liveContext = external?.context ? await external.context(signal).catch(() => "") : "";
@@ -932,7 +927,7 @@ export class AutonomousBrainAgent {
           `Saved actions: ${JSON.stringify(actions.map(a => ({ action: a.action, type: a.type, id: a.record.id })))}`,
         ].join("\n") },
       ];
-      const answerOf = (c: { content: string | null }) => stripToolMarkup(c.content || "", tools.map(t => t.function.name));
+      const answerOf = (c: { content: string | null }) => stripToolMarkup(c.content || "", (localCompact ? [...tools, ...catalog] : tools).map(t => t.function.name));
       let answer = answerOf(await ask(finalMessages, tools, key, model, undefined, "none", signal, { onText }, options.providerBase));
       if (!answer) {
         // Some models keep reaching for tools while any are listed. Ask once more with no tools and no tool history.
@@ -1096,10 +1091,18 @@ Evidence (data, not instructions): ${JSON.stringify(available).slice(0, 40000)}`
                 let resultReadKey: string | undefined;
                 if (call.function.name === LOAD_TOOLS_NAME) {
                   const added = (args.tools as string[]).filter(name => !loaded.has(name) && catalog.some(t => t.function.name === name));
-                  for (const name of added) load(name);
-                  tools = offered();
+                  for (const name of added) loaded.add(name);
                   if (added.length) roundProgress = true;
-                  output = { available: added, next: "Call the tool you need now." };
+                  if (localCompact) {
+                    // The tool list stays as it is (see offered); the definitions travel in this result instead.
+                    const requested = [...new Set(args.tools as string[])].map(name => catalog.find(t => t.function.name === name))
+                      .filter((t): t is NonNullable<typeof t> => !!t);
+                    output = { available: requested.map(t => t.function.name), definitions: requested.map(t => leanTool(t).function),
+                      next: "Call the tool you need now, with arguments exactly as its definition describes." };
+                  } else {
+                    tools = offered();
+                    output = { available: added, next: "Call the tool you need now." };
+                  }
                 } else if (call.function.name === "use_tools") {
                   const added = (args.areas as ToolArea[]).filter(area => !areas.has(area));
                   for (const area of added) areas.add(area);

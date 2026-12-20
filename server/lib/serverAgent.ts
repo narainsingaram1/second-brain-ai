@@ -34,6 +34,7 @@ export interface AgentRequest {
   conversationId?: string;
   model?: string;
   visionModel?: string;
+  visionAlways?: boolean;
   temporary?: boolean;
   images?: PreparedImage[];
   /** The user's IANA time zone, for dates in the prompt and in Google requests. */
@@ -129,6 +130,7 @@ export async function runServerAgent(store: ServerStore, key: string, input: Age
       return `synapse-img:${keyName}`;
     } : undefined,
     visionModel: input.visionModel,
+    visionAlways: input.visionAlways,
     timeZone: input.timeZone,
     channelNote: input.channelNote,
     providerBase: input.providerBase,

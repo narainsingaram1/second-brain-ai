@@ -553,11 +553,11 @@ export function useBrainConversation(
         ...(rememberedIds?.length ? { rememberedIds } : {}),
       }),
     );
-    const { getVisionModel } = await import("../services/openrouter");
+    const { getVisionAlways, getVisionModel } = await import("../services/openrouter");
     // Hosted accounts whose key is stored on the server run the turn there; otherwise it runs here.
     const turn: RemoteTurn = {
       message: user, chatHistory: leanHistory, conversationId: initial.conversationId, model: options.model || initial.selectedModel,
-      visionModel: getVisionModel(), temporary: privateChat, images: images.length ? images : undefined,
+      visionModel: getVisionModel(), visionAlways: getVisionAlways() || undefined, temporary: privateChat, images: images.length ? images : undefined,
       timeZone, ...(options.voice ? { voice: true } : {}),
     };
     // Work on websites runs here, where the browser extension is; the rest may run on the server.

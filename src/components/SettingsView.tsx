@@ -40,8 +40,10 @@ import { serverFeatures } from "../services/serverApi";
 import {
   DEFAULT_MODEL,
   DEFAULT_VISION_MODEL,
+  getVisionAlways,
   getVisionModel,
   OPENROUTER_MODELS,
+  setVisionAlways,
   setVisionModel,
   testOpenRouterKey,
   VISION_MODELS,
@@ -144,6 +146,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     !OPENROUTER_MODELS.some((model) => model.id === selectedModel) ? selectedModel : "",
   );
   const [visionInput, setVisionInput] = useState(getVisionModel);
+  const [visionAlways, setVisionAlwaysState] = useState(getVisionAlways);
   const [apiBaseInput, setApiBaseInput] = useState(() => providerBase());
   const [customEndpointMode, setCustomEndpointMode] = useState(() => {
     const base = normalizeProviderBase(providerBase());
@@ -855,7 +858,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <span>Vision Model (Images)</span>
                   </h3>
                   <p className="settings-card-desc">
-                    Reads pasted screenshots and photos when your chat model cannot see images directly. Multimodal chat models like Claude or Gemini inspect images on their own.
+                    Reads pasted screenshots and photos when your chat model cannot see images directly. Multimodal chat models like Claude or Gemini inspect images on their own, unless you turn on the switch below.
                   </p>
                 </div>
 
@@ -913,6 +916,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <p role="alert" className="form-error">
                       Enter a valid model ID without spaces.
                     </p>
+                  )}
+                  {!ollama && (
+                    <label className="flex items-start gap-2.5 cursor-pointer text-xs mt-3">
+                      <input
+                        type="checkbox"
+                        checked={visionAlways}
+                        onChange={(event) => {
+                          setVisionAlways(event.target.checked);
+                          setVisionAlwaysState(event.target.checked);
+                        }}
+                        className="mt-0.5"
+                      />
+                      <span>
+                        <strong className="text-ink font-medium">Always read images with this model</strong>
+                        <span className="block text-muted mt-0.5">
+                          Your chat model gets the vision model's description instead of the image. Use it to pair a free text model with a free vision model, or when your chat model says it can't see attachments.
+                        </span>
+                      </span>
+                    </label>
                   )}
                 </div>
               </section>

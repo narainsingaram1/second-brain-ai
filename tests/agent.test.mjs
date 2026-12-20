@@ -572,6 +572,17 @@ test('vision-capable chat models receive attached images directly, plus recent s
   assert.match(requests[0].messages[0].content, /## Images/);
 });
 
+test('with "always read images" on, the vision model reads them even for a vision-capable chat model', async () => {
+  const requests = [];
+  visionProvider([response('A job posting: Student Software Engineer (part-time) at Taskstack, applied Dec 18.'), response('Logged it.')], requests);
+  const result = await AutonomousBrainAgent.execute('just applied to this', state(), 'key', 'test/vision', { images: [image()], visionModel: 'free/vision', visionAlways: true });
+  assert.equal(result.status, 'complete');
+  assert.equal(requests[0].model, 'free/vision');
+  assert.equal(requests[1].model, 'test/vision');
+  assert.ok(!JSON.stringify(requests[1]).includes('base64'), 'the chat model gets the description, not the image');
+  assert.match(userText(requests[1].messages.at(-1)), /Student Software Engineer/);
+});
+
 test('text-only chat models get a vision-model description, kept for follow-ups', async () => {
   const s = state(), requests = [], saved = [];
   visionProvider([

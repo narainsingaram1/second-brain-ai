@@ -11,6 +11,7 @@ export interface RemoteTurn {
   conversationId?: string;
   model?: string;
   visionModel?: string;
+  visionAlways?: boolean;
   temporary?: boolean;
   images?: PreparedImage[];
   timeZone?: string;

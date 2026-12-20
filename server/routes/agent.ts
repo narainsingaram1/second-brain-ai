@@ -39,7 +39,7 @@ export function parseAgentRequest(body: Record<string, unknown>): AgentRequest {
   const text = (v: unknown, max: number) => typeof v === "string" && v.length <= max ? v : undefined;
   return {
     message, chatHistory: history as AIMessage[], images,
-    conversationId: text(body.conversationId, 200), model: text(body.model, 200), visionModel: text(body.visionModel, 200),
+    conversationId: text(body.conversationId, 200), model: text(body.model, 200), visionModel: text(body.visionModel, 200), visionAlways: body.visionAlways === true,
     temporary: body.temporary === true,
     timeZone: validTimeZone(body.timeZone),
     providerBase: text(body.providerBase, 300),
