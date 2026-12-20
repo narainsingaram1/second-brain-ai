@@ -215,6 +215,67 @@ test('Ollama uses compact instructions and core tools with load_tools by default
   }
 });
 
+const localState = (chatHistory = []) => ({
+  userId: 'u', tasks: [], habits: [], journalEntries: [], knowledgeItems: [], sections: [], subsections: {},
+  chatHistory, openRouterKey: OLLAMA_KEY_PLACEHOLDER, selectedModel: 'qwen3.5:4b', theme: 'light',
+});
+const chatOf = (count) => Array.from({ length: count }, (_, i) => ({
+  id: `m${i}`, role: i % 2 ? 'assistant' : 'user', content: `message number ${i}`, timestamp: new Date(2026, 0, 1, 0, i).toISOString(),
+}));
+
+test('local history drops old messages in blocks so the prompt start stays the same for several turns', async () => {
+  const { localHistoryStart, LOCAL_HISTORY_MIN, LOCAL_HISTORY_STEP } = await server.ssrLoadModule('/src/services/agentDispatcher.ts');
+  for (let n = 0; n <= 60; n++) {
+    const start = localHistoryStart(n);
+    assert.ok(n - start >= Math.min(n, LOCAL_HISTORY_MIN), `keeps at least ${LOCAL_HISTORY_MIN} of ${n}`);
+    assert.ok(n - start <= LOCAL_HISTORY_MIN + LOCAL_HISTORY_STEP, `keeps at most ${LOCAL_HISTORY_MIN + LOCAL_HISTORY_STEP} of ${n}`);
+    assert.equal(start % LOCAL_HISTORY_STEP, 0);
+  }
+  const previous = globalThis.fetch;
+  try {
+    const bodies = [];
+    globalThis.fetch = async (_url, init = {}) => {
+      bodies.push(JSON.parse(init.body));
+      return Response.json({ choices: [{ message: { content: 'Done!' } }] });
+    };
+    // Two consecutive turns past the old 12-message window: the second prompt must extend the first.
+    await AutonomousBrainAgent.execute('next', localState(chatOf(22)), OLLAMA_KEY_PLACEHOLDER, 'qwen3.5:4b', { providerBase: OLLAMA_PROVIDER_BASE });
+    await AutonomousBrainAgent.execute('next', localState(chatOf(24)), OLLAMA_KEY_PLACEHOLDER, 'qwen3.5:4b', { providerBase: OLLAMA_PROVIDER_BASE });
+    const [first, second] = bodies.map((b) => b.messages.slice(0, -1).map((m) => JSON.stringify(m)));
+    assert.deepEqual(second.slice(0, first.length), first);
+  } finally {
+    globalThis.fetch = previous;
+  }
+});
+
+test('tools a local model loaded stay offered on the next turn, after the core tools', async () => {
+  const previous = globalThis.fetch;
+  const previousWindow = globalThis.window;
+  if (!previousWindow) globalThis.window = {};
+  try {
+    const bodies = [];
+    let call = 0;
+    globalThis.fetch = async (_url, init = {}) => {
+      bodies.push(JSON.parse(init.body));
+      if (call++ === 0) {
+        return Response.json({ choices: [{ message: { content: '', tool_calls: [{ id: 't1', type: 'function',
+          function: { name: 'load_tools', arguments: JSON.stringify({ tools: ['create_note'] }) } }] } }] });
+      }
+      return Response.json({ choices: [{ message: { content: 'Done!' } }] });
+    };
+    await AutonomousBrainAgent.execute('make a note', localState(), OLLAMA_KEY_PLACEHOLDER, 'qwen3.5:4b', { providerBase: OLLAMA_PROVIDER_BASE });
+    const afterLoad = bodies.at(-1).tools.map((t) => t.function.name);
+    await AutonomousBrainAgent.execute('thanks', localState(), OLLAMA_KEY_PLACEHOLDER, 'qwen3.5:4b', { providerBase: OLLAMA_PROVIDER_BASE });
+    const nextTurn = bodies.at(-1).tools.map((t) => t.function.name);
+    assert.ok(nextTurn.includes('create_note'));
+    assert.deepEqual(nextTurn, afterLoad);
+    assert.ok(nextTurn.indexOf('create_note') > nextTurn.indexOf('apply_changes'));
+  } finally {
+    globalThis.fetch = previous;
+    globalThis.window = previousWindow;
+  }
+});
+
 test('web search on local Ollama without Exa explains how to enable it', async () => {
   await assert.rejects(
     webSearch(['anything'], 'ollama', OLLAMA_DEFAULT_MODEL, new AbortController().signal, OLLAMA_PROVIDER_BASE),

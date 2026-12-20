@@ -268,7 +268,7 @@ export const OllamaPanel: React.FC<OllamaPanelProps> = ({
           </span>
         </label>
         <p className="text-[11px] text-muted pt-1 border-t border-line/60">
-          When Synapse starts Ollama, it enables Flash Attention, <code className="font-mono">q8_0</code> KV cache, <code className="font-mono">16K</code> context (prevents 4K truncation), single-slot RAM protection, and <code className="font-mono">30m</code> keep-alive.
+          When Synapse starts Ollama, it enables Flash Attention, <code className="font-mono">q8_0</code> KV cache, <code className="font-mono">16K</code> context (prevents 4K truncation), single-slot RAM protection, and <code className="font-mono">10m</code> keep-alive.
         </p>
       </div>
 

@@ -133,7 +133,7 @@ export function preloadOllamaModel(model: string, base = OLLAMA_PROVIDER_BASE): 
   fetch(`${origin}/api/generate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ model, keep_alive: "30m" }),
+    body: JSON.stringify({ model, keep_alive: "10m" }),
     signal: AbortSignal.timeout(120_000),
   }).catch(() => { preloaded = ""; });
 }

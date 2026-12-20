@@ -138,7 +138,7 @@ fn start_server_blocking() -> Result<OllamaStatus, String> {
     // Tuned for Apple Silicon unified memory (e.g. 16 GB M4):
     // - Flash attention + q8_0 KV cache keep memory low and generation fast
     // - 16K context prevents silent truncation of Synapse's prompt & tools (Ollama defaults to 4K!)
-    // - 30m keep-alive avoids cold-reloading the model between chats
+    // - 10m keep-alive avoids reloading between messages but frees the RAM soon after you stop
     // - Single parallel slot stops background jobs from doubling KV cache RAM
     // - One loaded model: a second one on 16 GB pushes macOS into swap, which lags the whole Mac
     // Leave OLLAMA_ORIGINS unset: Ollama's default already allows tauri://* and localhost:*.
@@ -147,7 +147,7 @@ fn start_server_blocking() -> Result<OllamaStatus, String> {
         .env("OLLAMA_FLASH_ATTENTION", "1")
         .env("OLLAMA_KV_CACHE_TYPE", "q8_0")
         .env("OLLAMA_CONTEXT_LENGTH", "16384")
-        .env("OLLAMA_KEEP_ALIVE", "30m")
+        .env("OLLAMA_KEEP_ALIVE", "10m")
         .env("OLLAMA_NUM_PARALLEL", "1")
         .env("OLLAMA_MAX_LOADED_MODELS", "1")
         .stdin(Stdio::null())
