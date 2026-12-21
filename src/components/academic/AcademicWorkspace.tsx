@@ -19,10 +19,22 @@ export interface StudyProps {
   onAsk: (prompt: string) => void;
 }
 
-export function AcademicWorkspace({ state, workspace, onChange, onAsk, taskActions }: StudyProps & { workspace: Workspace; taskActions: TaskActions }) {
+export function AcademicWorkspace({
+  state, workspace, onChange, onAsk, taskActions, initialCourseId, onCourseChange, paneId,
+}: StudyProps & {
+  workspace: Workspace;
+  taskActions: TaskActions;
+  initialCourseId?: string | null;
+  onCourseChange?: (courseId: string | null) => void;
+  paneId?: string;
+}) {
   const study = studyOf(state);
   const courses = study.courses.filter((c) => c.workspaceId === workspace.id);
-  const [courseId, setCourseId] = useState<string | null>(null);
+  const [courseId, setCourseIdState] = useState<string | null>(initialCourseId ?? null);
+  const setCourseId = useCallback((id: string | null) => { setCourseIdState(id); onCourseChange?.(id); }, [onCourseChange]);
+  useEffect(() => {
+    if (initialCourseId !== undefined) setCourseIdState(initialCourseId);
+  }, [initialCourseId]);
   const [editor, setEditor] = useState<Course | "new" | null>(null);
   const [openItem, setOpenItem] = useState<{ kind: "deck" | "quiz"; id?: string } | null>(null);
   const clearOpenItem = useCallback(() => setOpenItem(null), []);
@@ -47,11 +59,15 @@ export function AcademicWorkspace({ state, workspace, onChange, onAsk, taskActio
       }
     };
     const lastNav = (window as any).__synapse_last_record_navigation;
-    if (lastNav && Date.now() - lastNav.time < 3000) handleNav(lastNav);
-    const listener = (event: Event) => handleNav((event as CustomEvent<{ type: string; id: string }>).detail);
+    if (lastNav && Date.now() - lastNav.time < 3000 && (!lastNav.paneId || !paneId || lastNav.paneId === paneId)) handleNav(lastNav);
+    const listener = (event: Event) => {
+      const detail = (event as CustomEvent<{ type: string; id: string; paneId?: string }>).detail;
+      if (detail?.paneId && paneId && detail.paneId !== paneId) return;
+      handleNav(detail);
+    };
     window.addEventListener("synapse-navigate-to-record", listener);
     return () => window.removeEventListener("synapse-navigate-to-record", listener);
-  }, [courses, study.decks, study.quizzes]);
+  }, [courses, study.decks, study.quizzes, paneId]);
   const jobs = useStudyJobs(state.userId || "guest").filter((j) => study.courses.some((c) => c.id === j.courseId && c.workspaceId === workspace.id));
   const toasts = <StudyJobToasts jobs={jobs} courseName={(id) => courseLabel(study.courses.find((c) => c.id === id) ?? { name: "this course" } as Course)}
     onOpen={(job) => {

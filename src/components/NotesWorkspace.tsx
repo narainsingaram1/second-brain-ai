@@ -1,6 +1,6 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowUpRight, ChevronDown, ChevronRight, Clock, Copy, FileText, Folder, FolderInput, FolderPlus, Home, LayoutGrid,
+  ArrowUpRight, ChevronDown, ChevronRight, Clock, Columns2, Copy, FileText, Folder, FolderInput, FolderPlus, Home, LayoutGrid,
   Link2, List as ListIcon, Mic, Network, Palette, PanelLeft, Pencil, Pin, PinOff, Plus, Search, Trash2, X,
 } from "lucide-react";
 import type { BrainState, KnowledgeItem, NoteFolder, Workspace } from "../types";
@@ -37,6 +37,18 @@ interface NotesWorkspaceProps {
   onGenerateTasks?: (tasks: { title: string; priority?: string }[]) => void;
   initialSelectedNote?: KnowledgeItem | null;
   onClearInitialSelectedNote?: () => void;
+  /** Distinct ID when mounted in a split pane to avoid DOM/event collisions. */
+  instanceId?: string;
+  /** True when rendered inside a split pane (starts with folder sidebar tucked away). */
+  inSplitPane?: boolean;
+  /** Whether this pane currently owns global quick shortcuts like `synapse-new-note`. */
+  isFocused?: boolean;
+  /** Notifies parent split pane when the user opens or closes a specific note. */
+  onSelectedNoteChange?: (noteId: string | null) => void;
+  /** Notifies parent split pane when the user switches folders. */
+  onFolderChange?: (folderId: string | null) => void;
+  /** Opens a specific note directly in the split pane. */
+  onOpenNoteInSplit?: (noteId: string, folderId?: string | null) => void;
 }
 
 type View = { kind: "folder"; id: string | null } | { kind: "all" } | { kind: "pinned" } | { kind: "graph" };
@@ -87,12 +99,14 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   items, folders, workspaces = [], brainState, rootFolderId, initialFolderId, onOpenWorkspace, onOpenInNotes,
   onSaveNote, onDeleteNote, onSaveFolder, onDeleteFolder, onLinkUnlinkedMention, openRouterKey, selectedModel, onGenerateTasks,
-  initialSelectedNote, onClearInitialSelectedNote,
+  initialSelectedNote, onClearInitialSelectedNote, instanceId, inSplitPane = false, isFocused = true,
+  onSelectedNoteChange, onFolderChange, onOpenNoteInSplit,
 }) => {
   const scopeRoot = rootFolderId ?? null;
   const rootFolder = rootFolderId ? folders.find(f => f.id === rootFolderId) : undefined;
   const scoped = !!rootFolderId;
   const prefix = scoped ? "ws." : "";
+  const sidebarDomId = `${instanceId ? `${instanceId}-` : ""}${prefix}notes-sidebar`;
 
   const [view, setView] = useState<View>({ kind: "folder", id: initialFolderId ?? scopeRoot });
   const [graphFocusId, setGraphFocusId] = useState<string | null>(null);
@@ -105,7 +119,8 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(store.get<string[]>("expanded", [])));
   const [sideOpen, setSideOpen] = useState(false);
   // Wide screens: the folder sidebar can be hidden to give notes the full width.
-  const [sideCollapsed, setSideCollapsed] = useState<boolean>(() => store.get(`${prefix}sideCollapsed`, false));
+  const [sideCollapsed, setSideCollapsed] = useState<boolean>(() => inSplitPane ? true : store.get(`${prefix}sideCollapsed`, false));
+  const rootRef = useRef<HTMLDivElement>(null);
   const [renaming, setRenaming] = useState<{ id: string; where: "tree" | "grid" } | null>(null);
   const renamingId = renaming?.id ?? null;
   const setRenamingId = (id: string | null, where: "tree" | "grid" = "grid") => setRenaming(id ? { id, where } : null);
@@ -122,34 +137,55 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   useEffect(() => store.set(`${prefix}layout`, layout), [layout, prefix]);
   useEffect(() => store.set(`${prefix}sort`, sort), [sort, prefix]);
   useEffect(() => store.set("expanded", [...expanded]), [expanded]);
-  useEffect(() => store.set(`${prefix}sideCollapsed`, sideCollapsed), [sideCollapsed, prefix]);
+  useEffect(() => { if (!inSplitPane) store.set(`${prefix}sideCollapsed`, sideCollapsed); }, [sideCollapsed, prefix, inSplitPane]);
   const toggleSidebar = () => {
-    if (typeof window !== "undefined" && window.matchMedia("(max-width: 960px)").matches) setSideOpen(v => !v);
+    const narrow = inSplitPane
+      ? (rootRef.current?.clientWidth || 0) <= 960
+      : typeof window !== "undefined" && window.matchMedia("(max-width: 960px)").matches;
+    if (narrow) setSideOpen(v => !v);
     else setSideCollapsed(v => !v);
   };
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
 
   // Quick "/" shortcut to jump to Notes search (ignored when typing or inside an open note).
   useEffect(() => {
-    if (selectedNote) return;
+    if (selectedNote || !isFocused) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
       e.preventDefault();
-      if (typeof window !== "undefined" && window.matchMedia("(max-width: 960px)").matches) setSideOpen(true);
+      const narrow = inSplitPane
+        ? (rootRef.current?.clientWidth || 0) <= 960
+        : typeof window !== "undefined" && window.matchMedia("(max-width: 960px)").matches;
+      if (narrow) setSideOpen(true);
       else setSideCollapsed(false);
       requestAnimationFrame(() => searchInputRef.current?.focus());
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedNote]);
+  }, [selectedNote, isFocused, inSplitPane]);
 
   useEffect(() => {
     if (!initialSelectedNote) return;
     setSelectedNote(initialSelectedNote);
     if (initialSelectedNote.folderId) setView({ kind: "folder", id: initialSelectedNote.folderId });
   }, [initialSelectedNote]);
+
+  // If the currently open note is deleted elsewhere (e.g. other split pane or AI), return to list.
+  useEffect(() => {
+    if (selectedNote && !items.some(n => n.id === selectedNote.id)) {
+      setSelectedNote(null);
+      onSelectedNoteChange?.(null);
+      onClearInitialSelectedNote?.();
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, selectedNote?.id]);
+
+  const selectNote = (note: KnowledgeItem | null) => {
+    setSelectedNote(note);
+    onSelectedNoteChange?.(note?.id ?? null);
+  };
 
   // ---- Scope ------------------------------------------------------------------------------------
   const folderIds = useMemo(() => new Set(folders.map(f => f.id)), [folders]);
@@ -265,7 +301,13 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     setToast({ message, undo });
     toastTimer.current = window.setTimeout(() => setToast(null), 6000);
   };
-  const go = (next: View) => { setView(next); setQuery(""); setActiveTag(null); setSideOpen(false); };
+  const go = (next: View) => {
+    setView(next);
+    setQuery("");
+    setActiveTag(null);
+    setSideOpen(false);
+    if (next.kind === "folder") onFolderChange?.(next.id);
+  };
   const toggle = (id: string, open?: boolean) =>
     setExpanded(prev => { const s = new Set(prev); (open ?? !s.has(id)) ? s.add(id) : s.delete(id); return s; });
 
@@ -278,16 +320,23 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
       createdAt: now, updatedAt: now, tags: [], pinned: false, favorite: false,
     };
     onSaveNote(note);
-    setSelectedNote(note);
+    selectNote(note);
   };
   // The phone layout's header "+" creates a note in whatever folder is open here.
   const createNoteRef = useRef(createNote);
   createNoteRef.current = createNote;
+  const isFocusedRef = useRef(isFocused);
+  isFocusedRef.current = isFocused;
   useEffect(() => {
-    const onNew = () => createNoteRef.current();
+    const onNew = (event: Event) => {
+      const targetPane = (event as CustomEvent<{ paneId?: string } | undefined>).detail?.paneId;
+      if (targetPane && instanceId && targetPane !== instanceId) return;
+      if (!targetPane && !isFocusedRef.current) return;
+      createNoteRef.current();
+    };
     window.addEventListener("synapse-new-note", onNew);
     return () => window.removeEventListener("synapse-new-note", onNew);
-  }, []);
+  }, [instanceId]);
 
   /** A new note that starts recording as soon as it opens. */
   const [recordOnOpen, setRecordOnOpen] = useState<string | null>(null);
@@ -303,7 +352,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     };
     onSaveNote(note);
     setRecordOnOpen(note.id);
-    setSelectedNote(note);
+    selectNote(note);
   };
 
   const createFolder = (parentId: string | null) => {
@@ -438,7 +487,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   const openNoteById = (id: string) => {
     const found = itemsRef.current.find(n => n.id === id);
     if (found) {
-      setSelectedNote(found);
+      selectNote(found);
       setGraphFocusId(null);
     }
   };
@@ -447,7 +496,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     const clean = title.trim() || "Untitled";
     const existing = itemsRef.current.find(n => titleOf(n).toLowerCase() === clean.toLowerCase());
     if (existing) {
-      setSelectedNote(existing);
+      selectNote(existing);
       return;
     }
     const now = new Date().toISOString();
@@ -458,7 +507,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
       createdAt: now, updatedAt: now, tags: [], pinned: false, favorite: false,
     };
     onSaveNote(note);
-    setSelectedNote(note);
+    selectNote(note);
     showToast(`Created linked note “${clean}”`);
   };
 
@@ -472,13 +521,15 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
           recordOnOpen={recordOnOpen === selectedNote.id}
           folders={scopeFolders}
           brainState={brainState}
+          inSplitPane={inSplitPane}
+          onOpenInSplit={onOpenNoteInSplit ? id => onOpenNoteInSplit(id, selectedNote.folderId) : undefined}
           onSave={updated => { onSaveNote(updated); setSelectedNote(updated); }}
-          onDelete={id => { onDeleteNote(id); setSelectedNote(null); onClearInitialSelectedNote?.(); }}
-          onBack={() => { setSelectedNote(null); onClearInitialSelectedNote?.(); }}
+          onDelete={id => { onDeleteNote(id); selectNote(null); onClearInitialSelectedNote?.(); }}
+          onBack={() => { selectNote(null); onClearInitialSelectedNote?.(); }}
           onOpenNoteById={openNoteById}
           onCreateLinkedNote={createLinkedNote}
           onOpenFullGraph={nodeId => {
-            setSelectedNote(null);
+            selectNote(null);
             onClearInitialSelectedNote?.();
             setGraphFocusId(nodeId || `knowledge:${selectedNote.id}`);
             setView({ kind: "graph" });
@@ -515,6 +566,9 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     <Menu label={`Options for ${titleOf(n)}`}>
       {({ close, page, setPage }) => page === "move" ? moveMenu({ kind: "note", id: n.id }, folderOfNote(n), close, () => setPage("main")) : (
         <>
+          {onOpenNoteInSplit && (
+            <MenuItem icon={Columns2} onSelect={() => { close(); onOpenNoteInSplit(n.id, folderOfNote(n)); }}>Open in split pane</MenuItem>
+          )}
           <MenuItem icon={n.pinned ? PinOff : Pin} onSelect={() => { close(); togglePin(n); }}>{n.pinned ? "Unpin" : "Pin to top"}</MenuItem>
           <MenuItem icon={FolderInput} onSelect={() => setPage("move")}>Move to…</MenuItem>
           <MenuItem icon={Copy} onSelect={() => { close(); duplicateNote(n); }}>Duplicate</MenuItem>
@@ -559,7 +613,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     const text = plainText(n);
     return (
       <article key={n.id} className={`nx-card ${drag?.id === n.id ? "is-dragging" : ""}`} tabIndex={0} {...dragSource("note", n.id)}
-        onClick={() => setSelectedNote(n)} onKeyDown={e => { if (e.key === "Enter") setSelectedNote(n); }}>
+        onClick={() => selectNote(n)} onKeyDown={e => { if (e.key === "Enter") selectNote(n); }}>
         <div className="nx-card-top">
           <h3>{titleOf(n)}</h3>
           {n.pinned && <Pin size={13} className="nx-pin" aria-label="Pinned" />}
@@ -588,7 +642,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     const isRec = recordingNotes.has(n.id);
     return (
       <div key={n.id} className={`nx-row ${drag?.id === n.id ? "is-dragging" : ""}`} role="button" tabIndex={0} {...dragSource("note", n.id)}
-        onClick={() => setSelectedNote(n)} onKeyDown={e => { if (e.key === "Enter") setSelectedNote(n); }}>
+        onClick={() => selectNote(n)} onKeyDown={e => { if (e.key === "Enter") selectNote(n); }}>
         <FileText size={15} className="nx-row-icon" />
         <div className="nx-row-main">
           <strong>
@@ -637,8 +691,8 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   const empty = !notes.length && !subfolders.length && !matchingFolders.length;
 
   return (
-    <div className={`nx ${scoped ? "nx-scoped" : ""} ${drag ? "is-dragging" : ""} ${sideCollapsed ? "is-side-collapsed" : ""}`}>
-      <aside className={`nx-side ${sideOpen ? "is-open" : ""}`} aria-label="Folders" id={`${prefix}notes-sidebar`}>
+    <div ref={rootRef} className={`nx ${scoped ? "nx-scoped" : ""} ${drag ? "is-dragging" : ""} ${sideCollapsed ? "is-side-collapsed" : ""}`}>
+      <aside className={`nx-side ${sideOpen ? "is-open" : ""}`} aria-label="Folders" id={sidebarDomId}>
         <label className="nx-search">
           <Search size={14} />
           <input
@@ -696,7 +750,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
       <main className="nx-main">
         <header className="nx-head">
           <button type="button" className="nx-side-toggle" onClick={toggleSidebar}
-            aria-controls={`${prefix}notes-sidebar`} aria-label="Toggle folders sidebar"
+            aria-controls={sidebarDomId} aria-label="Toggle folders sidebar"
             title={sideCollapsed ? "Show sidebar" : "Hide sidebar"}>
             <PanelLeft size={17} />
           </button>

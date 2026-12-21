@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  BookOpen, Briefcase, CalendarDays, Check, CheckSquare, FileText, Flame,
+  BookOpen, Briefcase, CalendarDays, Check, CheckSquare, Columns2, FileText, Flame,
   FolderOpen, GraduationCap, HeartPulse, Layers, Plus, Repeat, Search, X,
   type LucideIcon,
 } from "lucide-react";
@@ -22,11 +22,12 @@ interface PageBrowserProps {
   activeTab: string;
   workspaces: Workspace[];
   onSelect: (tab: string) => void;
+  onOpenInSplit?: (tab: string) => void;
   onPrefetch?: (tab: string) => void;
   onClose: () => void;
 }
 
-export function PageBrowser({ activeTab, workspaces, onSelect, onPrefetch, onClose }: PageBrowserProps) {
+export function PageBrowser({ activeTab, workspaces, onSelect, onOpenInSplit, onPrefetch, onClose }: PageBrowserProps) {
   const [query, setQuery] = useState("");
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
@@ -51,10 +52,13 @@ export function PageBrowser({ activeTab, workspaces, onSelect, onPrefetch, onClo
     return () => window.clearTimeout(timer);
   }, [closing, onClose]);
 
-  const dismiss = (tab?: string) => {
+  const dismiss = (tab?: string, split = false) => {
     if (closingRef.current) return;
     closingRef.current = true;
-    if (tab) onSelect(tab);
+    if (tab) {
+      if (split && onOpenInSplit) onOpenInSplit(tab);
+      else onSelect(tab);
+    }
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       onClose();
       return;
@@ -63,14 +67,27 @@ export function PageBrowser({ activeTab, workspaces, onSelect, onPrefetch, onClo
   };
 
   const renderPage = (id: string, label: string, Icon: LucideIcon) => (
-    <button type="button" key={id} className="page-browser-item"
-      aria-current={activeTab === id ? "page" : undefined}
-      onPointerEnter={event => { if (event.pointerType === "mouse") onPrefetch?.(id); }}
-      onFocus={() => onPrefetch?.(id)} onClick={() => dismiss(id)}>
-      <span className="page-browser-icon"><Icon size={16} strokeWidth={1.7} aria-hidden="true" /></span>
-      <span>{label}</span>
-      {activeTab === id && <Check className="page-browser-current" size={14} aria-hidden="true" />}
-    </button>
+    <div key={id} className="page-browser-row">
+      <button type="button" className="page-browser-item"
+        aria-current={activeTab === id ? "page" : undefined}
+        onPointerEnter={event => { if (event.pointerType === "mouse") onPrefetch?.(id); }}
+        onFocus={() => onPrefetch?.(id)} onClick={event => dismiss(id, event.metaKey || event.altKey)}>
+        <span className="page-browser-icon"><Icon size={16} strokeWidth={1.7} aria-hidden="true" /></span>
+        <span>{label}</span>
+        {activeTab === id && <Check className="page-browser-current" size={14} aria-hidden="true" />}
+      </button>
+      {onOpenInSplit && (
+        <button
+          type="button"
+          className="page-browser-split-btn split-toggle-btn"
+          title={`Open ${label} in split pane`}
+          aria-label={`Open ${label} in split pane`}
+          onClick={() => dismiss(id, true)}
+        >
+          <Columns2 size={13} strokeWidth={1.8} />
+        </button>
+      )}
+    </div>
   );
 
   return (

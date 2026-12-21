@@ -26,7 +26,15 @@ const NutritionView = lazy(() => import("./nutrition/NutritionView").then(module
 const BodyProgressView = lazy(() => import("./BodyProgressView").then(module => ({ default: module.BodyProgressView })));
 const TrainingView = lazy(() => import("./training/TrainingView").then(module => ({ default: module.TrainingView })));
 type Update = (update: (state: BrainState) => BrainState) => void;
-interface Props { state: BrainState; workspace: Workspace; onChange: Update; onAsk: (prompt: string, images?: PreparedImage[]) => void }
+interface Props {
+  state: BrainState;
+  workspace: Workspace;
+  onChange: Update;
+  onAsk: (prompt: string, images?: PreparedImage[]) => void;
+  initialView?: View;
+  onViewChange?: (view: View) => void;
+  paneId?: string;
+}
 type View = "today" | "nutrition" | "body" | "training" | "sleep" | "insights" | "trends" | "days";
 /** Pounds where they are the everyday unit, kilograms elsewhere. */
 const localUnit = (): WeightUnit => /^en-(US|LR|MM)$/i.test(typeof navigator === "undefined" ? "" : navigator.language) ? "lb" : "kg";
@@ -48,10 +56,12 @@ const shiftDate = (dateStr: string, delta: number): string => {
   return d.toISOString().slice(0, 10);
 };
 
-export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
+export function HealthWorkspace({ state, workspace, onChange, onAsk, initialView, onViewChange, paneId }: Props) {
   const stored = state.healthDays || [];
   const photos = state.progressPhotos || [];
-  const [view, setView] = useState<View>("today");
+  const [view, setView] = useState<View>(initialView || "today");
+  useEffect(() => { if (initialView) setView(initialView); }, [initialView]);
+  const changeView = (next: View) => { setView(next); onViewChange?.(next); };
   const [focusPhotoId, setFocusPhotoId] = useState<string | null>(null);
   const [range, setRange] = useState<30 | 90>(30);
   const [preview, setPreview] = useState(false);
@@ -132,27 +142,28 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
   useEffect(() => {
     const applyNav = (type: string, id: string) => {
       if (type === "progress_photo") {
-        setView("body");
+        changeView("body");
         setFocusPhotoId(id);
       } else if (type === "nutrition_log" || type === "custom_food") {
-        setView("nutrition");
+        changeView("nutrition");
       } else if (type === "workout" || type === "workout_plan") {
-        setView("training");
+        changeView("training");
       } else if (type === "health" && id.startsWith("health-")) {
         const d = id.slice(7);
         if (/^\d{4}-\d{2}-\d{2}$/.test(d)) setSelectedDate(d);
-        setView("today");
+        changeView("today");
       }
     };
-    const lastNav = (window as unknown as { __synapse_last_record_navigation?: { type: string; id: string; time: number } }).__synapse_last_record_navigation;
-    if (lastNav && Date.now() - lastNav.time < 3000) applyNav(lastNav.type, lastNav.id);
+    const lastNav = (window as unknown as { __synapse_last_record_navigation?: { type: string; id: string; time: number; paneId?: string } }).__synapse_last_record_navigation;
+    if (lastNav && Date.now() - lastNav.time < 3000 && (!lastNav.paneId || !paneId || lastNav.paneId === paneId)) applyNav(lastNav.type, lastNav.id);
     const listener = (event: Event) => {
-      const detail = (event as CustomEvent<{ type?: string; id?: string }>).detail;
+      const detail = (event as CustomEvent<{ type?: string; id?: string; paneId?: string }>).detail;
+      if (detail?.paneId && paneId && detail.paneId !== paneId) return;
       if (detail?.type && detail?.id) applyNav(detail.type, detail.id);
     };
     window.addEventListener("synapse-navigate-to-record", listener);
     return () => window.removeEventListener("synapse-navigate-to-record", listener);
-  }, []);
+  }, [paneId]);
 
   const logBodyDay = (
     date: string,
@@ -232,7 +243,7 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
   const upsert = <T extends { id: string }>(list: T[] | undefined, item: T) => (list || []).some(x => x.id === item.id) ? (list || []).map(x => x.id === item.id ? item : x) : [...(list || []), item];
   const training: TrainingApi = {
     unit, today, workouts: state.workouts || [], plans: state.workoutPlans || [], days: stored, goalWeightKg: workspace.health?.goalWeightKg, onAsk,
-    onOpenBody: () => setView("body"),
+    onOpenBody: () => changeView("body"),
     setUnit: u => patchProfile({ weightUnit: u }),
     saveWorkout: (w: WorkoutSession) => {
       const clean: WorkoutSession = { ...w, name: w.name.trim() || "Workout" };
@@ -301,7 +312,7 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
                 role="tab"
                 aria-selected={view === v}
                 onClick={() => {
-                  setView(v);
+                  changeView(v);
                   if (v === "today" && view === "today" && !isToday) setSelectedDate(today);
                 }}
               >
@@ -425,16 +436,16 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
           onAsk={onAsk}
         />
       ) : !days.length ? (
-        <EmptyState onImport={() => setImportOpen(true)} onPreview={() => setPreview(true)} onNutrition={() => setView("nutrition")} onTraining={() => setView("training")} onBody={() => setView("body")} />
+        <EmptyState onImport={() => setImportOpen(true)} onPreview={() => setPreview(true)} onNutrition={() => changeView("nutrition")} onTraining={() => changeView("training")} onBody={() => changeView("body")} />
       ) : view === "today" ? (
         <DayView
           h={insights}
           deep={deep}
-          onOpenSleep={() => setView("sleep")}
-          onOpenInsights={() => setView("insights")}
-          onOpenBody={() => setView("body")}
-          onOpenNutrition={() => setView("nutrition")}
-          onInspectPhoto={id => { setFocusPhotoId(id); setView("body"); }}
+          onOpenSleep={() => changeView("sleep")}
+          onOpenInsights={() => changeView("insights")}
+          onOpenBody={() => changeView("body")}
+          onOpenNutrition={() => changeView("nutrition")}
+          onInspectPhoto={id => { setFocusPhotoId(id); changeView("body"); }}
           date={selectedDate}
           day={currentDay}
           photos={photos}
@@ -458,7 +469,7 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk }: Props) {
           photos={photos}
           unit={unit}
           selectedDate={selectedDate}
-          onSelectDate={d => { setSelectedDate(d); setView("today"); }}
+          onSelectDate={d => { setSelectedDate(d); changeView("today"); }}
           onEdit={setEditing}
           onImport={() => setImportOpen(true)}
           readOnly={showingSample}

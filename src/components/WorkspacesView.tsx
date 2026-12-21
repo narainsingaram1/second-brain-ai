@@ -60,6 +60,7 @@ import type { UnlinkedMentionHit } from "../utils/noteLinks";
 import type { PreparedImage } from "../utils/imageInput";
 import "../workspaces.css";
 import "../career.css";
+import type { HealthViewId } from "../utils/splitScreen";
 import { PageLoading } from "./AppSkeleton";
 
 const NotesWorkspace = lazy(() => import("./NotesWorkspace").then(module => ({ default: module.NotesWorkspace })));
@@ -75,6 +76,15 @@ interface Props {
   onAsk: (prompt: string, images?: PreparedImage[]) => void;
   taskActions: TaskActions;
   noteActions: NoteActions;
+  initialPanel?: Panel;
+  initialHealthView?: HealthViewId;
+  initialCourseId?: string | null;
+  initialNoteId?: string | null;
+  instanceId?: string;
+  inSplitPane?: boolean;
+  isFocused?: boolean;
+  onSubTargetChange?: (patch: { workspacePanel?: Panel; healthView?: HealthViewId; courseId?: string | null; noteId?: string | null }) => void;
+  onOpenNoteInSplit?: (noteId: string, folderId?: string | null) => void;
 }
 export interface NoteActions {
   onSaveNote: (note: KnowledgeItem) => void;
@@ -169,10 +179,22 @@ export function WorkspacesView({
   onAsk,
   taskActions,
   noteActions,
+  initialPanel,
+  initialHealthView,
+  initialCourseId,
+  initialNoteId,
+  instanceId,
+  inSplitPane = false,
+  isFocused = true,
+  onSubTargetChange,
+  onOpenNoteInSplit,
 }: Props) {
   const workspaces = state.workspaces || [];
   const workspace = workspaces.find((item) => item.id === workspaceId);
-  const [panel, setPanel] = useState<Panel>("overview");
+  const [panel, setPanel] = useState<Panel>(initialPanel || "overview");
+  useEffect(() => {
+    if (initialPanel) setPanel(initialPanel);
+  }, [initialPanel]);
   const [workspaceEditor, setWorkspaceEditor] = useState<
     Workspace | "new" | null
   >(createInitially ? "new" : null);
@@ -244,6 +266,7 @@ export function WorkspacesView({
     setStatusFilter("all");
     setDifficulty("all");
     setLocationFilter("all");
+    onSubTargetChange?.({ workspacePanel: next, ...(next !== "overview" ? { courseId: null } : {}), ...(next !== "notes" ? { noteId: null } : {}) });
   };
 
   useEffect(() => {
@@ -267,7 +290,7 @@ export function WorkspacesView({
     };
 
     const lastNav = (window as any).__synapse_last_record_navigation;
-    if (lastNav && lastNav.type === "tracker" && Date.now() - lastNav.time < 3000) {
+    if (lastNav && lastNav.type === "tracker" && Date.now() - lastNav.time < 3000 && (!lastNav.paneId || !instanceId || lastNav.paneId === instanceId)) {
       const match = (state.trackerItems || []).find((t) => t.id === lastNav.id);
       if (match && (!match.workspaceId || match.workspaceId === workspace?.id)) {
         checkNavigation(lastNav.id, match.kind);
@@ -275,7 +298,8 @@ export function WorkspacesView({
     }
 
     const handleNavigate = (event: Event) => {
-      const detail = (event as CustomEvent<{ type: string; id: string; location?: any }>).detail;
+      const detail = (event as CustomEvent<{ type: string; id: string; location?: any; paneId?: string }>).detail;
+      if (detail?.paneId && instanceId && detail.paneId !== instanceId) return;
       if (!detail || detail.type !== "tracker") return;
       const match = (state.trackerItems || []).find((t) => t.id === detail.id);
       if (match && (!match.workspaceId || match.workspaceId === workspace?.id)) {
@@ -285,7 +309,7 @@ export function WorkspacesView({
 
     window.addEventListener("synapse-navigate-to-record", handleNavigate);
     return () => window.removeEventListener("synapse-navigate-to-record", handleNavigate);
-  }, [state.trackerItems, workspace?.id]);
+  }, [state.trackerItems, workspace?.id, instanceId]);
   const updateItem = (item: TrackerItem) =>
     onChange((prev) => ({
       ...prev,
@@ -536,12 +560,23 @@ export function WorkspacesView({
                   onChange={onChange}
                   onAsk={onAsk}
                   taskActions={taskActions}
+                  initialCourseId={initialCourseId}
+                  onCourseChange={courseId => onSubTargetChange?.({ courseId })}
+                  paneId={instanceId}
                 />
               </Suspense>
             )}
             {panel === "overview" && workspace.template === "health" && (
               <Suspense fallback={<PageLoading label="Loading health workspace…" />}>
-                <HealthWorkspace state={state} workspace={workspace} onChange={onChange} onAsk={onAsk} />
+                <HealthWorkspace
+                  state={state}
+                  workspace={workspace}
+                  onChange={onChange}
+                  onAsk={onAsk}
+                  initialView={initialHealthView}
+                  onViewChange={healthView => onSubTargetChange?.({ healthView })}
+                  paneId={instanceId}
+                />
               </Suspense>
             )}
             {panel === "overview" &&
@@ -1215,7 +1250,17 @@ export function WorkspacesView({
               </>
             )}
             {panel === "notes" && (
-              <WorkspaceNotes state={state} workspace={workspace} actions={noteActions} />
+              <WorkspaceNotes
+                state={state}
+                workspace={workspace}
+                actions={noteActions}
+                initialNoteId={initialNoteId}
+                instanceId={instanceId}
+                inSplitPane={inSplitPane}
+                isFocused={isFocused}
+                onSelectedNoteChange={noteId => onSubTargetChange?.({ noteId })}
+                onOpenNoteInSplit={onOpenNoteInSplit}
+              />
             )}
           </section>
         </>
@@ -1302,8 +1347,21 @@ export function WorkspacesView({
   );
 }
 
-function WorkspaceNotes({ state, workspace, actions }: { state: BrainState; workspace: Workspace; actions: NoteActions }) {
+function WorkspaceNotes({
+  state, workspace, actions, initialNoteId, instanceId, inSplitPane = false, isFocused = true, onSelectedNoteChange, onOpenNoteInSplit,
+}: {
+  state: BrainState;
+  workspace: Workspace;
+  actions: NoteActions;
+  initialNoteId?: string | null;
+  instanceId?: string;
+  inSplitPane?: boolean;
+  isFocused?: boolean;
+  onSelectedNoteChange?: (noteId: string | null) => void;
+  onOpenNoteInSplit?: (noteId: string, folderId?: string | null) => void;
+}) {
   const folder = folderOfWorkspace(state.noteFolders || [], workspace.id);
+  const initialNote = initialNoteId ? state.knowledgeItems.find(n => n.id === initialNoteId) || null : null;
   // The folder is made as soon as the workspace exists; this covers the moment before that lands.
   if (!folder) return <div className="ws-panel page-loading" role="status" aria-label="Preparing notes" style={{ minHeight: 240 }} />;
   return (
@@ -1316,6 +1374,12 @@ function WorkspaceNotes({ state, workspace, actions }: { state: BrainState; work
           folders={state.noteFolders || []}
           workspaces={state.workspaces || []}
           brainState={state}
+          instanceId={instanceId}
+          inSplitPane={inSplitPane}
+          isFocused={isFocused}
+          initialSelectedNote={initialNote}
+          onSelectedNoteChange={onSelectedNoteChange}
+          onOpenNoteInSplit={onOpenNoteInSplit}
           onSaveNote={actions.onSaveNote}
           onDeleteNote={actions.onDeleteNote}
           onSaveFolder={actions.onSaveFolder}

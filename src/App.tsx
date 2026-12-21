@@ -23,6 +23,7 @@ import "./academic.css";
 import "./health.css";
 import "./workspaces.css";
 import "./career.css";
+import "./split-screen.css";
 import { hydrateDocumentTexts } from "./services/studyDocuments";
 import type { PreparedImage } from "./utils/imageInput";
 import type { SettingsSectionId } from "./components/SettingsView";
@@ -39,6 +40,22 @@ import { externalizeInlineImages, migrateInlineNoteImages, retryPendingImageUplo
 import { linkMentionRange, type UnlinkedMentionHit } from "./utils/noteLinks";
 import { lectureRecorder } from "./services/lectureRecorder";
 import { RecordingPill } from "./components/notes/RecordingPill";
+import { SplitPaneBar, ChatElsewhereCard } from "./components/SplitPaneChrome";
+import { PanePicker } from "./components/PanePicker";
+import {
+  clampSplitRatio,
+  isChatTabId,
+  loadLastSecondaryTarget,
+  loadSplitState,
+  resolvePaneAssignment,
+  sanitizePaneTarget,
+  saveLastSecondaryTarget,
+  saveSplitState,
+  smartCompanionTarget,
+  SPLIT_DEFAULT_RATIO,
+  type PaneTarget,
+  type SplitState,
+} from "./utils/splitScreen";
 
 // Keep page bundles out of startup. Light pages can warm up when their destination receives intent.
 const viewLoaders = {
@@ -92,6 +109,21 @@ export const App: React.FC = () => {
   const [state, setState] = useState<BrainState | null>(null);
   const [session, setSession] = useState<AuthSession>({ currentUser: null, isGuest: true });
   const [activeTab, setActiveTab] = useState<string>(rememberedTab);
+  const [primaryMeta, setPrimaryMeta] = useState<Omit<PaneTarget, "tab">>({});
+  const [split, setSplit] = useState<SplitState>(loadSplitState);
+  const [paneNonce, setPaneNonce] = useState<[number, number]>([0, 0]);
+  const [pickerPane, setPickerPane] = useState<0 | 1 | null>(null);
+  const splitStageRef = useRef<HTMLDivElement>(null);
+  const splitDividerRef = useRef<HTMLDivElement>(null);
+  const bumpPane = useCallback((index: 0 | 1) => {
+    setPaneNonce(prev => (index === 0 ? [prev[0] + 1, prev[1]] : [prev[0], prev[1] + 1]));
+  }, []);
+  useEffect(() => { saveSplitState(split); }, [split]);
+  const primaryTarget = useMemo<PaneTarget>(() => ({ tab: activeTab, ...primaryMeta }), [activeTab, primaryMeta]);
+  const primaryTargetRef = useRef(primaryTarget);
+  primaryTargetRef.current = primaryTarget;
+  const splitRef = useRef(split);
+  splitRef.current = split;
   /** Folder the Notes page opens at when another page sends you there. */
   const [notesFolder, setNotesFolder] = useState<string | null>(null);
   useEffect(() => { if (activeTab !== "knowledge") setNotesFolder(null); }, [activeTab]);
@@ -127,6 +159,24 @@ export const App: React.FC = () => {
     // Phone layout styles (also for dialogs, which render outside the app root) hang off this class.
     document.documentElement.classList.toggle("is-phone", isNarrow);
   }, [isNarrow]);
+  const splitActive = split.enabled && !isNarrow;
+  const splitActiveRef = useRef(splitActive);
+  splitActiveRef.current = splitActive;
+  // Clean up references to deleted workspaces, notes, or courses in either pane.
+  useEffect(() => {
+    if (!state) return;
+    const cleanSecondary = sanitizePaneTarget(split.secondary, state);
+    if (JSON.stringify(cleanSecondary) !== JSON.stringify(split.secondary)) {
+      setSplit(prev => ({ ...prev, secondary: cleanSecondary }));
+    }
+    const cleanPrimary = sanitizePaneTarget(primaryTarget, state);
+    if (JSON.stringify(cleanPrimary) !== JSON.stringify(primaryTarget)) {
+      const { tab, ...rest } = cleanPrimary;
+      setActiveTab(tab);
+      setPrimaryMeta(rest);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state?.workspaces, state?.knowledgeItems, state?.noteFolders, state?.study?.courses]);
   /** Phone layout: the page has scrolled under the header, which then shows the page's title in small type. */
   const [pageScrolled, setPageScrolled] = useState(false);
   useEffect(() => setPageScrolled(false), [activeTab]);
@@ -192,8 +242,19 @@ export const App: React.FC = () => {
       setSettingsSection(section);
       setSettingsRequestNonce(n => n + 1);
     }
-    setActiveTab("settings");
-  }, []);
+    if (splitActiveRef.current) {
+      const target: PaneTarget = { tab: "settings", ...(section ? { settingsSection: section } : {}) };
+      const resolved = resolvePaneAssignment(primaryTargetRef.current, splitRef.current.secondary, splitRef.current.focused, target);
+      const { tab: nextPrimaryTab, ...nextPrimaryMeta } = resolved.primary;
+      setActiveTab(nextPrimaryTab);
+      setPrimaryMeta(nextPrimaryMeta);
+      setSplit(prev => ({ ...prev, secondary: resolved.secondary, focused: resolved.focused }));
+      bumpPane(resolved.focused);
+    } else {
+      setActiveTab("settings");
+      setPrimaryMeta({});
+    }
+  }, [bumpPane]);
   const [isMemoryOpen, setIsMemoryOpen] = useState(false);
   const [selectedMemoryId, setSelectedMemoryId] = useState<string | undefined>();
   const closeMemory = useCallback(() => setIsMemoryOpen(false), []);
@@ -214,17 +275,223 @@ export const App: React.FC = () => {
     if (navToast && activeTab !== navToast.tab) setNavToast(null);
   }, [activeTab, navToast]);
 
+  const assignPane = useCallback((paneIndex: 0 | 1, next: PaneTarget, bump = true) => {
+    const resolved = resolvePaneAssignment(primaryTargetRef.current, splitRef.current.secondary, paneIndex, next);
+    const { tab: nextPrimaryTab, ...nextPrimaryMeta } = resolved.primary;
+    setActiveTab(nextPrimaryTab);
+    setPrimaryMeta(nextPrimaryMeta);
+    setSplit(prev => ({ ...prev, secondary: resolved.secondary, focused: resolved.focused }));
+    if (resolved.secondary.tab && !isChatTabId(resolved.secondary.tab)) saveLastSecondaryTarget(resolved.secondary);
+    if (bump) {
+      if (isChatTabId(next.tab) && (isChatTabId(primaryTargetRef.current.tab) || isChatTabId(splitRef.current.secondary.tab))) {
+        setPaneNonce(prev => [prev[0] + 1, prev[1] + 1]);
+      } else {
+        bumpPane(paneIndex);
+      }
+    }
+  }, [bumpPane]);
+
+  const navigateTab = useCallback((tab: string) => {
+    if (!splitActiveRef.current) {
+      setActiveTab(tab);
+      setPrimaryMeta({});
+      return;
+    }
+    assignPane(splitRef.current.focused, { tab });
+  }, [assignPane]);
+
+  const toggleSplit = useCallback(() => {
+    const currentSplit = splitRef.current;
+    if (currentSplit.enabled) {
+      // Keep whichever pane was focused when leaving split view.
+      if (currentSplit.focused === 1) {
+        const { tab, ...rest } = currentSplit.secondary;
+        setActiveTab(tab);
+        setPrimaryMeta(rest);
+      }
+      setSplit(prev => ({ ...prev, enabled: false, focused: 0 }));
+      return;
+    }
+    const companion = smartCompanionTarget(primaryTargetRef.current.tab, loadLastSecondaryTarget());
+    saveLastSecondaryTarget(companion);
+    setSplit(prev => ({ ...prev, enabled: true, secondary: companion, focused: 1 }));
+    bumpPane(1);
+  }, [bumpPane]);
+
+  const openInSplitPane = useCallback((target: PaneTarget) => {
+    const clean = target.tab === "copilot" ? { ...target, tab: "home" } : target;
+    if (isNarrow) {
+      const { tab, ...rest } = clean;
+      setActiveTab(tab);
+      setPrimaryMeta(rest);
+      return;
+    }
+    const currentPrimary = primaryTargetRef.current;
+    const currentSplit = splitRef.current;
+    if (!currentSplit.enabled) {
+      // Keep Chat alongside when opening a specific note/page from Chat, or open Chat beside if user splits the current note itself.
+      const sameNote = clean.tab === "knowledge" && clean.noteId && currentPrimary.tab === "knowledge" && currentPrimary.noteId === clean.noteId;
+      const nextSecondary = sameNote ? { tab: "home" } : clean;
+      if (sameNote) {
+        setPrimaryMeta(prev => ({ ...prev, noteId: clean.noteId, folderId: clean.folderId ?? prev.folderId }));
+      }
+      saveLastSecondaryTarget(nextSecondary);
+      setSplit(prev => ({ ...prev, enabled: true, secondary: nextSecondary, focused: 1 }));
+      bumpPane(1);
+      return;
+    }
+    // Split is already open: load in the opposite pane from the focused one so current work stays visible.
+    const dest: 0 | 1 = currentSplit.focused === 0 ? 1 : 0;
+    assignPane(dest, clean);
+  }, [isNarrow, assignPane, bumpPane]);
+
+  const openTabInSplit = useCallback((tab: string) => {
+    openInSplitPane({ tab });
+  }, [openInSplitPane]);
+
+  const openNoteInSplit = useCallback((noteId: string, folderId?: string | null) => {
+    openInSplitPane({ tab: "knowledge", noteId, folderId: folderId ?? null });
+  }, [openInSplitPane]);
+
+  const swapPanes = useCallback(() => {
+    const p = primaryTargetRef.current;
+    const s = splitRef.current.secondary;
+    const { tab: nextPrimaryTab, ...nextPrimaryMeta } = s;
+    setActiveTab(nextPrimaryTab);
+    setPrimaryMeta(nextPrimaryMeta);
+    setSplit(prev => ({ ...prev, secondary: p, focused: prev.focused === 0 ? 1 : 0 }));
+    setPaneNonce(prev => [prev[1] + 1, prev[0] + 1]);
+  }, []);
+
+  const toggleSplitOrientation = useCallback(() => {
+    setSplit(prev => ({ ...prev, orientation: prev.orientation === "horizontal" ? "vertical" : "horizontal" }));
+  }, []);
+
+  const maximizePane = useCallback((paneIndex: 0 | 1) => {
+    if (paneIndex === 1) {
+      const { tab, ...rest } = splitRef.current.secondary;
+      setActiveTab(tab);
+      setPrimaryMeta(rest);
+    }
+    setSplit(prev => ({ ...prev, enabled: false, focused: 0 }));
+  }, []);
+
+  const closePane = useCallback((paneIndex: 0 | 1) => {
+    maximizePane(paneIndex === 0 ? 1 : 0);
+  }, [maximizePane]);
+
+  const focusPane = useCallback((paneIndex: 0 | 1) => {
+    setSplit(prev => (prev.focused === paneIndex ? prev : { ...prev, focused: paneIndex }));
+  }, []);
+
+  const patchPaneMeta = useCallback((paneIndex: 0 | 1, patch: Partial<Omit<PaneTarget, "tab">>) => {
+    if (paneIndex === 0) {
+      setPrimaryMeta(prev => ({ ...prev, ...patch }));
+    } else {
+      setSplit(prev => {
+        const nextSecondary = { ...prev.secondary, ...patch };
+        if (!isChatTabId(nextSecondary.tab)) saveLastSecondaryTarget(nextSecondary);
+        return { ...prev, secondary: nextSecondary };
+      });
+    }
+  }, []);
+
+  // Zero-lag divider drag: updates CSS var directly, commits to React state only on pointerup.
+  const handleDividerPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const stage = splitStageRef.current;
+    const divider = splitDividerRef.current;
+    if (!stage || !divider) return;
+    e.preventDefault();
+    divider.setPointerCapture(e.pointerId);
+    const vertical = splitRef.current.orientation === "vertical";
+    const rect = stage.getBoundingClientRect();
+    let latestRatio = splitRef.current.ratio;
+    stage.classList.add("is-resizing");
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const raw = vertical
+        ? ((moveEvent.clientY - rect.top) / Math.max(1, rect.height)) * 100
+        : ((moveEvent.clientX - rect.left) / Math.max(1, rect.width)) * 100;
+      latestRatio = clampSplitRatio(raw);
+      stage.style.setProperty("--split-ratio", `${latestRatio}%`);
+      divider.setAttribute("aria-valuenow", String(Math.round(latestRatio)));
+    };
+    const finish = () => {
+      stage.classList.remove("is-resizing");
+      divider.removeEventListener("pointermove", onMove);
+      divider.removeEventListener("pointerup", finish);
+      divider.removeEventListener("pointercancel", finish);
+      setSplit(prev => ({ ...prev, ratio: latestRatio }));
+    };
+    divider.addEventListener("pointermove", onMove);
+    divider.addEventListener("pointerup", finish);
+    divider.addEventListener("pointercancel", finish);
+  }, []);
+
+  const handleDividerKeyDown = useCallback((e: React.KeyboardEvent<HTMLDivElement>) => {
+    const vertical = splitRef.current.orientation === "vertical";
+    const step = e.shiftKey ? 10 : 5;
+    if (e.key === "Home") {
+      e.preventDefault();
+      setSplit(prev => ({ ...prev, ratio: SPLIT_DEFAULT_RATIO }));
+      return;
+    }
+    const dec = vertical ? e.key === "ArrowUp" : e.key === "ArrowLeft";
+    const inc = vertical ? e.key === "ArrowDown" : e.key === "ArrowRight";
+    if (!dec && !inc) return;
+    e.preventDefault();
+    setSplit(prev => ({ ...prev, ratio: clampSplitRatio(prev.ratio + (inc ? step : -step)) }));
+  }, []);
+
+  const handleNavigateRef = useRef<(event: Event) => void>(() => {});
   useEffect(() => {
     const handleNavigate = (event: Event) => {
-      const detail = (event as CustomEvent<{ type: string; id: string; title?: string; location?: RecordLocation }>).detail;
+      const detail = (event as CustomEvent<{ type: string; id: string; title?: string; location?: RecordLocation; paneId?: string }>).detail;
       if (!detail) return;
       const loc = detail.location || getRecordLocation(state, detail.type, detail.id);
+      const nextTarget: PaneTarget = {
+        tab: loc.tab,
+        ...(detail.type === "knowledge" ? { noteId: detail.id, folderId: loc.folderId ?? null } : {}),
+        ...(loc.panel && loc.panel !== "study" && loc.panel !== "tasks" ? { workspacePanel: loc.panel } : {}),
+        ...(loc.healthView ? { healthView: loc.healthView } : {}),
+        ...(detail.type === "course" ? { courseId: detail.id } : {}),
+      };
+
+      if (splitActiveRef.current) {
+        const pChat = isChatTabId(primaryTargetRef.current.tab);
+        const sChat = isChatTabId(splitRef.current.secondary.tab);
+        // When Chat is open beside another page, navigate the non-Chat pane so the conversation stays visible.
+        const dest: 0 | 1 = pChat && !sChat ? 1 : sChat && !pChat ? 0 : splitRef.current.focused;
+        const paneId = dest === 0 ? "pane-0" : "pane-1";
+        (event as any).detail.paneId = paneId;
+        assignPane(dest, nextTarget);
+        closeVoice();
+
+        const attemptScroll = (retries = 12) => {
+          const scope = document.querySelector(`[data-pane-id="${paneId}"]`) || document;
+          const selector = `[data-record-id="${detail.id}"], [data-task-id="${detail.id}"], [data-tracker-id="${detail.id}"]`;
+          const el = scope.querySelector(selector);
+          if (el) {
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            el.classList.add("record-target-highlight");
+            setTimeout(() => el.classList.remove("record-target-highlight"), 3500);
+          } else if (retries > 0) {
+            setTimeout(() => attemptScroll(retries - 1), 120);
+          }
+        };
+        setTimeout(() => attemptScroll(), 160);
+        return;
+      }
 
       if (detail.type === "knowledge") {
         const note = state?.knowledgeItems?.find(n => n.id === detail.id);
         if (note) {
           setActiveEditKnowledge(note);
         }
+        setPrimaryMeta({ noteId: detail.id, folderId: loc.folderId ?? null });
+      } else {
+        setPrimaryMeta({});
       }
 
       setActiveTab(loc.tab);
@@ -253,10 +520,11 @@ export const App: React.FC = () => {
       };
       setTimeout(() => attemptScroll(), 150);
     };
+    handleNavigateRef.current = handleNavigate;
 
     window.addEventListener("synapse-navigate-to-record", handleNavigate);
     return () => window.removeEventListener("synapse-navigate-to-record", handleNavigate);
-  }, [state]);
+  }, [state, assignPane]);
 
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [taskModalDefaultSection, setTaskModalDefaultSection] = useState<string>("Academic");
@@ -297,13 +565,25 @@ export const App: React.FC = () => {
     if (conversation.temporary && conversation.busy) return;
     setChatLaunchError("");
     conversation.startNew();
-    setActiveTab("home");
+    if (splitActiveRef.current) {
+      if (isChatTabId(primaryTargetRef.current.tab)) focusPane(0);
+      else if (isChatTabId(splitRef.current.secondary.tab)) focusPane(1);
+      else assignPane(splitRef.current.focused, { tab: "home" });
+    } else {
+      setActiveTab("home");
+    }
   };
 
   /** Opens the Home assistant with a message from any workspace. */
   const askAssistant = async (prompt: string, images?: PreparedImage[]) => {
     setChatLaunchError("");
-    setActiveTab("home");
+    if (splitActiveRef.current) {
+      if (isChatTabId(primaryTargetRef.current.tab)) focusPane(0);
+      else if (isChatTabId(splitRef.current.secondary.tab)) focusPane(1);
+      else assignPane(splitRef.current.focused, { tab: "home" });
+    } else {
+      setActiveTab("home");
+    }
     try { await conversation.run(prompt, images?.length ? { images } : undefined); }
     catch (error) { setChatLaunchError(error instanceof Error ? error.message : "Could not send your message. Try again."); }
   };
@@ -799,7 +1079,14 @@ export const App: React.FC = () => {
       return prev;
     });
   }, [recordMutation]);
-  const openNotesFolder = useCallback((folderId: string) => { setNotesFolder(folderId); setActiveTab("knowledge"); }, []);
+  const openNotesFolder = useCallback((folderId: string) => {
+    if (splitActiveRef.current) {
+      assignPane(splitRef.current.focused, { tab: "knowledge", folderId });
+    } else {
+      setNotesFolder(folderId);
+      setActiveTab("knowledge");
+    }
+  }, [assignPane]);
   const noteActions = useMemo(() => ({
     onSaveNote: handleSaveKnowledge,
     onDeleteNote: handleDeleteKnowledge,
@@ -813,9 +1100,16 @@ export const App: React.FC = () => {
   const openChatThread = useCallback((id: string) => {
     const activeId = conversation.openId || latestSaveState.current?.conversationId;
     if (id !== activeId) conversation.resume(id);
-    setActiveTab("home");
+    if (splitActiveRef.current) {
+      // If Chat is already open in either pane, update that pane without disturbing the other view.
+      if (isChatTabId(primaryTargetRef.current.tab)) focusPane(0);
+      else if (isChatTabId(splitRef.current.secondary.tab)) focusPane(1);
+      else assignPane(splitRef.current.focused, { tab: "home" });
+    } else {
+      setActiveTab("home");
+    }
     setMobileNavOpen(false);
-  }, [conversation.openId, conversation.resume]);
+  }, [conversation.openId, conversation.resume, focusPane, assignPane]);
   const chatMessagesForRail = conversation.messages || state?.chatHistory || EMPTY_ARRAY;
   const openIdForRail = conversation.openId || state?.conversationId;
   const archivesForRail = conversation.temporary ? EMPTY_ARRAY : state?.conversations || EMPTY_ARRAY;
@@ -834,8 +1128,14 @@ export const App: React.FC = () => {
     if (conversation.temporary && conversation.busy) return;
     setChatLaunchError("");
     conversation.startNew();
-    setActiveTab("home");
-  }, [conversation.temporary, conversation.busy, conversation.startNew]);
+    if (splitActiveRef.current) {
+      if (isChatTabId(primaryTargetRef.current.tab)) focusPane(0);
+      else if (isChatTabId(splitRef.current.secondary.tab)) focusPane(1);
+      else assignPane(splitRef.current.focused, { tab: "home" });
+    } else {
+      setActiveTab("home");
+    }
+  }, [conversation.temporary, conversation.busy, conversation.startNew, focusPane, assignPane]);
 
   // ⌘Z Undo Handler
   const handleUndo = () => {
@@ -863,6 +1163,17 @@ export const App: React.FC = () => {
         if (e.target instanceof HTMLElement && e.target.isContentEditable) return;
         e.preventDefault();
         setIsVoiceOpen((prev) => !prev);
+        return;
+      }
+
+      // ⌘\ : Toggle split screen. ⌘⇧\ : Toggle horizontal / vertical split orientation.
+      if ((e.metaKey || e.ctrlKey) && (e.key === "\\" || e.code === "Backslash") && !e.altKey && !isVoiceOpen) {
+        e.preventDefault();
+        if (e.shiftKey) {
+          if (splitRef.current.enabled) toggleSplitOrientation();
+        } else {
+          toggleSplit();
+        }
         return;
       }
 
@@ -1238,7 +1549,12 @@ export const App: React.FC = () => {
   const chatTitle = isChatTab && chatMessages.some(message => message.role === "user")
     ? (!conversation.temporary && state.conversations?.find(thread => thread.id === (conversation.openId || state.conversationId))?.aiTitle) || conversationTitle(chatMessages)
     : undefined;
-  const showQuickAdd = !isChatTab && activeTab !== "settings" && !activeTab.startsWith("workspace");
+  const focusedTarget = splitActive && split.focused === 1 ? split.secondary : primaryTarget;
+  const focusedTab = focusedTarget.tab;
+  const showQuickAdd = splitActive
+    ? (!isChatTabId(focusedTab) && focusedTab !== "settings" && !focusedTab.startsWith("workspace")
+      && !(split.orientation === "horizontal" && isChatTabId(split.secondary.tab)))
+    : (!isChatTab && activeTab !== "settings" && !activeTab.startsWith("workspace"));
   /** Phone header "+": the page's own kind of record, or the full menu where there is no single obvious one. */
   const phoneAdd = !showQuickAdd ? undefined : () => {
     haptic();
@@ -1251,6 +1567,172 @@ export const App: React.FC = () => {
   const workspaceTitle = activeTab.startsWith("workspace:")
     ? state.workspaces?.find(workspace => workspace.id === activeTab.slice(10))?.name || "Workspaces"
     : activeTab.startsWith("workspace") ? "Workspaces" : undefined;
+
+  const renderPaneContent = (target: PaneTarget, paneIndex: 0 | 1, inSplit: boolean) => {
+    const tab = target.tab;
+    const isChat = isChatTabId(tab);
+    const otherTarget = paneIndex === 0 ? split.secondary : primaryTarget;
+    const isPaneFocused = !inSplit || split.focused === paneIndex;
+    const paneId = inSplit ? `pane-${paneIndex}` : undefined;
+    const nonce = paneNonce[paneIndex];
+
+    if (isChat) {
+      if (inSplit && paneIndex === 1 && isChatTabId(otherTarget.tab)) {
+        return (
+          <ChatElsewhereCard
+            onMoveHere={() => assignPane(1, { tab: "home" })}
+            onPickOther={() => setPickerPane(1)}
+          />
+        );
+      }
+      return (
+        <ChatWorkspace
+          conversation={conversation}
+          state={state}
+          messages={chatMessages}
+          onSaveNote={handleSaveKnowledge}
+          onOpenSettings={openChatSettings}
+          externalError={chatLaunchError}
+          voiceOpen={isVoiceOpen}
+          onOpenVoice={openVoice}
+        />
+      );
+    }
+
+    const initialNote = target.noteId
+      ? state.knowledgeItems.find(n => n.id === target.noteId) || null
+      : (paneIndex === 0 && !inSplit ? activeEditKnowledge : null);
+
+    return (
+      <div key={`${tab}-${nonce}`} className={`workspace-page page-${tab} w-full mx-auto space-y-6`}>
+        <Suspense fallback={<PageLoading />}>
+          {tab.startsWith("workspace") && (
+            <WorkspacesView
+              key={`${state.userId}:${tab}:${nonce}`}
+              state={state}
+              workspaceId={tab.startsWith("workspace:") ? tab.slice(10) : undefined}
+              createInitially={tab === "workspace-new"}
+              initialPanel={target.workspacePanel}
+              initialHealthView={target.healthView}
+              initialCourseId={target.courseId}
+              initialNoteId={target.noteId}
+              instanceId={paneId}
+              inSplitPane={inSplit}
+              isFocused={isPaneFocused}
+              onSubTargetChange={patch => patchPaneMeta(paneIndex, patch)}
+              onOpenNoteInSplit={openNoteInSplit}
+              onNavigate={next => (inSplit ? assignPane(paneIndex, { tab: next }) : setActiveTab(next))}
+              onAsk={(prompt, images) => { void askAssistant(prompt, images); }}
+              onChange={update => setState(prev => prev ? update(prev) : prev)}
+              taskActions={taskActions}
+              noteActions={noteActions}
+            />
+          )}
+          {tab === "routines" && <RoutinesView state={state} onChange={update => setState(prev => prev ? update(prev) : prev)} />}
+          {tab === "events" && (
+            <EventsView events={state.events || []} onAddEvent={openNewEvent} onEditEvent={openEditEvent} />
+          )}
+          {tab === "tasks" && (
+            <TaskMatrixView
+              tasks={state.tasks}
+              events={state.events || []}
+              onAddEvent={openNewEvent}
+              onEditEvent={openEditEvent}
+              sections={state.sections}
+              subsections={state.subsections}
+              appearance={state.taskAppearance}
+              onAppearanceChange={(taskAppearance) => setState(prev => prev ? { ...prev, taskAppearance } : prev)}
+              onToggleTask={handleToggleTask}
+              onStatusChange={handleStatusChange}
+              onAddTask={openNewTask}
+              onEditTask={openEditTask}
+              onDeleteTask={handleDeleteTask}
+              onSaveTask={handleSaveTask}
+              onAIBreakdown={handleTriggerAIBreakdown}
+              onAddSection={handleAddSection}
+              onDeleteSection={handleDeleteSection}
+              onAddSubsection={handleAddSubsection}
+              onDeleteSubsection={handleDeleteSubsection}
+              onRenameSubsection={handleRenameSubsection}
+              onMoveTask={handleMoveTask}
+            />
+          )}
+          {tab === "habits" && (
+            <HabitsView
+              habits={state.habits}
+              onToggleHabit={handleToggleHabit}
+              onAddHabit={openNewHabit}
+              onEditHabit={openEditHabit}
+              onDeleteHabit={handleDeleteHabit}
+            />
+          )}
+          {tab === "journal" && (
+            <JournalView
+              entries={state.journalEntries}
+              tasks={state.tasks}
+              habits={state.habits}
+              brainState={state}
+              onSaveEntry={handleSaveJournalEntry}
+              onSynthesizeAI={handleSynthesizeAI}
+              openRouterKey={state.openRouterKey}
+              selectedModel={state.selectedModel}
+              onOpenSettings={() => openSettings("ai")}
+              onSaveKnowledge={handleSaveKnowledge}
+            />
+          )}
+          {tab === "knowledge" && (
+            <NotesWorkspace
+              key={`${inSplit ? `s${paneIndex}-${nonce}-` : ""}${(paneIndex === 0 ? (target.folderId ?? notesFolder) : target.folderId) || "notes"}`}
+              initialFolderId={paneIndex === 0 ? (target.folderId ?? notesFolder) : target.folderId}
+              items={state.knowledgeItems}
+              folders={state.noteFolders || []}
+              workspaces={state.workspaces || []}
+              brainState={state}
+              instanceId={paneId}
+              inSplitPane={inSplit}
+              isFocused={isPaneFocused}
+              onSelectedNoteChange={noteId => patchPaneMeta(paneIndex, { noteId })}
+              onFolderChange={folderId => patchPaneMeta(paneIndex, { folderId })}
+              onOpenNoteInSplit={openNoteInSplit}
+              onOpenWorkspace={(id) => (inSplit ? assignPane(paneIndex, { tab: `workspace:${id}` }) : setActiveTab(`workspace:${id}`))}
+              onSaveNote={handleSaveKnowledge}
+              onDeleteNote={handleDeleteKnowledge}
+              onSaveFolder={handleSaveFolder}
+              onDeleteFolder={handleDeleteFolder}
+              onLinkUnlinkedMention={handleLinkUnlinkedMention}
+              openRouterKey={state.openRouterKey}
+              selectedModel={state.selectedModel}
+              onGenerateTasks={handleGenerateTasks}
+              initialSelectedNote={initialNote}
+              onClearInitialSelectedNote={() => {
+                if (!inSplit || paneIndex === 0) setActiveEditKnowledge(null);
+                patchPaneMeta(paneIndex, { noteId: null });
+              }}
+            />
+          )}
+          {tab === "settings" && (
+            <SettingsView
+              openRouterKey={state.openRouterKey}
+              onSaveKey={handleSaveOpenRouterKey}
+              selectedModel={state.selectedModel}
+              onSelectModel={handleSelectModel}
+              theme={state.theme}
+              onSetTheme={handleSetTheme}
+              askBeforeChanges={!!state.preferences?.askBeforeChanges}
+              onAskBeforeChanges={value => setState(prev => prev ? { ...prev, preferences: { ...prev.preferences, askBeforeChanges: value } } : prev)}
+              onOpenMemory={() => { setSelectedMemoryId(undefined); setIsMemoryOpen(true); }}
+              onExportBackup={handleExportBackup}
+              workspaceControls={cloudEnabled ? <Suspense fallback={null}><CloudControls state={state} onImport={setState} /></Suspense> : undefined}
+              session={session}
+              onOpenAuth={() => managedAuthEnabled ? setIsAuthModalOpen(true) : cloudEnabled ? window.location.assign("/signout-with-chatgpt?return_to=/") : setIsAuthModalOpen(true)}
+              initialSection={target.settingsSection || settingsSection}
+              sectionRequestNonce={settingsRequestNonce}
+            />
+          )}
+        </Suspense>
+      </div>
+    );
+  };
 
   return (
     <div inert={isVoiceOpen} className="synapse-app h-[var(--app-viewport-height,100dvh)] overflow-hidden flex font-sans transition-colors duration-300 relative">
@@ -1266,13 +1748,14 @@ export const App: React.FC = () => {
       <a className="skip-link" href="#main-content">Skip to content</a>
       {/* Left Sidebar */}
       <Sidebar
-        activeTab={activeTab}
+        activeTab={focusedTab}
         workspaces={state.workspaces}
         onPrefetchPage={prefetchPage}
         history={historyRail}
         onNewChat={stableNewChat}
         chatBusy={!!conversation.temporary && conversation.busy}
-        setActiveTab={setActiveTab}
+        setActiveTab={navigateTab}
+        onOpenInSplit={isNarrow ? undefined : openTabInSplit}
         collapsed={isNarrow ? false : isSidebarCollapsed}
         onToggleCollapse={toggleSidebar}
         onOpenSettings={openDefaultSettings}
@@ -1283,8 +1766,8 @@ export const App: React.FC = () => {
       {/* Main View Area */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full relative z-10 overflow-hidden">
         <TopHeader
-          activeTab={activeTab}
-          pageTitle={workspaceTitle || chatTitle}
+          activeTab={focusedTab}
+          pageTitle={splitActive ? "Split view" : (workspaceTitle || chatTitle)}
           onOpenVoice={openVoice}
           theme={state.theme}
           onToggleTheme={handleToggleTheme}
@@ -1296,142 +1779,94 @@ export const App: React.FC = () => {
           scrolled={pageScrolled}
           onNewChat={stableNewChat}
           onAdd={phoneAdd}
+          splitEnabled={splitActive}
+          onToggleSplit={isNarrow ? undefined : toggleSplit}
         />
 
         {/* Main Content Viewport */}
-        <main id="main-content" className={`workspace-main flex-1 min-h-0 w-full ${isChatTab ? "flex flex-col overflow-hidden" : "overflow-y-auto"}`}
-          onScroll={isNarrow && !isChatTab ? event => {
-            const past = event.currentTarget.scrollTop > 44;
-            if (past !== pageScrolled) setPageScrolled(past);
-          } : undefined}>
-          {isChatTab ? (
-            <ChatWorkspace conversation={conversation} state={state} messages={chatMessages} onSaveNote={handleSaveKnowledge} onOpenSettings={openChatSettings} externalError={chatLaunchError} voiceOpen={isVoiceOpen} onOpenVoice={openVoice} />
-          ) : (
-            <div key={activeTab} className={`workspace-page page-${activeTab} w-full mx-auto space-y-6`}>
-              <Suspense fallback={<PageLoading />}>
-              {activeTab.startsWith("workspace") && <WorkspacesView
-                key={`${state.userId}:${activeTab}`}
-                state={state}
-                workspaceId={activeTab.startsWith("workspace:") ? activeTab.slice(10) : undefined}
-                createInitially={activeTab === "workspace-new"}
-                onNavigate={setActiveTab}
-                onAsk={(prompt, images) => { void askAssistant(prompt, images); }}
-                onChange={update => setState(prev => prev ? update(prev) : prev)}
-                taskActions={taskActions}
-                noteActions={noteActions}
-              />}
-              {/* ========================================================= */}
-              {/* TAB 1: TASKS MATRIX (Sections & Subsections)              */}
-              {/* ========================================================= */}
-              {activeTab === "routines" && <RoutinesView state={state} onChange={update => setState(prev => prev ? update(prev) : prev)} />}
-              {activeTab === "events" && (
-                <EventsView events={state.events || []} onAddEvent={openNewEvent} onEditEvent={openEditEvent} />
-              )}
-              {activeTab === "tasks" && (
-                <TaskMatrixView
-                  tasks={state.tasks}
-                  events={state.events || []}
-                  onAddEvent={openNewEvent}
-                  onEditEvent={openEditEvent}
-                  sections={state.sections}
-                  subsections={state.subsections}
-                  appearance={state.taskAppearance}
-                  onAppearanceChange={(taskAppearance) => setState(prev => prev ? { ...prev, taskAppearance } : prev)}
-                  onToggleTask={handleToggleTask}
-                  onStatusChange={handleStatusChange}
-                  onAddTask={openNewTask}
-                  onEditTask={openEditTask}
-                  onDeleteTask={handleDeleteTask}
-                  onSaveTask={handleSaveTask}
-                  onAIBreakdown={handleTriggerAIBreakdown}
-                  onAddSection={handleAddSection}
-                  onDeleteSection={handleDeleteSection}
-                  onAddSubsection={handleAddSubsection}
-                  onDeleteSubsection={handleDeleteSubsection}
-                  onRenameSubsection={handleRenameSubsection}
-                  onMoveTask={handleMoveTask}
+        {splitActive ? (
+          <main id="main-content" className="workspace-main flex-1 min-h-0 w-full flex overflow-hidden">
+            <div
+              ref={splitStageRef}
+              className={`split-stage${split.orientation === "vertical" ? " is-vertical" : ""}`}
+              style={{ "--split-ratio": `${split.ratio}%` } as React.CSSProperties}
+            >
+              <section
+                data-pane-id="pane-0"
+                className={`split-pane split-pane-primary${split.focused === 0 ? " is-focused" : ""}`}
+                onMouseDown={() => focusPane(0)}
+                onFocusCapture={() => focusPane(0)}
+                aria-label="Primary pane"
+              >
+                <SplitPaneBar
+                  paneIndex={0}
+                  target={primaryTarget}
+                  state={state}
+                  focused={split.focused === 0}
+                  orientation={split.orientation}
+                  onFocus={() => focusPane(0)}
+                  onOpenPicker={() => setPickerPane(0)}
+                  onSwap={swapPanes}
+                  onToggleOrientation={toggleSplitOrientation}
+                  onMaximize={() => maximizePane(0)}
+                  onClose={() => closePane(0)}
                 />
-              )}
+                <div className={`split-pane-body ${isChatTabId(primaryTarget.tab) ? "is-chat" : "is-page"}`}>
+                  {renderPaneContent(primaryTarget, 0, true)}
+                </div>
+              </section>
 
-              {/* ========================================================= */}
-              {/* TAB 2: DAILY HABITS (Clean streaks & 7-day punch cards)   */}
-              {/* ========================================================= */}
-              {activeTab === "habits" && (
-                <HabitsView
-                  habits={state.habits}
-                  onToggleHabit={handleToggleHabit}
-                  onAddHabit={openNewHabit}
-                  onEditHabit={openEditHabit}
-                  onDeleteHabit={handleDeleteHabit}
-                />
-              )}
+              <div
+                ref={splitDividerRef}
+                role="separator"
+                tabIndex={0}
+                aria-label="Resize split panes"
+                aria-orientation={split.orientation === "vertical" ? "horizontal" : "vertical"}
+                aria-valuemin={22}
+                aria-valuemax={78}
+                aria-valuenow={Math.round(split.ratio)}
+                title="Drag to resize · Double-click to center"
+                className="split-divider"
+                onPointerDown={handleDividerPointerDown}
+                onDoubleClick={() => setSplit(prev => ({ ...prev, ratio: SPLIT_DEFAULT_RATIO }))}
+                onKeyDown={handleDividerKeyDown}
+              />
 
-              {/* ========================================================= */}
-              {/* TAB 3: REFLECTIONS / JOURNAL                             */}
-              {/* ========================================================= */}
-              {activeTab === "journal" && (
-                <JournalView
-                  entries={state.journalEntries}
-                  tasks={state.tasks}
-                  habits={state.habits}
-                  brainState={state}
-                  onSaveEntry={handleSaveJournalEntry}
-                  onSynthesizeAI={handleSynthesizeAI}
-                  openRouterKey={state.openRouterKey}
-                  selectedModel={state.selectedModel}
-                  onOpenSettings={() => openSettings("ai")}
-                  onSaveKnowledge={handleSaveKnowledge}
+              <section
+                data-pane-id="pane-1"
+                className={`split-pane split-pane-secondary${split.focused === 1 ? " is-focused" : ""}`}
+                onMouseDown={() => focusPane(1)}
+                onFocusCapture={() => focusPane(1)}
+                aria-label="Secondary pane"
+              >
+                <SplitPaneBar
+                  paneIndex={1}
+                  target={split.secondary}
+                  state={state}
+                  focused={split.focused === 1}
+                  orientation={split.orientation}
+                  onFocus={() => focusPane(1)}
+                  onOpenPicker={() => setPickerPane(1)}
+                  onSwap={swapPanes}
+                  onToggleOrientation={toggleSplitOrientation}
+                  onMaximize={() => maximizePane(1)}
+                  onClose={() => closePane(1)}
                 />
-              )}
-
-              {/* ========================================================= */}
-              {/* TAB 4: NOTES & VAULT FILE SYSTEM WORKSPACE               */}
-              {/* ========================================================= */}
-              {activeTab === "knowledge" && (
-                <NotesWorkspace
-                  key={notesFolder || "notes"}
-                  initialFolderId={notesFolder}
-                  items={state.knowledgeItems}
-                  folders={state.noteFolders || []}
-                  workspaces={state.workspaces || []}
-                  brainState={state}
-                  onOpenWorkspace={(id) => setActiveTab(`workspace:${id}`)}
-                  onSaveNote={handleSaveKnowledge}
-                  onDeleteNote={handleDeleteKnowledge}
-                  onSaveFolder={handleSaveFolder}
-                  onDeleteFolder={handleDeleteFolder}
-                  onLinkUnlinkedMention={handleLinkUnlinkedMention}
-                  openRouterKey={state.openRouterKey}
-                  selectedModel={state.selectedModel}
-                  onGenerateTasks={handleGenerateTasks}
-                  initialSelectedNote={activeEditKnowledge}
-                  onClearInitialSelectedNote={() => setActiveEditKnowledge(null)}
-                />
-              )}
-
-              {activeTab === "settings" && (
-                <SettingsView
-                  openRouterKey={state.openRouterKey}
-                  onSaveKey={handleSaveOpenRouterKey}
-                  selectedModel={state.selectedModel}
-                  onSelectModel={handleSelectModel}
-                  theme={state.theme}
-                  onSetTheme={handleSetTheme}
-                  askBeforeChanges={!!state.preferences?.askBeforeChanges}
-                  onAskBeforeChanges={value => setState(prev => prev ? { ...prev, preferences: { ...prev.preferences, askBeforeChanges: value } } : prev)}
-                  onOpenMemory={() => { setSelectedMemoryId(undefined); setIsMemoryOpen(true); }}
-                  onExportBackup={handleExportBackup}
-                  workspaceControls={cloudEnabled ? <Suspense fallback={null}><CloudControls state={state} onImport={setState} /></Suspense> : undefined}
-                  session={session}
-                  onOpenAuth={() => managedAuthEnabled ? setIsAuthModalOpen(true) : cloudEnabled ? window.location.assign("/signout-with-chatgpt?return_to=/") : setIsAuthModalOpen(true)}
-                  initialSection={settingsSection}
-                  sectionRequestNonce={settingsRequestNonce}
-                />
-              )}
-              </Suspense>
+                <div className={`split-pane-body ${isChatTabId(split.secondary.tab) ? "is-chat" : "is-page"}`}>
+                  {renderPaneContent(split.secondary, 1, true)}
+                </div>
+              </section>
             </div>
-          )}
-        </main>
+          </main>
+        ) : (
+          <main id="main-content" className={`workspace-main flex-1 min-h-0 w-full ${isChatTab ? "flex flex-col overflow-hidden" : "overflow-y-auto"}`}
+            onScroll={isNarrow && !isChatTab ? event => {
+              const past = event.currentTarget.scrollTop > 44;
+              if (past !== pageScrolled) setPageScrolled(past);
+            } : undefined}>
+            {renderPaneContent(primaryTarget, 0, false)}
+          </main>
+        )}
       </div>
 
       {/* ========================================================= */}
@@ -1696,7 +2131,19 @@ export const App: React.FC = () => {
         titleOf={id => { const n = state.knowledgeItems.find(k => k.id === id); return n?.title || n?.subject || "Note"; }}
         onOpen={id => window.dispatchEvent(new CustomEvent("synapse-navigate-to-record", { detail: { type: "knowledge", id } }))}
       />
-      {navToast && navToast.tab === activeTab && (
+      {pickerPane !== null && (
+        <PanePicker
+          paneIndex={pickerPane}
+          orientation={split.orientation}
+          current={pickerPane === 0 ? primaryTarget : split.secondary}
+          state={state}
+          onSelect={target => assignPane(pickerPane, target)}
+          onPrefetch={prefetchPage}
+          onClose={() => setPickerPane(null)}
+        />
+      )}
+
+      {navToast && navToast.tab === activeTab && !splitActive && (
         <div className="nav-destination-toast" role="status" aria-live="polite">
           {navToast.from !== navToast.tab && (
             <button type="button" className="nav-toast-back" onClick={() => { const back = navToast.from; setNavToast(null); setActiveTab(back); }}>

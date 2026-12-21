@@ -1,5 +1,5 @@
 import React from "react";
-import { Moon, Sun, Bell, Menu, AudioLines, Plus, SquarePen, PanelLeft } from "lucide-react";
+import { Moon, Sun, Bell, Menu, AudioLines, Plus, SquarePen, PanelLeft, Columns2 } from "lucide-react";
 import { AuthSession } from "../types";
 interface TopHeaderProps {
   onOpenVoice: () => void;
@@ -17,6 +17,8 @@ interface TopHeaderProps {
   scrolled?: boolean;
   onNewChat?: () => void;
   onAdd?: () => void;
+  splitEnabled?: boolean;
+  onToggleSplit?: () => void;
 }
 const titles: Record<string, string> = {
   tasks: "Tasks",
@@ -41,6 +43,8 @@ export const TopHeader = React.memo(function TopHeader({
   scrolled = false,
   onNewChat,
   onAdd,
+  splitEnabled = false,
+  onToggleSplit,
 }: TopHeaderProps) {
   const inChat = activeTab === "home" || activeTab === "copilot";
   const title = pageTitle || titles[activeTab];
@@ -116,6 +120,19 @@ export const TopHeader = React.memo(function TopHeader({
           <AudioLines size={16} strokeWidth={1.7} aria-hidden="true" />
           <span>Voice</span>
         </button>
+        {onToggleSplit && (
+          <button
+            type="button"
+            className={`icon-control split-toggle-btn${splitEnabled ? " is-active" : ""}`}
+            onClick={onToggleSplit}
+            aria-label={splitEnabled ? "Close split screen" : "Open split screen"}
+            aria-pressed={splitEnabled}
+            aria-keyshortcuts="Meta+Backslash Control+Backslash"
+            title={splitEnabled ? "Close split screen (⌘\\)" : "Split screen (⌘\\)"}
+          >
+            <Columns2 size={16} strokeWidth={1.65} />
+          </button>
+        )}
         <button
           type="button"
           className="icon-control"

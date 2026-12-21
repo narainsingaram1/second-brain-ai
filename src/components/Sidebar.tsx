@@ -6,6 +6,7 @@ import { PageBrowser } from "./PageBrowser";
 interface SidebarProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
+  onOpenInSplit?: (tab: string) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
   onOpenSettings?: () => void;
@@ -25,7 +26,7 @@ const shortcuts = [
 ];
 
 export const Sidebar = React.memo(function Sidebar({
-  activeTab, setActiveTab, collapsed, onToggleCollapse, onOpenSettings, onPrefetchPage, onNewChat,
+  activeTab, setActiveTab, onOpenInSplit, collapsed, onToggleCollapse, onOpenSettings, onPrefetchPage, onNewChat,
   chatBusy = false, history, workspaces = [], mobileOpen = false, onCloseMobile,
 }: SidebarProps) {
   const [pagesOpen, setPagesOpen] = useState(false);
@@ -47,7 +48,15 @@ export const Sidebar = React.memo(function Sidebar({
     setActiveTab(tab);
     onCloseMobile?.();
   };
-  const selectTab = (tab: string) => { closePages(); navigate(tab); };
+  const selectTab = (tab: string, split = false) => {
+    closePages();
+    if (split && onOpenInSplit) {
+      onOpenInSplit(tab);
+      onCloseMobile?.();
+      return;
+    }
+    navigate(tab);
+  };
 
   return (
     <>
@@ -95,15 +104,15 @@ export const Sidebar = React.memo(function Sidebar({
           {!collapsed && <span>New chat</span>}
         </button>
         <nav className="sidebar-nav" aria-label="Main navigation">
-          <button type="button" aria-current={inChat ? "page" : undefined} onClick={() => selectTab("home")} title="Chat">
+          <button type="button" aria-current={inChat ? "page" : undefined} onClick={event => selectTab("home", event.metaKey || event.altKey)} title="Chat (⌘/Alt+Click to split)">
             <MessageCircle size={17} strokeWidth={1.65} />
             {!collapsed && <span>Chat</span>}
           </button>
           {shortcuts.map(({ id, label, Icon }) => (
-            <button key={id} type="button" title={label} aria-label={label}
+            <button key={id} type="button" title={`${label} (⌘/Alt+Click to split)`} aria-label={label}
               aria-current={activeShortcut === id ? "page" : undefined}
               onPointerEnter={event => { if (event.pointerType === "mouse") onPrefetchPage?.(id); }}
-              onFocus={() => onPrefetchPage?.(id)} onClick={() => selectTab(id)}>
+              onFocus={() => onPrefetchPage?.(id)} onClick={event => selectTab(id, event.metaKey || event.altKey)}>
               <Icon size={17} strokeWidth={1.65} />
               {!collapsed && <span>{label}</span>}
             </button>
@@ -141,7 +150,7 @@ export const Sidebar = React.memo(function Sidebar({
         </div>
       </aside>
       {pagesOpen && <PageBrowser activeTab={activeTab} workspaces={workspaces}
-        onSelect={navigate} onPrefetch={onPrefetchPage} onClose={closePages} />}
+        onSelect={navigate} onOpenInSplit={onOpenInSplit} onPrefetch={onPrefetchPage} onClose={closePages} />}
     </>
   );
 });

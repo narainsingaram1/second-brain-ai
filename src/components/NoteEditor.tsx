@@ -36,6 +36,7 @@ import {
   Download,
   PenLine,
   Check,
+  Columns2,
   Maximize2,
   Minimize2,
   List,
@@ -68,6 +69,10 @@ interface NoteEditorProps {
   onGenerateTasks?: (tasks: { title: string; priority?: string }[]) => void;
   /** Start recording as soon as the note opens (it was created with "Record"). */
   recordOnOpen?: boolean;
+  /** Rendered inside a split pane (adapts defaults so the global preferences stay untouched). */
+  inSplitPane?: boolean;
+  /** Opens this note alongside another view in split screen. */
+  onOpenInSplit?: (noteId: string) => void;
 }
 
 type EditorMode = "write" | "source" | "preview";
@@ -101,6 +106,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   selectedModel,
   onGenerateTasks,
   recordOnOpen,
+  inSplitPane = false,
+  onOpenInSplit,
 }) => {
   // Saves build on the newest copy, so they never undo a transcript the recorder just added.
   const noteRef = useRef(note);
@@ -156,12 +163,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     setAiMenuOpen(false);
   };
   const [contextOpen, setContextOpen] = useState(() => {
+    if (inSplitPane) return false;
     try { const saved = localStorage.getItem("synapse.noteContextOpen"); return saved ? saved === "1" : typeof window !== "undefined" ? window.innerWidth >= 1180 : false; } catch { return false; }
   });
   const toggleContextRail = () => {
     setContextOpen(prev => {
       const next = !prev;
-      try { localStorage.setItem("synapse.noteContextOpen", next ? "1" : "0"); } catch { /* ignore */ }
+      if (!inSplitPane) {
+        try { localStorage.setItem("synapse.noteContextOpen", next ? "1" : "0"); } catch { /* ignore */ }
+      }
       return next;
     });
   };
@@ -298,6 +308,27 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     whiteboardsRef.current = nextBoards;
     setWhiteboards(nextBoards);
   }, [note.id]);
+
+  // Keep duplicate/split views and AI-edited notes in sync while this editor isn't actively focused.
+  useEffect(() => {
+    if (pendingSaveRef.current) return;
+    const isFocusedHere = !!editorRootRef.current?.contains(document.activeElement);
+    if (isFocusedHere) return;
+    const incomingContent = note.content ?? note.summary ?? "";
+    const incomingTitle = note.title || note.subject || "";
+    if (incomingContent !== contentRef.current) {
+      contentRef.current = incomingContent;
+      setContent(incomingContent);
+      setEditorRevision(r => r + 1);
+    }
+    if (incomingTitle !== title) {
+      setTitle(incomingTitle);
+    }
+    setPinned(Boolean(note.pinned));
+    setFavorite(Boolean(note.favorite));
+    setFolderId(note.folderId || null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [note.updatedAt, note.content, note.title, note.pinned, note.favorite, note.folderId]);
 
   // Debounced auto-save
   const triggerAutoSave = (
@@ -729,6 +760,18 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               </div>
             )}
           </div>
+
+          {onOpenInSplit && !isFullscreen && (
+            <button
+              type="button"
+              onClick={() => { flushSave(); onOpenInSplit(note.id); }}
+              className="note-bar-btn split-toggle-btn"
+              aria-label="Open note in split view"
+              title="Open alongside in split view"
+            >
+              <Columns2 size={15} aria-hidden="true" />
+            </button>
+          )}
 
           <button
             ref={fullscreenButtonRef}
