@@ -54,8 +54,24 @@ export interface Workspace {
   createdAt: string;
   /** Health workspaces only: personal targets the health metrics are measured against. */
   health?: HealthProfile;
+  /** Career workspaces only: customizable spaced-repetition revisit intervals for coding problems. */
+  reviewSettings?: ReviewSettings;
   resumes?: ResumeVersion[];
   currentResumeId?: string;
+}
+
+export type ReviewConfidence = 'again' | 'hard' | 'good' | 'easy';
+
+export interface ReviewSettings {
+  againDays: number;
+  hardDays: number;
+  goodDays: number;
+  easyDays: number;
+  byDifficulty?: {
+    Easy?: number;
+    Medium?: number;
+    Hard?: number;
+  };
 }
 
 /** Personal numbers the health metrics use. Every field is optional; sensible defaults fill the gaps. */

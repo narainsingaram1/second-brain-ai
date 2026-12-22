@@ -84,9 +84,12 @@ const EDIT_TOOLS: OpenRouterTool[] = [
     moveToWorkspaceId: d_("Another Career workspace to move the entry to."),
     ...trackerFieldProperties(),
   }, ["trackerId"]),
-  fn("log_practice", "Record that the user solved or practiced a coding problem on a day (default today): marks it solved, counts toward their practice streak, sets last practiced and schedules a review in 7 days. Use when the user says they did/solved/practiced a problem that is already tracked; create it first with create_tracker_item if it isn't.", {
+  fn("log_practice", "Record that the user solved or practiced a coding problem on a day (default today): marks it solved, counts toward their practice streak, sets last practiced and schedules the next revisit (by confidence preset, custom reviewDays, explicit nextReview date, or the problem/workspace default).", {
     trackerId: d_("ID of the problem's tracker record."),
     date: d_("YYYY-MM-DD, defaults to today."),
+    confidence: { type: "string", enum: ["again", "hard", "good", "easy"], description: "How the solve felt: again (struggled), hard (needed help), good (solid), easy (confident). Uses the workspace's revisit presets." },
+    reviewDays: { type: "integer", minimum: 1, maximum: 365, description: "Custom number of days until next revisit (overrides confidence and defaults)." },
+    nextReview: d_("Explicit YYYY-MM-DD revisit date (overrides reviewDays and confidence)."),
   }, ["trackerId"]),
   fn("delete_tracker_item", "Remove a Career tracker entry (an application or a problem with its practice history). Only when the user explicitly asks to delete it.", {
     trackerId: d_("ID of the tracker record."),
@@ -347,8 +350,28 @@ const MANAGE_TOOLS: OpenRouterTool[] = [
   fn("create_workspace", "Create a workspace: career (applications and practice problems), academic (courses, materials, flashcards, quizzes), health (workouts, training plans and progress, plus Apple Health metrics: recovery, sleep, training load) or blank (a page of notes).", {
     name: s_, template: { type: "string", enum: ["career", "academic", "health", "blank"] }, description: s_, color: { type: "string", enum: COLORS },
   }, ["name", "template"]),
-  fn("update_workspace", "Rename a workspace or change its description or color. A workspace's notes are ordinary notes in its folder: use create_note or update_note with workspaceId.", {
+  fn("update_workspace", "Rename a workspace, change its description or color, or customize a Career workspace's LeetCode revisit interval settings. A workspace's notes are ordinary notes in its folder: use create_note or update_note with workspaceId.", {
     workspaceId: s_, newName: s_, description: s_, color: { type: "string", enum: COLORS },
+    reviewSettings: {
+      type: "object",
+      description: "Career workspace LeetCode revisit intervals in days (1–365).",
+      properties: {
+        againDays: { type: "integer", minimum: 1, maximum: 365, description: "Days when struggled." },
+        hardDays: { type: "integer", minimum: 1, maximum: 365, description: "Days when needed help/hint." },
+        goodDays: { type: "integer", minimum: 1, maximum: 365, description: "Days when solid." },
+        easyDays: { type: "integer", minimum: 1, maximum: 365, description: "Days when confident/easy." },
+        byDifficulty: {
+          type: "object",
+          properties: {
+            Easy: { type: "integer", minimum: 1, maximum: 365 },
+            Medium: { type: "integer", minimum: 1, maximum: 365 },
+            Hard: { type: "integer", minimum: 1, maximum: 365 },
+          },
+          additionalProperties: false,
+        },
+      },
+      additionalProperties: false,
+    },
   }, ["workspaceId"]),
   fn("delete_workspace", "Delete a workspace and everything in it (its tracker entries, or its courses with their decks and quizzes). Only when the user explicitly asks.", { workspaceId: s_ }, ["workspaceId"]),
   fn("create_section", "Add a task section (e.g. 'Projects'), optionally with a first subsection. Use when the user asks for a new section without adding a task.", { section: s_, subsection: s_ }, ["section"]),
@@ -623,7 +646,7 @@ import { applyCategories, findCategory, normalizeGrading } from "../utils/grades
 import { EVENT_KINDS, isValidTime, safeEventLink } from "../utils/events";
 import { normalizeTask, setTaskStatus } from "../utils/taskState";
 import { getLocalDateString, syncHabitStreaks } from "../utils/habitStreaks";
-import { APPLICATION_STAGES, CAREER_WORKSPACE_ID, logSolve, PROBLEM_STAGES, removeWorkspace, safeTrackerUrl, WORKSPACE_COLORS } from "../utils/workspaces";
+import { APPLICATION_STAGES, CAREER_WORKSPACE_ID, logSolve, normalizeReviewSettings, PROBLEM_STAGES, removeWorkspace, safeTrackerUrl, WORKSPACE_COLORS } from "../utils/workspaces";
 import { records, RecordType, searchRecords, Source, type RetrievalContext } from "./brainRetrieval";
 import { restoreNoteImages, stripNoteImages } from "../utils/noteImages";
 import { extractLinksFromText, findBacklinksAndMentions, noteTitleOf } from "../utils/noteLinks";
@@ -1316,7 +1339,25 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       const item = findTracker(state, args.trackerId);
       if (item.kind !== "leetcode") throw new Error("Only practice problems can be logged; update the application's stage instead.");
       if (args.date) validDate(args.date);
-      return { type: "tracker", action: name, expected: item, record: logSolve(item, args.date ? new Date(`${args.date}T12:00:00`) : new Date()) };
+      if (args.nextReview) validDate(args.nextReview);
+      if (args.confidence && !["again", "hard", "good", "easy"].includes(args.confidence)) {
+        throw new Error("confidence must be one of again, hard, good, easy.");
+      }
+      if (args.reviewDays !== undefined && (!Number.isInteger(args.reviewDays) || args.reviewDays < 1 || args.reviewDays > 365)) {
+        throw new Error("reviewDays must be a whole number between 1 and 365.");
+      }
+      const workspace = state.workspaces?.find(w => w.id === (item.workspaceId || CAREER_WORKSPACE_ID));
+      return {
+        type: "tracker",
+        action: name,
+        expected: item,
+        record: logSolve(item, args.date ? new Date(`${args.date}T12:00:00`) : new Date(), {
+          confidence: args.confidence,
+          reviewDays: args.reviewDays,
+          nextReview: args.nextReview,
+          settings: workspace?.reviewSettings,
+        }),
+      };
     }
     case "delete_tracker_item": {
       const item = findTracker(state, args.trackerId);
@@ -1419,8 +1460,21 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
     case "update_workspace": {
       const w = findIn(state.workspaces, args.workspaceId, "Workspace");
       if (args.color && !WORKSPACE_COLORS.includes(args.color)) throw new Error("Unknown color.");
+      let nextReviewSettings = w.reviewSettings;
+      if (args.reviewSettings !== undefined) {
+        if (w.template !== "career") throw new Error("Revisit intervals apply only to Career workspaces.");
+        const merged = {
+          ...(w.reviewSettings || {}),
+          ...args.reviewSettings,
+          ...(args.reviewSettings.byDifficulty
+            ? { byDifficulty: { ...(w.reviewSettings?.byDifficulty || {}), ...args.reviewSettings.byDifficulty } }
+            : {}),
+        };
+        nextReviewSettings = normalizeReviewSettings(merged);
+      }
       return { type: "workspace", action: name, expected: w, record: { ...w, ...(args.newName ? { name: groupName(args.newName, "Workspace").slice(0, 80) } : {}),
-        ...(args.description !== undefined ? { description: args.description.trim() } : {}), ...(args.color ? { color: args.color } : {}) } };
+        ...(args.description !== undefined ? { description: args.description.trim() } : {}), ...(args.color ? { color: args.color } : {}),
+        ...(args.reviewSettings !== undefined && nextReviewSettings ? { reviewSettings: nextReviewSettings } : {}) } };
     }
     case "delete_workspace": {
       const w = findIn(state.workspaces, args.workspaceId, "Workspace");

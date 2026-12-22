@@ -8841,6 +8841,12 @@ const TRACKER_FIELDS = [
 		description: "YYYY-MM-DD to revisit the problem."
 	},
 	{
+		key: "reviewIntervalDays",
+		kinds: ["leetcode"],
+		type: "number",
+		description: "Custom default revisit interval in days (1–365) for this problem when logging a solve."
+	},
+	{
 		key: "location",
 		kinds: ["job_application"],
 		type: "text",
@@ -31771,6 +31777,88 @@ function setTaskStatus(task, nextStatus) {
 }
 // src/utils/workspaces.ts
 init_habitStreaks();
+const DEFAULT_REVIEW_SETTINGS = {
+	againDays: 1,
+	hardDays: 3,
+	goodDays: 7,
+	easyDays: 14
+};
+const REVIEW_CONFIDENCE_OPTIONS = [
+	{
+		id: "again",
+		label: "Struggled",
+		hint: "Couldn't solve cleanly",
+		key: "againDays"
+	},
+	{
+		id: "hard",
+		label: "Needed help",
+		hint: "Used a hint or solution",
+		key: "hardDays"
+	},
+	{
+		id: "good",
+		label: "Solid",
+		hint: "Solved with minor friction",
+		key: "goodDays"
+	},
+	{
+		id: "easy",
+		label: "Confident",
+		hint: "Fast and effortless",
+		key: "easyDays"
+	}
+];
+function clampReviewDays(value, fallback) {
+	const num = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+	if (!Number.isFinite(num)) return fallback;
+	const rounded = Math.round(num);
+	if (rounded < 1) return fallback !== void 0 ? fallback : void 0;
+	return Math.min(365, rounded);
+}
+function normalizeReviewSettings(value) {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
+	const input = value;
+	const byDiffRaw = input.byDifficulty && typeof input.byDifficulty === "object" && !Array.isArray(input.byDifficulty) ? input.byDifficulty : void 0;
+	const byDifficulty = {};
+	if (byDiffRaw) {
+		const easy = clampReviewDays(byDiffRaw.Easy);
+		const medium = clampReviewDays(byDiffRaw.Medium);
+		const hard = clampReviewDays(byDiffRaw.Hard);
+		if (easy) byDifficulty.Easy = easy;
+		if (medium) byDifficulty.Medium = medium;
+		if (hard) byDifficulty.Hard = hard;
+	}
+	return {
+		againDays: clampReviewDays(input.againDays, DEFAULT_REVIEW_SETTINGS.againDays),
+		hardDays: clampReviewDays(input.hardDays, DEFAULT_REVIEW_SETTINGS.hardDays),
+		goodDays: clampReviewDays(input.goodDays, DEFAULT_REVIEW_SETTINGS.goodDays),
+		easyDays: clampReviewDays(input.easyDays, DEFAULT_REVIEW_SETTINGS.easyDays),
+		...Object.keys(byDifficulty).length ? { byDifficulty } : {}
+	};
+}
+function reviewDaysForConfidence(confidence, settings) {
+	const resolved = normalizeReviewSettings(settings) || DEFAULT_REVIEW_SETTINGS;
+	const opt = REVIEW_CONFIDENCE_OPTIONS.find((o) => o.id === confidence);
+	return opt ? resolved[opt.key] : resolved.goodDays;
+}
+/** Resolves default revisit interval: problem custom interval > workspace difficulty default > workspace Solid preset > 7 days. */
+function defaultReviewDays(item, settings) {
+	const custom = clampReviewDays(item.fields?.reviewIntervalDays);
+	if (custom) return custom;
+	const resolved = normalizeReviewSettings(settings) || DEFAULT_REVIEW_SETTINGS;
+	const difficulty = typeof item.fields?.difficulty === "string" ? item.fields.difficulty : "";
+	if (difficulty === "Easy" || difficulty === "Medium" || difficulty === "Hard") {
+		const diffDays = resolved.byDifficulty?.[difficulty];
+		if (diffDays) return diffDays;
+	}
+	return resolved.goodDays;
+}
+function addLocalDays(date, days) {
+	const next = new Date(date);
+	next.setDate(next.getDate() + days);
+	return getLocalDateString(next);
+}
 const WORKSPACE_COLORS = [
 	"purple",
 	"blue",
@@ -31840,10 +31928,21 @@ function safeTrackerUrl(value) {
 		return;
 	}
 }
-function logSolve(item, date = /* @__PURE__ */ new Date()) {
+function logSolve(item, date = /* @__PURE__ */ new Date(), options) {
 	const today = getLocalDateString(date);
-	const review = new Date(date);
-	review.setDate(review.getDate() + 7);
+	const explicitDate = options?.nextReview && /^\d{4}-\d{2}-\d{2}$/.test(options.nextReview) ? options.nextReview : void 0;
+	const days = options?.reviewDays !== void 0 ? clampReviewDays(options.reviewDays, defaultReviewDays(item, options.settings)) : options?.confidence ? reviewDaysForConfidence(options.confidence, options.settings) : defaultReviewDays(item, options?.settings);
+	const nextReview = explicitDate || addLocalDays(date, days);
+	const fields = {
+		...item.fields,
+		lastPractice: today,
+		nextReview
+	};
+	if (options?.saveProblemInterval === null) delete fields.reviewIntervalDays;
+	else if (options?.saveProblemInterval !== void 0) {
+		const saved = clampReviewDays(options.saveProblemInterval);
+		if (saved) fields.reviewIntervalDays = saved;
+	}
 	return {
 		...item,
 		status: "done",
@@ -31852,11 +31951,7 @@ function logSolve(item, date = /* @__PURE__ */ new Date()) {
 			...item.history,
 			[today]: Number(item.history[today] || 0) + 1
 		},
-		fields: {
-			...item.fields,
-			lastPractice: today,
-			nextReview: getLocalDateString(review)
-		}
+		fields
 	};
 }
 // src/utils/noteLinks.ts
@@ -32638,9 +32733,26 @@ const EDIT_TOOLS = [
 		moveToWorkspaceId: d_("Another Career workspace to move the entry to."),
 		...trackerFieldProperties()
 	}, ["trackerId"]),
-	fn$1("log_practice", "Record that the user solved or practiced a coding problem on a day (default today): marks it solved, counts toward their practice streak, sets last practiced and schedules a review in 7 days. Use when the user says they did/solved/practiced a problem that is already tracked; create it first with create_tracker_item if it isn't.", {
+	fn$1("log_practice", "Record that the user solved or practiced a coding problem on a day (default today): marks it solved, counts toward their practice streak, sets last practiced and schedules the next revisit (by confidence preset, custom reviewDays, explicit nextReview date, or the problem/workspace default).", {
 		trackerId: d_("ID of the problem's tracker record."),
-		date: d_("YYYY-MM-DD, defaults to today.")
+		date: d_("YYYY-MM-DD, defaults to today."),
+		confidence: {
+			type: "string",
+			enum: [
+				"again",
+				"hard",
+				"good",
+				"easy"
+			],
+			description: "How the solve felt: again (struggled), hard (needed help), good (solid), easy (confident). Uses the workspace's revisit presets."
+		},
+		reviewDays: {
+			type: "integer",
+			minimum: 1,
+			maximum: 365,
+			description: "Custom number of days until next revisit (overrides confidence and defaults)."
+		},
+		nextReview: d_("Explicit YYYY-MM-DD revisit date (overrides reviewDays and confidence).")
 	}, ["trackerId"]),
 	fn$1("delete_tracker_item", "Remove a Career tracker entry (an application or a problem with its practice history). Only when the user explicitly asks to delete it.", { trackerId: d_("ID of the tracker record.") }, ["trackerId"])
 ];
@@ -33495,13 +33607,65 @@ const MANAGE_TOOLS = [
 			enum: COLORS
 		}
 	}, ["name", "template"]),
-	fn$1("update_workspace", "Rename a workspace or change its description or color. A workspace's notes are ordinary notes in its folder: use create_note or update_note with workspaceId.", {
+	fn$1("update_workspace", "Rename a workspace, change its description or color, or customize a Career workspace's LeetCode revisit interval settings. A workspace's notes are ordinary notes in its folder: use create_note or update_note with workspaceId.", {
 		workspaceId: s_,
 		newName: s_,
 		description: s_,
 		color: {
 			type: "string",
 			enum: COLORS
+		},
+		reviewSettings: {
+			type: "object",
+			description: "Career workspace LeetCode revisit intervals in days (1–365).",
+			properties: {
+				againDays: {
+					type: "integer",
+					minimum: 1,
+					maximum: 365,
+					description: "Days when struggled."
+				},
+				hardDays: {
+					type: "integer",
+					minimum: 1,
+					maximum: 365,
+					description: "Days when needed help/hint."
+				},
+				goodDays: {
+					type: "integer",
+					minimum: 1,
+					maximum: 365,
+					description: "Days when solid."
+				},
+				easyDays: {
+					type: "integer",
+					minimum: 1,
+					maximum: 365,
+					description: "Days when confident/easy."
+				},
+				byDifficulty: {
+					type: "object",
+					properties: {
+						Easy: {
+							type: "integer",
+							minimum: 1,
+							maximum: 365
+						},
+						Medium: {
+							type: "integer",
+							minimum: 1,
+							maximum: 365
+						},
+						Hard: {
+							type: "integer",
+							minimum: 1,
+							maximum: 365
+						}
+					},
+					additionalProperties: false
+				}
+			},
+			additionalProperties: false
 		}
 	}, ["workspaceId"]),
 	fn$1("delete_workspace", "Delete a workspace and everything in it (its tracker entries, or its courses with their decks and quizzes). Only when the user explicitly asks.", { workspaceId: s_ }, ["workspaceId"]),
@@ -35276,11 +35440,25 @@ function prepareMutation(name, args, state) {
 			const item = findTracker(state, args.trackerId);
 			if (item.kind !== "leetcode") throw new Error("Only practice problems can be logged; update the application's stage instead.");
 			if (args.date) validDate$1(args.date);
+			if (args.nextReview) validDate$1(args.nextReview);
+			if (args.confidence && ![
+				"again",
+				"hard",
+				"good",
+				"easy"
+			].includes(args.confidence)) throw new Error("confidence must be one of again, hard, good, easy.");
+			if (args.reviewDays !== void 0 && (!Number.isInteger(args.reviewDays) || args.reviewDays < 1 || args.reviewDays > 365)) throw new Error("reviewDays must be a whole number between 1 and 365.");
+			const workspace = state.workspaces?.find((w) => w.id === (item.workspaceId || "workspace-career"));
 			return {
 				type: "tracker",
 				action: name,
 				expected: item,
-				record: logSolve(item, args.date ? /* @__PURE__ */ new Date(`${args.date}T12:00:00`) : /* @__PURE__ */ new Date())
+				record: logSolve(item, args.date ? /* @__PURE__ */ new Date(`${args.date}T12:00:00`) : /* @__PURE__ */ new Date(), {
+					confidence: args.confidence,
+					reviewDays: args.reviewDays,
+					nextReview: args.nextReview,
+					settings: workspace?.reviewSettings
+				})
 			};
 		}
 		case "delete_tracker_item": {
@@ -35489,6 +35667,18 @@ function prepareMutation(name, args, state) {
 		case "update_workspace": {
 			const w = findIn(state.workspaces, args.workspaceId, "Workspace");
 			if (args.color && !WORKSPACE_COLORS.includes(args.color)) throw new Error("Unknown color.");
+			let nextReviewSettings = w.reviewSettings;
+			if (args.reviewSettings !== void 0) {
+				if (w.template !== "career") throw new Error("Revisit intervals apply only to Career workspaces.");
+				nextReviewSettings = normalizeReviewSettings({
+					...w.reviewSettings || {},
+					...args.reviewSettings,
+					...args.reviewSettings.byDifficulty ? { byDifficulty: {
+						...w.reviewSettings?.byDifficulty || {},
+						...args.reviewSettings.byDifficulty
+					} } : {}
+				});
+			}
 			return {
 				type: "workspace",
 				action: name,
@@ -35497,7 +35687,8 @@ function prepareMutation(name, args, state) {
 					...w,
 					...args.newName ? { name: groupName(args.newName, "Workspace").slice(0, 80) } : {},
 					...args.description !== void 0 ? { description: args.description.trim() } : {},
-					...args.color ? { color: args.color } : {}
+					...args.color ? { color: args.color } : {},
+					...args.reviewSettings !== void 0 && nextReviewSettings ? { reviewSettings: nextReviewSettings } : {}
 				}
 			};
 		}

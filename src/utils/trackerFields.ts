@@ -21,6 +21,7 @@ export const TRACKER_FIELDS: TrackerFieldDef[] = [
   { key: "topic", kinds: ["leetcode"], type: "text", description: "Problem topics, e.g. 'Arrays, Hash maps'." },
   { key: "lastPractice", kinds: ["leetcode"], type: "date", description: "YYYY-MM-DD the problem was last practiced." },
   { key: "nextReview", kinds: ["leetcode"], type: "date", description: "YYYY-MM-DD to revisit the problem." },
+  { key: "reviewIntervalDays", kinds: ["leetcode"], type: "number", description: "Custom default revisit interval in days (1–365) for this problem when logging a solve." },
   { key: "location", kinds: ["job_application"], type: "text", description: "Job location, e.g. 'Atlanta, GA' or 'Remote'." },
   { key: "jobType", kinds: ["job_application"], type: "choice", options: JOB_TYPES, description: "Kind of position." },
   { key: "appliedDate", kinds: ["job_application"], type: "date", description: "YYYY-MM-DD the application was sent." },

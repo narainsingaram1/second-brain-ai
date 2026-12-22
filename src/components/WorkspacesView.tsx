@@ -20,12 +20,14 @@ import {
   Plus,
   Search,
   Settings2,
+  SlidersHorizontal,
   Target,
   Trash2,
   X,
 } from "lucide-react";
 import type {
   BrainState,
+  ReviewSettings,
   TrackerItem,
   TrackerKind,
   TrackerStatus,
@@ -33,7 +35,12 @@ import type {
   WorkspaceColor,
 } from "../types";
 import {
+  addLocalDays,
   APPLICATION_STAGES,
+  clampReviewDays,
+  defaultReviewDays,
+  effectiveReviewSettings,
+  MAX_REVIEW_DAYS,
   PROBLEM_STAGES,
   WORKSPACE_COLORS,
   field,
@@ -52,6 +59,7 @@ import { deleteDocumentTexts } from "../services/studyDocuments";
 import { DIFFICULTIES, JOB_TYPES } from "../utils/trackerFields";
 import { ApplicationOverview, ResumeDownload } from "./career/ApplicationOverview";
 import { ApplicationActions } from "./career/ApplicationActions";
+import { LogSolvePopover, ReviewSettingsDialog } from "./career/ReviewControls";
 import { filterApplications, type ApplicationSort } from "../utils/careerApplications";
 import { resumeVersionLabel, withApplicationResume } from "../utils/resumes";
 import { folderOfWorkspace } from "../utils/noteFolders";
@@ -211,6 +219,22 @@ export function WorkspacesView({
   const [board, setBoard] = useState(false);
   const [locationFilter, setLocationFilter] = useState("all");
   const [applicationSort, setApplicationSort] = useState<ApplicationSort>("applied-newest");
+  const [reviewPopover, setReviewPopover] = useState<{
+    mode: "solve" | "reschedule";
+    item: TrackerItem;
+    anchor: HTMLElement;
+  } | null>(null);
+  const [reviewSettingsOpen, setReviewSettingsOpen] = useState(false);
+  const reviewSettings = effectiveReviewSettings(workspace);
+  const saveReviewSettings = (next: ReviewSettings) => {
+    if (!workspace) return;
+    onChange((prev) => ({
+      ...prev,
+      workspaces: (prev.workspaces || []).map((w) =>
+        w.id === workspace.id ? { ...w, reviewSettings: next } : w,
+      ),
+    }));
+  };
   const items = useMemo(
     () => (workspace ? workspaceItems(state.trackerItems || [], workspace.id) : []),
     [state.trackerItems, workspace],
@@ -1161,33 +1185,51 @@ export function WorkspacesView({
                               )}
                             </td>
                             <td>
-                              <span
-                                className={
-                                  field(
-                                    item,
-                                    item.kind === "leetcode"
-                                      ? "nextReview"
-                                      : "followUpDate",
-                                  ) &&
-                                  field(
-                                    item,
-                                    item.kind === "leetcode"
-                                      ? "nextReview"
-                                      : "followUpDate",
-                                  ) <= today
-                                    ? "ws-date-due"
-                                    : ""
-                                }
-                              >
-                                {dateLabel(
-                                  field(
-                                    item,
-                                    item.kind === "leetcode"
-                                      ? "nextReview"
-                                      : "followUpDate",
-                                  ),
-                                )}
-                              </span>
+                              {item.kind === "leetcode" ? (
+                                <button
+                                  type="button"
+                                  className="lc-review-date-btn"
+                                  title="Click to reschedule revisit"
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    setReviewPopover({
+                                      mode: "reschedule",
+                                      item,
+                                      anchor: event.currentTarget,
+                                    });
+                                  }}
+                                >
+                                  <span
+                                    className={
+                                      field(item, "nextReview") &&
+                                      field(item, "nextReview") <= today
+                                        ? "ws-date-due"
+                                        : ""
+                                    }
+                                  >
+                                    {dateLabel(field(item, "nextReview"))}
+                                  </span>
+                                  {field(item, "reviewIntervalDays") && (
+                                    <span
+                                      className="lc-review-interval-badge"
+                                      title={`Custom revisit interval: ${field(item, "reviewIntervalDays")} days`}
+                                    >
+                                      {field(item, "reviewIntervalDays")}d
+                                    </span>
+                                  )}
+                                </button>
+                              ) : (
+                                <span
+                                  className={
+                                    field(item, "followUpDate") &&
+                                    field(item, "followUpDate") <= today
+                                      ? "ws-date-due"
+                                      : ""
+                                  }
+                                >
+                                  {dateLabel(field(item, "followUpDate"))}
+                                </span>
+                              )}
                             </td>
                             {item.kind === "job_application" && <td className="career-resume-cell">
                               <select aria-label={`Résumé used for ${item.subject} ${item.title}`} value={field(item, "resumeId")} onChange={event => updateItem({ ...withApplicationResume(item, workspace.resumes?.find(resume => resume.id === event.target.value)), updatedAt: new Date().toISOString() })}>
@@ -1201,10 +1243,19 @@ export function WorkspacesView({
                               {item.kind === "job_application" ? <ApplicationActions title={`${item.subject} ${item.title}`} url={safeTrackerUrl(item.subjectUrl)} onEdit={() => setItemEditor({ kind: item.kind, item })} onDelete={() => setDeleteTarget(item)} /> : <div className="ws-row-actions">
                                 {item.kind === "leetcode" && (
                                   <button
+                                    type="button"
                                     className="ws-icon-button ws-solve-button"
                                     aria-label={`Log solve for ${item.title}`}
-                                    title="Log a solve today; review in 7 days"
-                                    onClick={() => updateItem(logSolve(item))}
+                                    aria-haspopup="dialog"
+                                    title="Log a solve and choose when to revisit"
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setReviewPopover({
+                                        mode: "solve",
+                                        item,
+                                        anchor: event.currentTarget,
+                                      });
+                                    }}
                                   >
                                     <Check size={16} />
                                   </button>
@@ -1238,11 +1289,23 @@ export function WorkspacesView({
                         : applications.length}{" "}
                       {panel === "leetcode" ? "problems" : "applications"}
                       {panel === "leetcode" && (
-                        <span>
-                          <Check size={12} />
-                          Log solve records today and schedules a review in 7
-                          days.
-                        </span>
+                        <div className="ws-footer-review">
+                          <span className="ws-footer-review-text">
+                            <Check size={12} />
+                            Presets: {reviewSettings.againDays}d / {reviewSettings.hardDays}d / {reviewSettings.goodDays}d / {reviewSettings.easyDays}d
+                            {reviewSettings.byDifficulty && Object.keys(reviewSettings.byDifficulty).length > 0 && (
+                              <> · By difficulty</>
+                            )}
+                          </span>
+                          <button
+                            type="button"
+                            className="ws-footer-customize"
+                            onClick={() => setReviewSettingsOpen(true)}
+                          >
+                            <SlidersHorizontal size={11} />
+                            Customize
+                          </button>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -1279,8 +1342,40 @@ export function WorkspacesView({
           workspaceId={workspace.id}
           resumes={workspace.resumes || []}
           currentResumeId={workspace.currentResumeId}
+          reviewSettings={reviewSettings}
           onClose={() => setItemEditor(null)}
           onSave={saveItem}
+        />
+      )}
+      {reviewPopover && (
+        <LogSolvePopover
+          mode={reviewPopover.mode}
+          item={reviewPopover.item}
+          anchor={reviewPopover.anchor}
+          settings={reviewSettings}
+          onClose={() => setReviewPopover(null)}
+          onCustomizePresets={() => setReviewSettingsOpen(true)}
+          onConfirm={(payload) => {
+            const target = reviewPopover.item;
+            if (reviewPopover.mode === "solve") {
+              updateItem(logSolve(target, new Date(), { ...payload, settings: reviewSettings }));
+            } else {
+              const nextDate = payload.nextReview
+                || addLocalDays(new Date(), clampReviewDays(payload.reviewDays, defaultReviewDays(target, reviewSettings))!);
+              updateItem({
+                ...target,
+                updatedAt: new Date().toISOString(),
+                fields: { ...target.fields, nextReview: nextDate },
+              });
+            }
+          }}
+        />
+      )}
+      {reviewSettingsOpen && workspace && (
+        <ReviewSettingsDialog
+          settings={reviewSettings}
+          onSave={saveReviewSettings}
+          onClose={() => setReviewSettingsOpen(false)}
         />
       )}
       {deleteTarget && (
@@ -1574,6 +1669,7 @@ function TrackerEditor({
   workspaceId,
   resumes,
   currentResumeId,
+  reviewSettings,
   onSave,
   onClose,
 }: {
@@ -1582,6 +1678,7 @@ function TrackerEditor({
   workspaceId: string;
   resumes: NonNullable<Workspace["resumes"]>;
   currentResumeId?: string;
+  reviewSettings?: ReviewSettings;
   onSave: (item: TrackerItem) => void;
   onClose: () => void;
 }) {
@@ -1611,6 +1708,12 @@ function TrackerEditor({
       return;
     }
     const now = new Date().toISOString();
+    const cleanedFields: Record<string, unknown> = { ...fields };
+    if (problem) {
+      const interval = clampReviewDays(cleanedFields.reviewIntervalDays);
+      if (interval) cleanedFields.reviewIntervalDays = interval;
+      else delete cleanedFields.reviewIntervalDays;
+    }
     onSave({
       ...item,
       id: item?.id || crypto.randomUUID(),
@@ -1620,7 +1723,7 @@ function TrackerEditor({
       subject: problem ? title.trim() : company.trim(),
       subjectUrl: url.trim() || undefined,
       status,
-      fields,
+      fields: cleanedFields,
       notes: notes.trim(),
       history: item?.history || {},
       streak: item?.streak || 0,
@@ -1816,6 +1919,34 @@ function TrackerEditor({
               />
             </label>
           </div>
+          {problem && (
+            <label>
+              Custom revisit interval (days) <small>optional</small>
+              <input
+                type="number"
+                min={1}
+                max={MAX_REVIEW_DAYS}
+                placeholder={`Default (${defaultReviewDays({ fields: { difficulty: value("difficulty") } }, reviewSettings)} days)`}
+                value={value("reviewIntervalDays")}
+                onChange={(event) => setField("reviewIntervalDays", event.target.value)}
+              />
+              <div className="lc-interval-chips" role="group" aria-label="Quick revisit intervals">
+                {[1, 3, 7, 14, 30].map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    className="lc-interval-chip"
+                    aria-pressed={value("reviewIntervalDays") === String(d)}
+                    onClick={() =>
+                      setField("reviewIntervalDays", value("reviewIntervalDays") === String(d) ? "" : String(d))
+                    }
+                  >
+                    {d}d
+                  </button>
+                ))}
+              </div>
+            </label>
+          )}
           {!problem && <label>Résumé used
             <select value={value("resumeId")} onChange={event => setField("resumeId", event.target.value)}>
               <option value="">Not recorded</option>

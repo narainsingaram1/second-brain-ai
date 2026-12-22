@@ -15,6 +15,8 @@ const {
   workspaceItems,
   removeWorkspace,
   logSolve,
+  defaultReviewDays,
+  normalizeReviewSettings,
   practiceDays,
   practiceStreak,
   safeTrackerUrl,
@@ -210,4 +212,47 @@ test("workspace notes and both trackers survive actual canonical storage and acc
     globalThis.localStorage = previous.localStorage;
     globalThis.window = previous.window;
   }
+});
+
+test("custom revisit intervals support confidence presets, difficulty defaults, per-problem overrides, and explicit dates", () => {
+  const settings = normalizeReviewSettings({
+    againDays: 1,
+    hardDays: 2,
+    goodDays: 5,
+    easyDays: 21,
+    byDifficulty: { Easy: 14, Medium: 7, Hard: 2 },
+  });
+  const baseDate = new Date(2026, 11, 21, 12, 0);
+
+  const easy = { ...item("easy"), fields: { difficulty: "Easy" } };
+  const hard = { ...item("hard"), fields: { difficulty: "Hard" } };
+  const custom = { ...item("custom"), fields: { difficulty: "Easy", reviewIntervalDays: 4 } };
+
+  assert.equal(defaultReviewDays(easy, settings), 14);
+  assert.equal(defaultReviewDays(hard, settings), 2);
+  assert.equal(defaultReviewDays(custom, settings), 4, "problem override beats difficulty default");
+
+  assert.equal(logSolve(hard, baseDate, { settings }).fields.nextReview, "2026-12-23");
+  assert.equal(logSolve(easy, baseDate, { confidence: "again", settings }).fields.nextReview, "2026-12-22");
+  assert.equal(logSolve(easy, baseDate, { confidence: "easy", settings }).fields.nextReview, "2027-01-11");
+  assert.equal(logSolve(easy, baseDate, { reviewDays: 10, saveProblemInterval: 10, settings }).fields.nextReview, "2026-12-31");
+  assert.equal(logSolve(easy, baseDate, { reviewDays: 10, saveProblemInterval: 10, settings }).fields.reviewIntervalDays, 10);
+  assert.equal(logSolve(easy, baseDate, { nextReview: "2027-02-01", settings }).fields.nextReview, "2027-02-01");
+
+  const [ws] = normalizeWorkspaces([
+    {
+      id: CAREER_WORKSPACE_ID,
+      name: "Career",
+      template: "career",
+      color: "purple",
+      reviewSettings: { againDays: 0, hardDays: 3, goodDays: 9, easyDays: 999, byDifficulty: { Hard: 2 } },
+    },
+  ]);
+  assert.deepEqual(ws.reviewSettings, {
+    againDays: 1,
+    hardDays: 3,
+    goodDays: 9,
+    easyDays: 365,
+    byDifficulty: { Hard: 2 },
+  });
 });
