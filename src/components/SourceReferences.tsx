@@ -1,3 +1,4 @@
+import { stripNoteFormatting } from "../utils/noteFormat";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ArrowUpRight, CalendarClock, CheckSquare, ChevronDown, FileText, Globe, LibraryBig, X } from "lucide-react";
@@ -78,7 +79,7 @@ export function RecordPreview({ source, state, onClose }: { source: ChatSource; 
           {content && (
             <div className="record-content-section mt-4 pt-4 border-t border-[var(--workspace-line)]">
               <h3 className="text-xs font-semibold text-muted uppercase tracking-wider mb-2">Detailed Notes</h3>
-              <MarkdownView className="chat-prose" content={expanded ? content : content.slice(0, 16000)} />
+              <MarkdownView className="chat-prose" content={stripNoteFormatting(expanded ? content : content.slice(0, 16000))} />
               {content.length > 16000 && !expanded && <button type="button" className="text-sm text-muted mt-3" onClick={() => setExpanded(true)}>Read full note</button>}
             </div>
           )}

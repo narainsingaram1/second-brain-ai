@@ -1692,7 +1692,11 @@ export const App: React.FC = () => {
               inSplitPane={inSplit}
               isFocused={isPaneFocused}
               onSelectedNoteChange={noteId => patchPaneMeta(paneIndex, { noteId })}
-              onFolderChange={folderId => patchPaneMeta(paneIndex, { folderId })}
+              onFolderChange={folderId => {
+                // Once you move on, the folder another page asked for no longer applies (Home would reopen it).
+                if (paneIndex === 0) setNotesFolder(null);
+                patchPaneMeta(paneIndex, { folderId });
+              }}
               onOpenNoteInSplit={openNoteInSplit}
               onOpenWorkspace={(id) => (inSplit ? assignPane(paneIndex, { tab: `workspace:${id}` }) : setActiveTab(`workspace:${id}`))}
               onSaveNote={handleSaveKnowledge}

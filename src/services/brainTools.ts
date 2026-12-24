@@ -1,3 +1,4 @@
+import { NOTE_FORMAT_HINT } from "../utils/noteFormat";
 import { MEMORY_TOOLS, readMemories } from "./memoryTools";
 import { conversationThreads, searchConversations } from "./agentMemory";
 import { OpenRouterTool } from "./openrouter";
@@ -49,7 +50,7 @@ const EDIT_TOOLS: OpenRouterTool[] = [
   fn("update_note", "Edit an existing note: rename it, append text to the end, replace its whole body, move it to a folder, set its tags, or correct or delete the transcript of a recording made into it. Prefer appendContent for additions so existing text is preserved.", {
     noteId: d_("ID of the existing note (knowledge record)."),
     newTitle: s_,
-    appendContent: d_("Markdown to add at the end of the note."),
+    appendContent: d_("Markdown to add at the end of the note, with the same formatting as create_note (highlight colors, callouts)."),
     replaceContent: d_("New full markdown body. Only when the user asks to rewrite the note. Keep each image line (![...](synapse-img:...) or ![...](note-image:N)) exactly where its image should stay."),
     folderId: d_("Existing folder ID to move the note into, or 'root' to take it out of every folder."),
     workspaceId: d_("Move the note into this workspace's notes folder instead of giving folderId."),
@@ -609,7 +610,7 @@ export const MUTATION_TOOLS: OpenRouterTool[] = [
               },
               content: {
                 type: "string",
-                description: "Markdown body of the note.",
+                description: `Markdown body of the note. ${NOTE_FORMAT_HINT}`,
               },
               folderId: {
                 type: "string",

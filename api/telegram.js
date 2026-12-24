@@ -6430,8 +6430,64 @@ function describeResult(name, args, output) {
 	}
 	return {};
 }
-// src/utils/trainingBase.ts
+// src/utils/noteFormat.ts
 init_imageInput();
+/** Told to the assistant, so it can use the same formatting from chat. */
+const NOTE_FORMAT_HINT = `Besides Markdown, notes support ==highlight==, <mark data-color="C">highlight</mark> (C: ${[
+	"yellow",
+	"orange",
+	"red",
+	"pink",
+	"purple",
+	"blue",
+	"teal",
+	"green",
+	"gray"
+].join(", ")}), <span data-color="C">colored text</span>, <u>, <sub>, <sup>, <span data-hide>hidden until hovered, for self-testing</span>, and callouts: "> [!kind] Optional title" then "> body" lines (kind: ${[
+	{
+		kind: "note",
+		label: "Note",
+		color: "blue"
+	},
+	{
+		kind: "tip",
+		label: "Tip",
+		color: "green"
+	},
+	{
+		kind: "key",
+		label: "Key idea",
+		color: "purple"
+	},
+	{
+		kind: "definition",
+		label: "Definition",
+		color: "teal"
+	},
+	{
+		kind: "example",
+		label: "Example",
+		color: "pink"
+	},
+	{
+		kind: "question",
+		label: "Question",
+		color: "orange"
+	},
+	{
+		kind: "warning",
+		label: "Warning",
+		color: "red"
+	},
+	{
+		kind: "toggle",
+		label: "Toggle",
+		color: "gray"
+	}
+].map((c) => c.kind).join(", ")}; "[!kind]-" starts collapsed).`;
+/** Removes the markers above, leaving the words, for previews, counts and search. */
+const stripNoteFormatting = (text) => text.replace(/<\/?(?:mark|span|u|sub|sup)(?:\s[^>]*)?>/gi, "").replace(/==(?=\S)([^=\n]*[^=\s])==/g, "$1").replace(/^((?:\s*>)+\s?)\[!\w+\][-+]? ?/gm, "$1");
+// src/utils/trainingBase.ts
 const KG_PER_LB = .45359237;
 const toUnit = (kg, unit) => unit === "lb" ? kg / KG_PER_LB : kg;
 const fromUnit = (value, unit) => unit === "lb" ? value * KG_PER_LB : value;
@@ -8394,7 +8450,7 @@ const checklist = (items) => Array.isArray(items) ? items.map((x) => x && typeof
 /** Notes may be stored as HTML or carry [[Wiki-Links]] / @[Label](synapse://type/id); index readable prose only. */
 function plain(text) {
 	if (typeof text !== "string") return "";
-	const cleanedLinks = text.replace(/@\[([^\]\n]+)\]\(synapse:\/\/[a-z]+\/[^\s)]+\)/g, "$1").replace(/\[\[(?:[a-z]+:[^|\]]+\|)?([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a);
+	const cleanedLinks = stripNoteFormatting(text).replace(/@\[([^\]\n]+)\]\(synapse:\/\/[a-z]+\/[^\s)]+\)/g, "$1").replace(/\[\[(?:[a-z]+:[^|\]]+\|)?([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => b || a);
 	if (!/<[a-z][\s\S]*>/i.test(cleanedLinks)) return cleanedLinks;
 	return cleanedLinks.replace(/<(?:br|\/p|\/h[1-6]|\/li|\/div)\s*\/?>/gi, "\n").replace(/<h([1-6])[^>]*>/gi, (_, n) => "\n" + "#".repeat(Number(n)) + " ").replace(/<li[^>]*>/gi, "- ").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&#39;/g, "'");
 }
@@ -33315,7 +33371,7 @@ const EDIT_TOOLS = [
 	fn("update_note", "Edit an existing note: rename it, append text to the end, replace its whole body, move it to a folder, set its tags, or correct or delete the transcript of a recording made into it. Prefer appendContent for additions so existing text is preserved.", {
 		noteId: d_("ID of the existing note (knowledge record)."),
 		newTitle: s_,
-		appendContent: d_("Markdown to add at the end of the note."),
+		appendContent: d_("Markdown to add at the end of the note, with the same formatting as create_note (highlight colors, callouts)."),
 		replaceContent: d_("New full markdown body. Only when the user asks to rewrite the note. Keep each image line (![...](synapse-img:...) or ![...](note-image:N)) exactly where its image should stay."),
 		folderId: d_("Existing folder ID to move the note into, or 'root' to take it out of every folder."),
 		workspaceId: d_("Move the note into this workspace's notes folder instead of giving folderId."),
@@ -34769,7 +34825,7 @@ const MUTATION_TOOLS = [
 					},
 					content: {
 						type: "string",
-						description: "Markdown body of the note."
+						description: `Markdown body of the note. ${NOTE_FORMAT_HINT}`
 					},
 					folderId: {
 						type: "string",

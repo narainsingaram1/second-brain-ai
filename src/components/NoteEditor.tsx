@@ -1,11 +1,13 @@
 import { queryOpenRouter } from "../services/openrouter";
 import { DEFAULT_PROVIDER_BASE, providerBase } from "../services/providerTransport";
-import React, { useState, useEffect, useRef, lazy, Suspense, useLayoutEffect, useCallback, useMemo, startTransition } from "react";
+import React, { useState, useDeferredValue, useEffect, useRef, lazy, Suspense, useLayoutEffect, useCallback, useMemo, startTransition } from "react";
 import { BrainState, KnowledgeItem, NoteFolder, WhiteboardScene } from "../types";
 import { folderPath } from "../utils/noteFolders";
 import { createPortal, flushSync } from "react-dom";
 import type { NoteAutocompleteStatus, NoteRichTextHandle } from "./NoteRichText";
 import { indentTextareaLines } from "./noteIndent";
+import { stripNoteFormatting } from "../utils/noteFormat";
+import { Keys } from "./noteKeys";
 import { hideNoteImages, restoreNoteImages, stripNoteImages } from "../utils/noteImages";
 import { clipboardMathText, convertMathFormat, normalizeMathMarkdown, replaceTextareaSelection, type MathDelimiterStyle } from "../utils/math";
 import { extractWhiteboardIds } from "../utils/whiteboard";
@@ -46,7 +48,7 @@ import {
   Edit3,
   Loader2,
   Mic,
-  Network,
+  Network, PanelLeft,
   Sigma,
   Sparkles,
   ChevronDown,
@@ -60,6 +62,10 @@ interface NoteEditorProps {
   onSave: (note: KnowledgeItem) => void;
   onDelete: (id: string) => void;
   onBack: () => void;
+  /** Where Back goes, e.g. "Recent" or a folder's name. */
+  backLabel?: string;
+  /** Shows or hides the notes sidebar beside the editor. */
+  onToggleSidebar?: () => void;
   onOpenNoteById?: (id: string) => void;
   onCreateLinkedNote?: (title: string) => void;
   onOpenFullGraph?: (nodeId?: string) => void;
@@ -74,6 +80,9 @@ interface NoteEditorProps {
   /** Opens this note alongside another view in split screen. */
   onOpenInSplit?: (noteId: string) => void;
 }
+
+/** "Untitled" is a stand-in, so the field shows it as a placeholder you can type over. */
+const shownTitle = (title?: string) => (!title || title === "Untitled" ? "" : title);
 
 type EditorMode = "write" | "source" | "preview";
 const AUTOCOMPLETE_STATUS: Record<NoteAutocompleteStatus, string> = {
@@ -98,6 +107,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   onSave,
   onDelete,
   onBack,
+  backLabel = "notes",
+  onToggleSidebar,
   onOpenNoteById,
   onCreateLinkedNote,
   onOpenFullGraph,
@@ -112,9 +123,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   // Saves build on the newest copy, so they never undo a transcript the recorder just added.
   const noteRef = useRef(note);
   noteRef.current = note;
-  const [title, setTitle] = useState(note.title || note.subject || "");
+  const [title, setTitle] = useState(shownTitle(note.title || note.subject));
   const [content, setContent] = useState(note.content ?? note.summary ?? "");
   const [folderId, setFolderId] = useState<string | null>(note.folderId || null);
+  // Follow moves made outside the editor (dragged in the sidebar, or by the assistant).
+  useEffect(() => setFolderId(note.folderId || null), [note.folderId]);
   const [tags, setTags] = useState<string[]>(note.tags || []);
   const [newTagInput, setNewTagInput] = useState("");
   const [pinned, setPinned] = useState(Boolean(note.pinned));
@@ -280,7 +293,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
     contentRef.current = note.content ?? "";
     setContent(contentRef.current);
-    if (note.title && note.title !== title) setTitle(note.title);
+    if (note.title && note.title !== title) setTitle(shownTitle(note.title));
     setEditorRevision(r => r + 1);
     setPane("notes");
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -297,7 +310,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
   // Update local state when note prop changes
   useEffect(() => {
-    setTitle(note.title || note.subject || "");
+    setTitle(shownTitle(note.title || note.subject));
     contentRef.current = note.content ?? note.summary ?? "";
     setContent(contentRef.current);
     setFolderId(note.folderId || null);
@@ -312,10 +325,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   // Keep duplicate/split views and AI-edited notes in sync while this editor isn't actively focused.
   useEffect(() => {
     if (pendingSaveRef.current) return;
-    const isFocusedHere = !!editorRootRef.current?.contains(document.activeElement);
+    // The editor's menus and link form are drawn at the end of the page, but still belong to it.
+    const isFocusedHere = !!editorRootRef.current?.contains(document.activeElement) || !!document.activeElement?.closest(".note-pop, .note-sheet");
     if (isFocusedHere) return;
     const incomingContent = note.content ?? note.summary ?? "";
-    const incomingTitle = note.title || note.subject || "";
+    const incomingTitle = shownTitle(note.title || note.subject);
     if (incomingContent !== contentRef.current) {
       contentRef.current = incomingContent;
       setContent(incomingContent);
@@ -342,7 +356,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
 
     pendingSaveRef.current = () => {
-      const text = stripNoteImages(newContent).trim();
+      const text = stripNoteFormatting(stripNoteImages(newContent)).trim();
       const summarySnippet = text.length > 200 ? text.slice(0, 197) + "..." : text;
       const activeBoardIds = extractWhiteboardIds(newContent);
       const savedWhiteboards: Record<string, WhiteboardScene> = {};
@@ -354,8 +368,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       const updated: KnowledgeItem = {
         ...noteRef.current,
         id: note.id,
-        title: newTitle.trim() || "Untitled Note",
-        subject: newTitle.trim() || "Untitled Note",
+        title: newTitle.trim() || "Untitled",
+        subject: newTitle.trim() || "Untitled",
         content: newContent,
         summary: summarySnippet,
         folderId: newFolderId,
@@ -382,7 +396,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const titleField = useRef<HTMLTextAreaElement>(null);
   const fitTitle = useCallback(() => {
     const field = titleField.current;
-    if (!field) return;
+    // Measuring lays out the whole note, so only do it where CSS can't size the field (see .note-title-input).
+    if (!field || CSS.supports("field-sizing", "content")) return;
     field.style.height = "auto";
     field.style.height = `${field.scrollHeight}px`;
   }, []);
@@ -396,6 +411,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     observer.observe(field.parentElement || field);
     return () => observer.disconnect();
   }, [fitTitle]);
+  // A brand-new note is ready to be named; Enter moves on to the text.
+  useEffect(() => { if (!title && !content && !recordOnOpen) titleField.current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const handleTitleChange = (val: string) => {
     setTitle(val);
     triggerAutoSave(val, currentContent(), folderId, tags, pinned, favorite);
@@ -553,15 +570,19 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   };
 
   // Word count & read time
-  const prose = useMemo(() => stripNoteImages(content), [content]);
-  const words = prose.trim().split(/\s+/).filter(Boolean).length;
+  const { characters, words } = useMemo(() => {
+    const prose = stripNoteFormatting(stripNoteImages(content)).trim();
+    return { characters: prose.length, words: prose ? prose.split(/\s+/).length : 0 };
+  }, [content]);
   const readTime = Math.ceil(words / 200);
 
+  // Counting mentions reads every note, so it waits for a pause instead of running on each letter of the title.
+  const settledTitle = useDeferredValue(title), settledState = useDeferredValue(brainState);
   const connectionCount = useMemo(() => {
-    if (!brainState) return 0;
-    const { backlinks, unlinkedMentions } = findBacklinksAndMentions({ type: "knowledge", id: note.id, title }, brainState);
+    if (!settledState) return 0;
+    const { backlinks, unlinkedMentions } = findBacklinksAndMentions({ type: "knowledge", id: note.id, title: settledTitle }, settledState);
     return backlinks.length + unlinkedMentions.length;
-  }, [brainState, note.id, title]);
+  }, [settledState, note.id, settledTitle]);
 
   const handleOpenRecordLink = useCallback(
     (link: { type: LinkTargetType; id: string | null; label: string; syntax: "wiki" | "mention" }) => {
@@ -612,6 +633,30 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     [folderId, folderOptions],
   );
 
+  // These read every other note, so they follow typing at their own pace and never hold up a keystroke.
+  const settledContent = useDeferredValue(content);
+  const connections = useMemo(() => settledState && (
+    <NoteConnectionsFooter
+      noteId={note.id}
+      noteTitle={settledTitle}
+      content={settledContent}
+      state={settledState}
+      onOpenNoteById={id => { flushSave(); onOpenNoteById?.(id); }}
+      onCreateLinkedNote={newTitle => { flushSave(); onCreateLinkedNote?.(newTitle); }}
+      onLinkUnlinkedMention={onLinkUnlinkedMention ? hit => onLinkUnlinkedMention(hit, { id: note.id, title }) : undefined}
+    />
+  ), [settledState, settledTitle, settledContent, note.id, onOpenNoteById, onCreateLinkedNote, onLinkUnlinkedMention]); // eslint-disable-line react-hooks/exhaustive-deps
+  const contextPanel = useMemo(() => contextOpen && settledState && (
+    <RelatedContextPanel
+      state={settledState}
+      current={{ type: "knowledge", id: note.id, title: settledTitle, content: settledContent, tags }}
+      showMiniGraph={!isFullscreen}
+      onOpenNoteById={id => { flushSave(); onOpenNoteById?.(id); }}
+      onOpenFullGraph={nodeId => { flushSave(); onOpenFullGraph?.(nodeId); }}
+      onInsertLink={handleInsertLinkFromSidebar}
+    />
+  ), [contextOpen, settledState, settledTitle, settledContent, note.id, tags, isFullscreen, handleInsertLinkFromSidebar, onOpenNoteById, onOpenFullGraph]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const editorView = (
     <div
       ref={editorRootRef}
@@ -619,14 +664,19 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       role={isFullscreen ? "dialog" : undefined}
       aria-modal={isFullscreen ? true : undefined}
       aria-label={isFullscreen ? "Full-screen note editor" : undefined}
-      onKeyDownCapture={e => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") { e.preventDefault(); flushSave(); } }}
+      onKeyDownCapture={e => { if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "s") { e.preventDefault(); flushSave(); } }}
       style={{ "--note-font-size": `${textSize}px` } as React.CSSProperties}
       className={`note-editor w-full flex flex-col ${isFullscreen ? "note-editor-fullscreen" : "note-editor-docked"}`}
     >
       {/* Top bar: back and folder on the left; view, tools and a More menu on the right. */}
       <div className="note-toolbar">
         <div className="note-bar-start">
-          <button type="button" className="note-bar-btn" onClick={() => { flushSave(); onBack(); }} aria-label="Back to notes" title="Back to notes">
+          {onToggleSidebar && !isFullscreen && (
+            <button type="button" className="note-bar-btn" onClick={onToggleSidebar} aria-label="Toggle notes sidebar" title="Show or hide the notes sidebar">
+              <PanelLeft size={16} />
+            </button>
+          )}
+          <button type="button" className="note-bar-btn" onClick={() => { flushSave(); onBack(); }} aria-label={`Back to ${backLabel}`} title={`Back to ${backLabel}`}>
             <ArrowLeft size={16} />
           </button>
           <label className="note-folder-select" title="Move to folder">
@@ -826,10 +876,16 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 ref={titleField}
                 rows={1}
                 aria-label="Note title"
-                placeholder="Untitled Note..."
+                placeholder="Untitled"
                 value={title}
                 onChange={(e) => handleTitleChange(e.target.value.replace(/[\r\n]+/g, " "))}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
+                onKeyDown={(e) => {
+                  const field = e.currentTarget;
+                  const leaving = e.key === "Enter" || ((e.key === "ArrowDown" || e.key === "Tab") && !e.shiftKey && (e.key === "Tab" || field.selectionStart === field.value.length));
+                  if (!leaving || e.nativeEvent.isComposing || !richEditorRef.current) return;
+                  e.preventDefault();
+                  richEditorRef.current.focusStart();
+                }}
                 className="note-title-input w-full bg-transparent focus:outline-none"
               />
             </div>
@@ -936,41 +992,23 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           </div>
           </>}
 
-          {brainState && (
-            <NoteConnectionsFooter
-              noteId={note.id}
-              noteTitle={title}
-              content={content}
-              state={brainState}
-              onOpenNoteById={id => { flushSave(); onOpenNoteById?.(id); }}
-              onCreateLinkedNote={newTitle => { flushSave(); onCreateLinkedNote?.(newTitle); }}
-              onLinkUnlinkedMention={onLinkUnlinkedMention ? hit => onLinkUnlinkedMention(hit, { id: note.id, title }) : undefined}
-            />
-          )}
+          {connections}
 
           <div className="note-editor-footer">
-            <span>{words} words · {prose.length.toLocaleString()} characters · {readTime || 1} min read</span>
+            <span>{words} words · {characters.toLocaleString()} characters · {readTime || 1} min read</span>
             <span className="note-footer-right">
               {mode === "write" && !generating && autocompleteEnabled && autocompleteKey && (
                 <span className={`note-footer-ac ${autocompleteStatus === "loading" || autocompleteStatus === "ready" ? "is-active" : ""}`} role="status">
                   {autocompleteLabel}
                 </span>
               )}
+              {mode === "write" && !generating && <span className="note-shortcut-hint"><Keys keys="/" /> blocks <Keys keys="Mod-/" /> shortcuts</span>}
               <span>{isFullscreen ? "Esc to exit full screen" : "Saved automatically"}</span>
             </span>
           </div>
         </div>
 
-        {contextOpen && brainState && (
-          <RelatedContextPanel
-            state={brainState}
-            current={{ type: "knowledge", id: note.id, title, content, tags }}
-            showMiniGraph={!isFullscreen}
-            onOpenNoteById={id => { flushSave(); onOpenNoteById?.(id); }}
-            onOpenFullGraph={nodeId => { flushSave(); onOpenFullGraph?.(nodeId); }}
-            onInsertLink={handleInsertLinkFromSidebar}
-          />
-        )}
+        {contextPanel}
       </div>
     </div>
   );

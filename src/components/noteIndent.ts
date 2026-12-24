@@ -184,9 +184,21 @@ function renderListMarkdown(
   ctx?: { parentType?: string | null },
 ): string {
   if (!node.content) return "";
-  const body = h.renderChildren(node.content, "\n");
+  // "- " with nothing after it reads back as text. A bare "-" is an empty bullet; an empty number needs a marker
+  // that withEmptyItems removes. (Item contents are indented, so only this list's own markers start a line.)
+  const body = h.renderChildren(node.content, "\n").replace(/^- $/gm, "-").replace(/^(\d+\.) $/gm, "$1 &nbsp;");
   const indent = !ctx?.parentType || ctx.parentType === "doc" ? clampIndent(node.attrs?.indent) : 0;
   return prefixMarkdownLines(body, indent);
+}
+
+/** Empty nested items are saved as "&nbsp;"; read them back as empty instead of showing that text. */
+function withEmptyItems(items: JSONContent[]): JSONContent[] {
+  return items.map(item => {
+    const [first, ...rest] = item.content || [];
+    if (!first) return { ...item, content: [{ type: "paragraph", content: [] }] };
+    const only = first?.type === "paragraph" && first.content?.length === 1 ? first.content[0] : undefined;
+    return only?.type === "text" && (only.text === "&nbsp;" || only.text === "\u00A0") ? { ...item, content: [{ ...first, content: [] }, ...rest] } : item;
+  });
 }
 
 function classifyListMarker(line: string): "task" | "bullet" | "ordered" | null {
@@ -454,7 +466,7 @@ export const NoteBulletList = BulletList.extend({
     return {
       type: "bulletList",
       ...(attrs ? { attrs } : {}),
-      content: token.items ? helpers.parseChildren(token.items) : [],
+      content: token.items ? withEmptyItems(helpers.parseChildren(token.items)) : [],
     };
   },
 
@@ -495,6 +507,7 @@ export const NoteOrderedList = OrderedList.extend({
     const parentParse = OrderedList.config.parseMarkdown as ((t: typeof token, h: typeof helpers) => JSONContent | JSONContent[]) | undefined;
     const parsed = parentParse ? parentParse.call(this, token, helpers) : [];
     if (!parsed || Array.isArray(parsed)) return parsed;
+    if (parsed.content) parsed.content = withEmptyItems(parsed.content);
     const indent = clampIndent((token as unknown as { indent?: unknown }).indent);
     if (indent > 0) {
       return { ...parsed, attrs: { ...(parsed.attrs || {}), indent } };
@@ -552,7 +565,7 @@ export const NoteTaskList = TaskList.extend({
     return helpers.createNode(
       "taskList",
       indent > 0 ? { indent } : {},
-      helpers.parseChildren(token.items || []),
+      withEmptyItems(helpers.parseChildren(token.items || [])),
     );
   },
 
@@ -905,7 +918,7 @@ export const NoteIndent = Extension.create({
           };
           newState.doc.descendants((node, pos, parent) => {
             if (parent === newState.doc) {
-              return LIST_NODE_NAMES.has(node.type.name) || node.type.name === "blockquote";
+              return LIST_NODE_NAMES.has(node.type.name) || node.type.name === "blockquote" || node.type.name === "callout";
             }
             if (INDENTABLE_BLOCK_NAMES.has(node.type.name) || LIST_NODE_NAMES.has(node.type.name)) {
               resetIfIndented(node, pos);

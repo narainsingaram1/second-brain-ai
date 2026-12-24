@@ -1,3 +1,4 @@
+import { stripNoteFormatting } from "../utils/noteFormat";
 import { BrainState, TrackerItem } from "../types";
 import { healthMetric } from "../utils/health";
 import { MEASUREMENT_DEFS, poseLabel } from "../utils/bodyProgress";
@@ -49,7 +50,7 @@ const checklist = (items: unknown) => Array.isArray(items)
 /** Notes may be stored as HTML or carry [[Wiki-Links]] / @[Label](synapse://type/id); index readable prose only. */
 function plain(text: unknown): string {
   if (typeof text !== "string") return "";
-  const cleanedLinks = text
+  const cleanedLinks = stripNoteFormatting(text)
     .replace(/@\[([^\]\n]+)\]\(synapse:\/\/[a-z]+\/[^\s)]+\)/g, "$1")
     .replace(/\[\[(?:[a-z]+:[^|\]]+\|)?([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => (b || a));
   if (!/<[a-z][\s\S]*>/i.test(cleanedLinks)) return cleanedLinks;

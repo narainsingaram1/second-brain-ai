@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from "react";
-import { Briefcase, ChevronRight, Folder, FolderOpen, GraduationCap, HeartPulse, Plus } from "lucide-react";
-import type { NoteFolder, Workspace } from "../../types";
+import { Briefcase, ChevronRight, FileText, Folder, FolderOpen, GraduationCap, HeartPulse, Plus } from "lucide-react";
+import type { KnowledgeItem, NoteFolder, Workspace } from "../../types";
 import { byName } from "./Menu";
 
 export interface DropBinding {
@@ -19,6 +19,10 @@ interface TreeProps {
   activeId: string | null;
   expanded: Set<string>;
   counts: Map<string, number>;
+  /** Notes directly inside each folder, shown when the folder is expanded. */
+  notesByFolder: Map<string, KnowledgeItem[]>;
+  activeNoteId: string | null;
+  onOpenNote: (note: KnowledgeItem) => void;
   workspaces: Workspace[];
   renamingId: string | null;
   onToggle: (id: string, open?: boolean) => void;
@@ -27,8 +31,11 @@ interface TreeProps {
   onRenameStart: (id: string) => void;
   onRenameDone: (id: string, name: string | null) => void;
   drop: (targetId: string) => DropBinding;
-  drag: (kind: "folder", id: string) => { draggable: boolean; onDragStart: (e: React.DragEvent) => void; onDragEnd: () => void };
+  drag: (kind: "note" | "folder", id: string) => { draggable: boolean; onDragStart: (e: React.DragEvent) => void; onDragEnd: () => void };
 }
+
+/** Long folders list this many notes in the sidebar; the rest are one click away in the folder. */
+const NOTES_SHOWN = 25;
 
 export function WorkspaceGlyph({ workspace, size = 15 }: { workspace?: Workspace; size?: number }) {
   if (!workspace) return <Folder size={size} />;
@@ -50,8 +57,10 @@ export function FolderTree(props: TreeProps) {
 }
 
 function TreeRow({ folder, ...props }: TreeProps & { folder: NoteFolder }) {
-  const { folders, depth = 0, activeId, expanded, counts, workspaces, renamingId, onToggle, onOpen, onNewSubfolder, onRenameStart, onRenameDone, drop, drag } = props;
-  const hasChildren = folders.some(f => f.parentId === folder.id);
+  const { folders, depth = 0, activeId, expanded, counts, workspaces, notesByFolder, activeNoteId, onOpenNote, renamingId, onToggle, onOpen, onNewSubfolder, onRenameStart, onRenameDone, drop, drag } = props;
+  const notes = notesByFolder.get(folder.id) || [];
+  const hasSubfolders = folders.some(f => f.parentId === folder.id);
+  const hasChildren = hasSubfolders || notes.length > 0;
   const open = expanded.has(folder.id);
   const workspace = folder.workspaceId ? workspaces.find(w => w.id === folder.workspaceId) : undefined;
   const binding = drop(folder.id);
@@ -99,7 +108,26 @@ function TreeRow({ folder, ...props }: TreeProps & { folder: NoteFolder }) {
           <Plus size={13} />
         </button>
       </div>
-      {open && hasChildren && <FolderTree {...props} only={undefined} parentId={folder.id} depth={depth + 1} />}
+      {open && hasSubfolders && <FolderTree {...props} only={undefined} parentId={folder.id} depth={depth + 1} />}
+      {open && notes.length > 0 && (
+        <ul className="nx-tree" role="group">
+          {notes.slice(0, NOTES_SHOWN).map(n => (
+            <li key={n.id} role="treeitem" aria-selected={activeNoteId === n.id}>
+              <button type="button" className={`nx-tree-row nx-tree-note ${activeNoteId === n.id ? "is-active" : ""}`} style={{ paddingLeft: 30 + depth * 14 }}
+                title={n.title || n.subject} {...drag("note", n.id)} onClick={() => onOpenNote(n)}>
+                <FileText size={13} /><span className="nx-tree-name">{n.title || n.subject || "Untitled"}</span>
+              </button>
+            </li>
+          ))}
+          {notes.length > NOTES_SHOWN && (
+            <li role="none">
+              <button type="button" className="nx-tree-row nx-tree-more" style={{ paddingLeft: 30 + depth * 14 }} onClick={() => onOpen(folder.id)}>
+                Show all {notes.length} notes
+              </button>
+            </li>
+          )}
+        </ul>
+      )}
     </li>
   );
 }
