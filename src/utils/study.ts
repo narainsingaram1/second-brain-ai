@@ -1,3 +1,5 @@
+import { isValidDate } from "./events";
+import { normalizeMeetings } from "./repeat";
 import type {
   BrainState,
   Course,
@@ -48,6 +50,9 @@ export function normalizeStudy(value: unknown): StudyState {
   const courses: Course[] = unique(list("courses").filter((c) => typeof c.workspaceId === "string").map((c) => ({
     id: c.id, workspaceId: c.workspaceId, code: str(c.code, 120), name: str(c.name, 120) || "Untitled course",
     ...(str(c.term, 60) ? { term: str(c.term, 60) } : {}), ...(str(c.instructor, 80) ? { instructor: str(c.instructor, 80) } : {}),
+    ...(normalizeMeetings(c.meetings).length ? { meetings: normalizeMeetings(c.meetings) } : {}),
+    ...(isValidDate(c.startsOn) ? { startsOn: c.startsOn } : {}), ...(isValidDate(c.endsOn) ? { endsOn: c.endsOn } : {}),
+    ...(Array.isArray(c.noClass) && c.noClass.some(isValidDate) ? { noClass: [...new Set<string>(c.noClass.filter(isValidDate))].sort().slice(0, 100) } : {}),
     ...(normalizeGrading(c.grading) ? { grading: normalizeGrading(c.grading) } : {}),
     createdAt: str(c.createdAt) || now, updatedAt: str(c.updatedAt) || now,
   })));

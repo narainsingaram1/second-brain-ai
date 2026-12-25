@@ -1,5 +1,6 @@
 import { ChatFileError, extensionOf } from "../utils/chatFiles";
 import { MAX_CAPTURE, pageMarkdown, pdfMarkdown, pdfTitle, withoutMenus, type Captured } from "../utils/captureText";
+import { getVisionModel } from "./openrouter";
 import { readPdfOnServer, readUrlOnServer } from "./serverApi";
 import { webSearchAccess } from "./webSearchPrefs";
 import { checkUrl, htmlToText, readWholePage, type WebAccess } from "./webTools";
@@ -9,24 +10,34 @@ import { checkUrl, htmlToText, readWholePage, type WebAccess } from "./webTools"
 const base64Bytes = (data: string) => { const raw = atob(data); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
 const looksLikePdf = (url: URL) => /\.pdf$/i.test(url.pathname) || (/(^|\.)arxiv\.org$/.test(url.hostname) && url.pathname.startsWith("/pdf/"));
 
-export async function readPdf(bytes: Uint8Array, name: string, progress?: (message: string) => void): Promise<{ title: string; text: string }> {
+/** Scanned pages read by AI per capture: each one costs a request. */
+const MAX_SCANNED_PAGES = 40;
+/** What reading a scan needs. Without it, a PDF with no text layer is refused. */
+export interface ReadWith { apiKey?: string; signal?: AbortSignal }
+export async function readPdf(bytes: Uint8Array, name: string, progress?: (message: string) => void, ai: ReadWith = {}): Promise<{ title: string; text: string; truncated?: boolean }> {
   const { pdfText } = await import("./studyExtract");
   const { text } = await pdfText(bytes.slice().buffer, { progress });
   const markdown = pdfMarkdown(text);
-  if (!markdown) throw new ChatFileError("This PDF has no selectable text. It may be a scan.");
+  if (!markdown) {
+    if (!ai.apiKey) throw new ChatFileError("This PDF is a scan, with no text to copy. Connect an AI provider in Settings and it can be read from the pictures.");
+    const scan = await pdfText(bytes.slice().buffer, { progress, apiKey: ai.apiKey, visionModel: getVisionModel(), signal: ai.signal, maxVisualPages: MAX_SCANNED_PAGES });
+    const read = pageMarkdown(scan.text.replace(/^## Page \d+\s*$/gm, "").replace(/^### What the page shows\s*$/gm, ""));
+    if (!read) throw new ChatFileError("This PDF is a scan, and its pages couldn't be read.");
+    return { title: pdfTitle(read) || name.replace(/\.pdf$/i, ""), text: read, ...(scan.pages > MAX_SCANNED_PAGES ? { truncated: true } : {}) };
+  }
   return { title: pdfTitle(markdown) || name.replace(/\.pdf$/i, ""), text: markdown };
 }
 
 const access = (): WebAccess => ({ fetch: (...args) => fetch(...args), manualRedirects: false, relay: readUrlOnServer, ...webSearchAccess() });
 
 /** Reads a whole page or PDF behind a link. Throws a message meant for the user when it can't. */
-export async function readLink(raw: string, signal: AbortSignal, progress?: (message: string) => void): Promise<Captured> {
+export async function readLink(raw: string, signal: AbortSignal, progress?: (message: string) => void, apiKey?: string): Promise<Captured> {
   const url = checkUrl(raw);
   const pdf = async (): Promise<Captured | null> => {
     const bytes = await readPdfOnServer(url.toString(), signal);
     if (!bytes) return null;
     const name = decodeURIComponent(url.pathname.split("/").pop() || "PDF");
-    return { ...(await readPdf(bytes, name, progress)), kind: "pdf", url: url.toString() };
+    return { ...(await readPdf(bytes, name, progress, { apiKey, signal })), kind: "pdf", url: url.toString() };
   };
   progress?.("Reading the page…");
   if (looksLikePdf(url)) {
@@ -44,9 +55,9 @@ export async function readLink(raw: string, signal: AbortSignal, progress?: (mes
 }
 
 /** Reads a dropped or chosen file (PDF, Word, slides, spreadsheet, text). */
-export async function readFile(file: File, progress?: (message: string) => void): Promise<Captured> {
+export async function readFile(file: File, progress?: (message: string) => void, ai: ReadWith = {}): Promise<Captured> {
   if (/\.pdf$/i.test(file.name) || file.type === "application/pdf") {
-    try { return { ...(await readPdf(new Uint8Array(await file.arrayBuffer()), file.name, progress)), kind: "pdf", file: file.name }; }
+    try { return { ...(await readPdf(new Uint8Array(await file.arrayBuffer()), file.name, progress, ai)), kind: "pdf", file: file.name }; }
     catch (error) {
       if (error instanceof ChatFileError) throw error;
       throw new ChatFileError(`${file.name} couldn't be read.${/password/i.test(String(error)) ? " It looks password-protected." : ""}`);
@@ -68,7 +79,7 @@ type Call = <T>(request: Record<string, unknown> & { type: string }) => Promise<
 const MAX_PDF_BYTES = 25 * 1024 * 1024;
 
 /** The content of a saved item. PDFs come from the extension, which can open ones behind the user's sign-in. */
-export async function readBrowserCapture(item: BrowserCapture, call: Call, signal: AbortSignal): Promise<Captured> {
+export async function readBrowserCapture(item: BrowserCapture, call: Call, signal: AbortSignal, apiKey?: string): Promise<Captured> {
   const plain = { title: item.title, url: item.url };
   if (item.kind === "page" || item.kind === "selection")
     return { ...plain, text: item.text || "", kind: item.kind === "page" ? "web" : "selection", ...(item.truncated ? { truncated: true } : {}) };
@@ -87,8 +98,8 @@ export async function readBrowserCapture(item: BrowserCapture, call: Call, signa
       const all = new Uint8Array(size);
       let at = 0;
       for (const c of chunks) { all.set(c, at); at += c.length; }
-      return { ...(await readPdf(all, item.title || "PDF")), kind: "pdf", url: item.url };
+      return { ...(await readPdf(all, item.title || "PDF", undefined, { apiKey, signal })), kind: "pdf", url: item.url };
     } catch (error) { if (signal.aborted) throw error; }
   }
-  return readLink(item.url, signal);
+  return readLink(item.url, signal, undefined, apiKey);
 }

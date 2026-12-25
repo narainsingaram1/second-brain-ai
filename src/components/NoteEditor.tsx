@@ -1,7 +1,7 @@
 import { queryOpenRouter } from "../services/openrouter";
 import { DEFAULT_PROVIDER_BASE, providerBase } from "../services/providerTransport";
 import React, { useState, useDeferredValue, useEffect, useRef, lazy, Suspense, useLayoutEffect, useCallback, useMemo, startTransition } from "react";
-import { BrainState, KnowledgeItem, NoteFolder, WhiteboardScene } from "../types";
+import { BrainState, KnowledgeItem, NoteFiling, NoteFolder, WhiteboardScene } from "../types";
 import { folderPath } from "../utils/noteFolders";
 import { createPortal, flushSync } from "react-dom";
 import type { NoteAutocompleteStatus, NoteRichTextHandle } from "./NoteRichText";
@@ -29,7 +29,10 @@ import { navigateToRecord } from "../utils/recordNavigation";
 import { mergeNoteCards, noteCards, withNoteCards } from "../utils/review";
 import { lastExplanation, withExplanation } from "../utils/explain";
 import { strugglesOf } from "../utils/weakSpots";
+import { folderExists, markNoteOpen, mergeTags, relatedLinks } from "../utils/noteFiling";
+import { FilingStrip } from "./notes/FilingStrip";
 import { noteMaterial } from "../services/studyAI";
+const VersionHistory = lazy(() => import("./notes/VersionHistory"));
 const LearnDialog = lazy(() => import("./review/LearnDialog").then(module => ({ default: module.LearnDialog })));
 import { useIsPhone } from "../hooks/useIsPhone";
 import { useNoteTyping } from "../hooks/useNoteTyping";
@@ -63,9 +66,11 @@ import {
   ChevronDown,
   MoreHorizontal,
   GraduationCap,
+  History,
 } from "lucide-react";
 
 interface NoteEditorProps {
+  onSaveFolder?: (folder: NoteFolder) => void;
   note: KnowledgeItem;
   folders: NoteFolder[];
   brainState?: BrainState | null;
@@ -111,6 +116,7 @@ const AUTOCOMPLETE_STATUS: Record<NoteAutocompleteStatus, string> = {
 };
 
 export const NoteEditor: React.FC<NoteEditorProps> = ({
+  onSaveFolder,
   note,
   folders,
   brainState,
@@ -157,6 +163,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
   const [learnOpen, setLearnOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const learnCards = useMemo(() => noteCards(note), [note.cards]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!aiMenuOpen && !mathMenuOpen) return;
@@ -291,6 +298,13 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     lectureRecorder.setViewing(note.id);
     return () => lectureRecorder.setViewing(undefined);
   }, [note.id]);
+  useEffect(() => markNoteOpen(note.id), [note.id]);
+  /** Saves a change to where the note is filed, together with the words typed so far. */
+  const saveFiling = (status: NoteFiling["status"], change: Partial<KnowledgeItem> = {}) => {
+    if (!note.filing) return;
+    flushSave();
+    onSave({ ...noteRef.current, title: title.trim() || "Untitled", subject: title.trim() || "Untitled", content: currentContent(), folderId, tags, ...change, filing: { ...note.filing, status } });
+  };
   useEffect(() => {
     // The recorder reads the note to write it up; give it the words typed a moment ago.
     const onFlush = (event: Event) => { if ((event as CustomEvent<{ noteId: string }>).detail?.noteId === note.id) flushSave(true); };
@@ -834,6 +848,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 <button type="button" role="menuitem" onClick={() => { void handleCopy(); setMathMenuOpen(false); }}>
                   {isCopied ? <Check size={14} /> : <Copy size={14} />}<span>Copy Markdown</span>
                 </button>
+                <button type="button" role="menuitem" onClick={() => { flushSave(true); setHistoryOpen(true); setMathMenuOpen(false); }}><History size={14} /><span>Version history</span></button>
                 <button type="button" role="menuitem" onClick={() => { handleExport(); setMathMenuOpen(false); }}>
                   <Download size={14} /><span>Export as Markdown file</span>
                 </button>
@@ -934,6 +949,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             </div>
 
             {/* Tags Chips & Add Tag */}
+            {note.filing && brainState && <FilingStrip state={brainState} filing={note.filing} unfiled={!folderExists(brainState, folderId)}
+              linked={note.filing.related.every((r) => content.includes(`[[knowledge:${r.id}|`))}
+              onApply={() => { const nextTags = mergeTags(tags, note.filing!.tags), next = folderExists(brainState, folderId) ? folderId : note.filing!.folderId || null; setTags(nextTags); setFolderId(next); saveFiling("applied", { folderId: next, tags: nextTags }); }}
+              onNewFolder={(name) => { const id = `folder-${crypto.randomUUID()}`; onSaveFolder?.({ id, name, parentId: null, color: "blue", createdAt: new Date().toISOString() }); const nextTags = mergeTags(tags, note.filing!.tags); setTags(nextTags); setFolderId(id); saveFiling("applied", { folderId: id, tags: nextTags }); }}
+              onLink={() => { const line = relatedLinks(brainState, note.filing!); if (!line) return; const next = `${currentContent().trimEnd()}\n\n${line}`; onSave({ ...noteRef.current, title: title.trim() || "Untitled", subject: title.trim() || "Untitled", content: next, folderId, tags }); contentRef.current = next; setContent(next); setEditorRevision((n) => n + 1); }}
+              onDismiss={() => saveFiling("dismissed")} />}
             {(!phone || tags.length > 0) && <div className="note-tags">
               <Tag className="w-3.5 h-3.5" aria-hidden="true" />
               {tags.map((t) => (
@@ -1081,6 +1102,19 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         onConvertMath={convertNoteMathStyle} onCopyMath={copyNoteWithMathStyle}
         onDelete={deleteNote}
       />
+    )}
+    {historyOpen && (
+      <Suspense fallback={null}>
+        <VersionHistory user={brainState?.userId || "guest"} noteId={note.id} current={content} onClose={() => setHistoryOpen(false)}
+          onRestore={(version) => {
+            flushSave(true);
+            onSave({ ...noteRef.current, title: title.trim() || "Untitled", subject: title.trim() || "Untitled", content: version.content, folderId, tags });
+            contentRef.current = version.content;
+            setContent(version.content);
+            setEditorRevision((n) => n + 1);
+            setHistoryOpen(false);
+          }} />
+      </Suspense>
     )}
     {learnOpen && (
       <Suspense fallback={null}>

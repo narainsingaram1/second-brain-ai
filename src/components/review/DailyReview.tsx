@@ -6,6 +6,8 @@ import { navigateToRecord } from "../../utils/recordNavigation";
 import { reviewSummary } from "../../utils/review";
 import { synthesisDue } from "../../utils/synthesis";
 import { weakSpots, type WeakSpot } from "../../utils/weakSpots";
+import { EmailSuggestions } from "./EmailSuggestions";
+import { DayPlanCard } from "../plan/DayPlanCard";
 import "../../review.css";
 
 const ReviewSession = lazy(() => import("./ReviewSession"));
@@ -20,9 +22,10 @@ export function DailyReview({ state, onChange }: { state: BrainState; onChange: 
   const { summary, spots, week } = useMemo(() => ({ summary: reviewSummary(state, today), spots: weakSpots(state, today).slice(0, MAX_SPOTS), week: synthesisDue(state, today) }),
     [state.knowledgeItems, state.study, state.trackerItems, state.workspaces, today]); // eslint-disable-line react-hooks/exhaustive-deps
   const due = summary.cards + summary.problems > 0;
-  if (!summary.hasAny && !spots.length && !week.due && !open) return null;
   const work = (spot: WeakSpot) => spot.cardIds.length ? setOpen(spot) : navigateToRecord(RECORD_TYPES[spot.kind], spot.sourceId, undefined, state);
   return <div className="learn-home">
+    <DayPlanCard state={state} onChange={onChange} />
+    <EmailSuggestions state={state} onChange={onChange} />
     {due ? (
       <button type="button" className="daily-review" onClick={() => setOpen("review")}>
         <GraduationCap size={18} aria-hidden="true" />

@@ -39,6 +39,13 @@ function serverEnv() {
 		publicAppUrl: env.PUBLIC_APP_URL || (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : "")
 	};
 }
+// src/utils/habitStreaks.ts
+/**
+* Returns today's date formatted as YYYY-MM-DD in the user's local timezone.
+*/
+function getLocalDateString(d = /* @__PURE__ */ new Date()) {
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
 // src/services/webTools.ts
 /**
 * Lets the assistant open a link the user shares (read_url) and search the web when a question needs
@@ -229,6 +236,62 @@ function getSupabase() {
 		detectSessionInUrl: true
 	} });
 	return client;
+}
+// src/utils/events.ts
+/** 24-hour "HH:MM", 00:00–23:59. */
+function isValidTime(value) {
+	return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+}
+/** "23:59" → "11:59 PM". */
+function formatTime(time) {
+	if (!isValidTime(time)) return "";
+	const [h, m] = time.split(":").map(Number);
+	return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+// src/utils/repeat.ts
+const weekdayOf = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00`)).getDay();
+/** The classes that meet on a date, in order. Outside a course's first and last day there are none. */
+function classesOn(state, date) {
+	const day = weekdayOf(date);
+	return (state.study?.courses || []).flatMap((c) => c.startsOn && date < c.startsOn || c.endsOn && date > c.endsOn || c.noClass?.includes(date) ? [] : (c.meetings || []).filter((m) => m.days.includes(day)).map((m) => ({
+		id: `class:${c.id}:${m.start}`,
+		courseId: c.id,
+		title: `${c.code || c.name}${m.kind ? ` ${m.kind}` : ""}`,
+		code: c.code,
+		name: c.name,
+		start: m.start,
+		end: m.end,
+		...m.location ? { location: m.location } : {}
+	}))).sort((a, b) => a.start.localeCompare(b.start));
+}
+// src/utils/study.ts
+const emptyStudy = () => ({
+	courses: [],
+	folders: [],
+	documents: [],
+	decks: [],
+	quizzes: []
+});
+const studyOf = (state) => state.study || emptyStudy();
+const str = (value, max = 2e3) => typeof value === "string" ? value.trim().slice(0, max) : "";
+const num = (value, fallback) => Number.isFinite(value) ? Number(value) : fallback;
+/** Valid flashcards only, with every scheduling field in range. */
+function normalizeCards(value, today = getLocalDateString()) {
+	const seen = /* @__PURE__ */ new Set();
+	return (Array.isArray(value) ? value : []).filter((c) => c && typeof c.id === "string" && str(c.front) && str(c.back) && !seen.has(c.id) && !!seen.add(c.id)).map((c) => ({
+		id: c.id,
+		front: str(c.front),
+		back: str(c.back),
+		...typeof c.sourceDocId === "string" ? { sourceDocId: c.sourceDocId } : {},
+		due: /^\d{4}-\d{2}-\d{2}$/.test(c.due) ? c.due : today,
+		interval: Math.max(0, num(c.interval, 0)),
+		ease: Math.min(3, Math.max(1.3, num(c.ease, 2.5))),
+		reps: Math.max(0, num(c.reps, 0)),
+		lapses: Math.max(0, num(c.lapses, 0))
+	}));
+}
+function courseLabel(course) {
+	return course.code ? `${course.code} · ${course.name}` : course.name;
 }
 String.raw`^(?:(?:please|pls|also|and|oh|ok(?:ay)?|hey|so|btw|fyi|actually|just)[,\s]+)*`;
 new TextEncoder();
@@ -704,11 +767,36 @@ function supabaseAdminStore(url, anonKey, serviceKey, jwtSecret = "") {
 			return (await allRows("list linked accounts", (from, to) => links().select(LINK_COLUMNS).not("chat_id", "is", null).or("brief_enabled.eq.true,alerts_enabled.eq.true").order("user_id").range(from, to))).map((r) => account(r));
 		},
 		async reminderData(userId) {
-			const { data } = check(await admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false).in("collection", ["tasks", "events"]), "read reminders");
+			const { data } = check(await admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false).in("collection", [
+				"tasks",
+				"events",
+				"study.courses"
+			]), "read reminders");
 			const of = (collection) => (data || []).filter((r) => r.collection === collection).map((r) => r.data);
 			return {
 				tasks: of("tasks"),
-				events: of("events")
+				events: of("events"),
+				courses: of("study.courses")
+			};
+		},
+		async reviewData(userId) {
+			const rows = await allRows("read reviews", (from, to) => admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false).in("collection", [
+				"knowledgeItems",
+				"study.courses",
+				"study.decks",
+				"trackerItems"
+			]).order("collection").order("id").range(from, to));
+			const of = (collection) => rows.filter((r) => r.collection === collection).map((r) => r.data);
+			return {
+				knowledgeItems: of("knowledgeItems"),
+				trackerItems: of("trackerItems"),
+				study: {
+					courses: of("study.courses"),
+					folders: [],
+					documents: [],
+					decks: of("study.decks"),
+					quizzes: []
+				}
 			};
 		},
 		async claimNotification(userId, key, body) {
@@ -892,16 +980,763 @@ const productionDeps = {
 	background: (work) => waitUntil(work),
 	cronSecret: () => serverEnv().cronSecret
 };
-// src/utils/events.ts
-/** 24-hour "HH:MM", 00:00–23:59. */
-function isValidTime(value) {
-	return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
+// src/utils/nutrition.ts
+const NUTRIENTS = [
+	{
+		key: "calories",
+		label: "Calories",
+		shortLabel: "Cal",
+		unit: "kcal",
+		group: "macros",
+		decimals: 0,
+		defaultTarget: 2e3
+	},
+	{
+		key: "proteinG",
+		label: "Protein",
+		shortLabel: "Protein",
+		unit: "g",
+		group: "macros",
+		decimals: 1,
+		defaultTarget: 150
+	},
+	{
+		key: "carbsG",
+		label: "Carbohydrates",
+		shortLabel: "Carbs",
+		unit: "g",
+		group: "macros",
+		decimals: 1,
+		defaultTarget: 225
+	},
+	{
+		key: "fatG",
+		label: "Total Fat",
+		shortLabel: "Fat",
+		unit: "g",
+		group: "macros",
+		decimals: 1,
+		defaultTarget: 65
+	},
+	{
+		key: "fiberG",
+		label: "Dietary Fiber",
+		shortLabel: "Fiber",
+		unit: "g",
+		group: "macros",
+		decimals: 1,
+		defaultTarget: 34,
+		femaleTarget: 28
+	},
+	{
+		key: "sugarG",
+		label: "Total Sugars",
+		shortLabel: "Sugar",
+		unit: "g",
+		group: "macros",
+		decimals: 1,
+		defaultTarget: 50,
+		isLimit: true
+	},
+	{
+		key: "addedSugarG",
+		label: "Added Sugars",
+		shortLabel: "Added Sugar",
+		unit: "g",
+		group: "macros",
+		decimals: 1,
+		defaultTarget: 36,
+		femaleTarget: 25,
+		isLimit: true
+	},
+	{
+		key: "saturatedFatG",
+		label: "Saturated Fat",
+		shortLabel: "Sat Fat",
+		unit: "g",
+		group: "lipids",
+		decimals: 1,
+		defaultTarget: 22,
+		isLimit: true
+	},
+	{
+		key: "monounsaturatedFatG",
+		label: "Monounsaturated Fat",
+		shortLabel: "MUFA",
+		unit: "g",
+		group: "lipids",
+		decimals: 1
+	},
+	{
+		key: "polyunsaturatedFatG",
+		label: "Polyunsaturated Fat",
+		shortLabel: "PUFA",
+		unit: "g",
+		group: "lipids",
+		decimals: 1
+	},
+	{
+		key: "transFatG",
+		label: "Trans Fat",
+		shortLabel: "Trans Fat",
+		unit: "g",
+		group: "lipids",
+		decimals: 2,
+		defaultTarget: 2,
+		isLimit: true
+	},
+	{
+		key: "cholesterolMg",
+		label: "Cholesterol",
+		shortLabel: "Chol",
+		unit: "mg",
+		group: "lipids",
+		decimals: 0,
+		defaultTarget: 300,
+		isLimit: true
+	},
+	{
+		key: "sodiumMg",
+		label: "Sodium",
+		shortLabel: "Sodium",
+		unit: "mg",
+		group: "minerals",
+		decimals: 0,
+		defaultTarget: 2300,
+		isLimit: true
+	},
+	{
+		key: "potassiumMg",
+		label: "Potassium",
+		shortLabel: "Potassium",
+		unit: "mg",
+		group: "minerals",
+		decimals: 0,
+		defaultTarget: 3400,
+		femaleTarget: 2600
+	},
+	{
+		key: "calciumMg",
+		label: "Calcium",
+		shortLabel: "Calcium",
+		unit: "mg",
+		group: "minerals",
+		decimals: 0,
+		defaultTarget: 1e3
+	},
+	{
+		key: "ironMg",
+		label: "Iron",
+		shortLabel: "Iron",
+		unit: "mg",
+		group: "minerals",
+		decimals: 1,
+		defaultTarget: 8,
+		femaleTarget: 18
+	},
+	{
+		key: "magnesiumMg",
+		label: "Magnesium",
+		shortLabel: "Magnesium",
+		unit: "mg",
+		group: "minerals",
+		decimals: 0,
+		defaultTarget: 420,
+		femaleTarget: 320
+	},
+	{
+		key: "phosphorusMg",
+		label: "Phosphorus",
+		shortLabel: "Phosphorus",
+		unit: "mg",
+		group: "minerals",
+		decimals: 0,
+		defaultTarget: 700
+	},
+	{
+		key: "zincMg",
+		label: "Zinc",
+		shortLabel: "Zinc",
+		unit: "mg",
+		group: "minerals",
+		decimals: 1,
+		defaultTarget: 11,
+		femaleTarget: 8
+	},
+	{
+		key: "copperMg",
+		label: "Copper",
+		shortLabel: "Copper",
+		unit: "mg",
+		group: "minerals",
+		decimals: 2,
+		defaultTarget: .9
+	},
+	{
+		key: "manganeseMg",
+		label: "Manganese",
+		shortLabel: "Manganese",
+		unit: "mg",
+		group: "minerals",
+		decimals: 2,
+		defaultTarget: 2.3,
+		femaleTarget: 1.8
+	},
+	{
+		key: "seleniumMcg",
+		label: "Selenium",
+		shortLabel: "Selenium",
+		unit: "mcg",
+		group: "minerals",
+		decimals: 1,
+		defaultTarget: 55
+	},
+	{
+		key: "vitaminAMcg",
+		label: "Vitamin A",
+		shortLabel: "Vit A",
+		unit: "mcg",
+		group: "vitamins",
+		decimals: 0,
+		defaultTarget: 900,
+		femaleTarget: 700
+	},
+	{
+		key: "vitaminCMg",
+		label: "Vitamin C",
+		shortLabel: "Vit C",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 1,
+		defaultTarget: 90,
+		femaleTarget: 75
+	},
+	{
+		key: "vitaminDMcg",
+		label: "Vitamin D",
+		shortLabel: "Vit D",
+		unit: "mcg",
+		group: "vitamins",
+		decimals: 1,
+		defaultTarget: 15
+	},
+	{
+		key: "vitaminEMg",
+		label: "Vitamin E",
+		shortLabel: "Vit E",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 1,
+		defaultTarget: 15
+	},
+	{
+		key: "vitaminKMcg",
+		label: "Vitamin K",
+		shortLabel: "Vit K",
+		unit: "mcg",
+		group: "vitamins",
+		decimals: 1,
+		defaultTarget: 120,
+		femaleTarget: 90
+	},
+	{
+		key: "vitaminB1Mg",
+		label: "Thiamin (B1)",
+		shortLabel: "Vit B1",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 2,
+		defaultTarget: 1.2,
+		femaleTarget: 1.1
+	},
+	{
+		key: "vitaminB2Mg",
+		label: "Riboflavin (B2)",
+		shortLabel: "Vit B2",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 2,
+		defaultTarget: 1.3,
+		femaleTarget: 1.1
+	},
+	{
+		key: "vitaminB3Mg",
+		label: "Niacin (B3)",
+		shortLabel: "Vit B3",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 1,
+		defaultTarget: 16,
+		femaleTarget: 14
+	},
+	{
+		key: "vitaminB5Mg",
+		label: "Pantothenic Acid (B5)",
+		shortLabel: "Vit B5",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 2,
+		defaultTarget: 5
+	},
+	{
+		key: "vitaminB6Mg",
+		label: "Vitamin B6",
+		shortLabel: "Vit B6",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 2,
+		defaultTarget: 1.3
+	},
+	{
+		key: "vitaminB9Mcg",
+		label: "Folate (B9)",
+		shortLabel: "Folate",
+		unit: "mcg",
+		group: "vitamins",
+		decimals: 0,
+		defaultTarget: 400
+	},
+	{
+		key: "vitaminB12Mcg",
+		label: "Vitamin B12",
+		shortLabel: "Vit B12",
+		unit: "mcg",
+		group: "vitamins",
+		decimals: 2,
+		defaultTarget: 2.4
+	},
+	{
+		key: "cholineMg",
+		label: "Choline",
+		shortLabel: "Choline",
+		unit: "mg",
+		group: "vitamins",
+		decimals: 0,
+		defaultTarget: 550,
+		femaleTarget: 425
+	},
+	{
+		key: "waterG",
+		label: "Water from food",
+		shortLabel: "Food Water",
+		unit: "g",
+		group: "other",
+		decimals: 0
+	},
+	{
+		key: "caffeineMg",
+		label: "Caffeine",
+		shortLabel: "Caffeine",
+		unit: "mg",
+		group: "other",
+		decimals: 0,
+		defaultTarget: 400,
+		isLimit: true
+	},
+	{
+		key: "alcoholG",
+		label: "Alcohol",
+		shortLabel: "Alcohol",
+		unit: "g",
+		group: "other",
+		decimals: 1
+	}
+];
+NUTRIENTS.map((n) => n.key);
+new Map(NUTRIENTS.map((n) => [n.key, n]));
+// src/utils/health.ts
+const HEALTH_METRICS = [
+	{
+		key: "steps",
+		label: "Steps",
+		unit: "steps",
+		agg: "sum",
+		min: 0,
+		max: 15e4,
+		decimals: 0,
+		hae: ["step_count"],
+		description: "Steps walked."
+	},
+	{
+		key: "activeKcal",
+		label: "Active energy",
+		unit: "kcal",
+		agg: "sum",
+		min: 0,
+		max: 1e4,
+		decimals: 0,
+		hae: ["active_energy"],
+		description: "Active calories burned."
+	},
+	{
+		key: "basalKcal",
+		label: "Resting energy",
+		unit: "kcal",
+		agg: "sum",
+		min: 0,
+		max: 6e3,
+		decimals: 0,
+		hae: ["basal_energy_burned"],
+		description: "Resting calories burned."
+	},
+	{
+		key: "exerciseMin",
+		label: "Exercise",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 1440,
+		decimals: 0,
+		hae: ["apple_exercise_time"],
+		description: "Apple Watch exercise minutes."
+	},
+	{
+		key: "standHours",
+		label: "Stand hours",
+		unit: "h",
+		agg: "sum",
+		min: 0,
+		max: 24,
+		decimals: 0,
+		hae: ["apple_stand_hour"],
+		description: "Hours with at least a minute of standing."
+	},
+	{
+		key: "distanceKm",
+		label: "Walking + running",
+		unit: "km",
+		agg: "sum",
+		min: 0,
+		max: 300,
+		decimals: 1,
+		hae: ["walking_running_distance"],
+		description: "Walking and running distance in km."
+	},
+	{
+		key: "flights",
+		label: "Flights climbed",
+		unit: "floors",
+		agg: "sum",
+		min: 0,
+		max: 500,
+		decimals: 0,
+		hae: ["flights_climbed"],
+		description: "Flights of stairs climbed."
+	},
+	{
+		key: "daylightMin",
+		label: "Time in daylight",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 1440,
+		decimals: 0,
+		hae: ["time_in_daylight"],
+		description: "Minutes spent in daylight."
+	},
+	{
+		key: "restingHr",
+		label: "Resting heart rate",
+		unit: "bpm",
+		agg: "avg",
+		min: 25,
+		max: 150,
+		decimals: 0,
+		hae: ["resting_heart_rate"],
+		description: "Resting heart rate in beats per minute."
+	},
+	{
+		key: "hrv",
+		label: "HRV",
+		unit: "ms",
+		agg: "avg",
+		min: 3,
+		max: 300,
+		decimals: 0,
+		hae: ["heart_rate_variability"],
+		description: "Heart rate variability (SDNN) in milliseconds."
+	},
+	{
+		key: "walkingHr",
+		label: "Walking heart rate",
+		unit: "bpm",
+		agg: "avg",
+		min: 40,
+		max: 200,
+		decimals: 0,
+		hae: ["walking_heart_rate_average"],
+		description: "Average heart rate while walking."
+	},
+	{
+		key: "maxHr",
+		label: "Highest heart rate",
+		unit: "bpm",
+		agg: "max",
+		min: 60,
+		max: 230,
+		decimals: 0,
+		hae: [],
+		description: "Highest heart rate recorded that day."
+	},
+	{
+		key: "respRate",
+		label: "Respiratory rate",
+		unit: "br/min",
+		agg: "avg",
+		min: 5,
+		max: 40,
+		decimals: 1,
+		hae: ["respiratory_rate"],
+		description: "Breaths per minute, measured during sleep."
+	},
+	{
+		key: "spo2",
+		label: "Blood oxygen",
+		unit: "%",
+		agg: "avg",
+		min: 70,
+		max: 100,
+		decimals: 0,
+		hae: ["blood_oxygen_saturation"],
+		description: "Blood oxygen saturation in percent."
+	},
+	{
+		key: "wristTempC",
+		label: "Sleeping wrist temperature",
+		unit: "°C",
+		agg: "avg",
+		min: 25,
+		max: 42,
+		decimals: 2,
+		hae: ["apple_sleeping_wrist_temperature"],
+		description: "Wrist temperature during sleep in °C."
+	},
+	{
+		key: "vo2max",
+		label: "Cardio fitness (VO₂ max)",
+		unit: "ml/kg/min",
+		agg: "last",
+		min: 10,
+		max: 95,
+		decimals: 1,
+		hae: ["vo2_max"],
+		description: "Estimated VO2 max."
+	},
+	{
+		key: "weightKg",
+		label: "Weight",
+		unit: "kg",
+		agg: "last",
+		min: 20,
+		max: 400,
+		decimals: 2,
+		hae: ["weight_body_mass"],
+		description: "Body weight in kg."
+	},
+	{
+		key: "bodyFatPct",
+		label: "Body fat",
+		unit: "%",
+		agg: "last",
+		min: 2,
+		max: 70,
+		decimals: 1,
+		hae: ["body_fat_percentage"],
+		description: "Body fat percentage."
+	},
+	{
+		key: "waistCm",
+		label: "Waist",
+		unit: "cm",
+		agg: "last",
+		min: 30,
+		max: 250,
+		decimals: 1,
+		hae: [],
+		description: "Waist circumference in cm."
+	},
+	{
+		key: "chestCm",
+		label: "Chest",
+		unit: "cm",
+		agg: "last",
+		min: 40,
+		max: 250,
+		decimals: 1,
+		hae: [],
+		description: "Chest circumference in cm."
+	},
+	{
+		key: "armCm",
+		label: "Arm",
+		unit: "cm",
+		agg: "last",
+		min: 15,
+		max: 100,
+		decimals: 1,
+		hae: [],
+		description: "Arm circumference in cm."
+	},
+	{
+		key: "hipCm",
+		label: "Hips",
+		unit: "cm",
+		agg: "last",
+		min: 40,
+		max: 250,
+		decimals: 1,
+		hae: [],
+		description: "Hip circumference in cm."
+	},
+	{
+		key: "thighCm",
+		label: "Thigh",
+		unit: "cm",
+		agg: "last",
+		min: 25,
+		max: 150,
+		decimals: 1,
+		hae: [],
+		description: "Thigh circumference in cm."
+	},
+	{
+		key: "sleepMin",
+		label: "Sleep",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 1200,
+		decimals: 0,
+		hae: [],
+		description: "Minutes asleep in the night that ended this morning."
+	},
+	{
+		key: "inBedMin",
+		label: "Time in bed",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 1440,
+		decimals: 0,
+		hae: [],
+		description: "Minutes in bed."
+	},
+	{
+		key: "deepMin",
+		label: "Deep sleep",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 600,
+		decimals: 0,
+		hae: [],
+		description: "Minutes of deep sleep."
+	},
+	{
+		key: "remMin",
+		label: "REM sleep",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 600,
+		decimals: 0,
+		hae: [],
+		description: "Minutes of REM sleep."
+	},
+	{
+		key: "coreMin",
+		label: "Core sleep",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 1e3,
+		decimals: 0,
+		hae: [],
+		description: "Minutes of core (light) sleep."
+	},
+	{
+		key: "awakeMin",
+		label: "Awake in bed",
+		unit: "min",
+		agg: "sum",
+		min: 0,
+		max: 600,
+		decimals: 0,
+		hae: [],
+		description: "Minutes awake during the night."
+	},
+	{
+		key: "waterMl",
+		label: "Water",
+		unit: "ml",
+		agg: "sum",
+		min: 0,
+		max: 2e4,
+		decimals: 0,
+		hae: ["dietary_water"],
+		description: "Water consumed in milliliters."
+	}
+];
+HEALTH_METRICS.map((m) => m.key);
+new Map(HEALTH_METRICS.map((m) => [m.key, m]));
+new Map(HEALTH_METRICS.flatMap((m) => m.hae.map((name) => [name, m.key])));
+// src/utils/workspaces.ts
+function field(item, key) {
+	const value = item.fields[key];
+	return typeof value === "string" || typeof value === "number" ? String(value) : "";
 }
-/** "23:59" → "11:59 PM". */
-function formatTime(time) {
-	if (!isValidTime(time)) return "";
-	const [h, m] = time.split(":").map(Number);
-	return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+const SECONDS_PER_CARD = 30;
+const noteCards = (note) => note.cards?.length ? normalizeCards(note.cards) : [];
+/** Everything due, oldest first, alternating between sources so topics mix. Problems take longest, so they come last. */
+function dueReviews(state, today = getLocalDateString()) {
+	const groups = [];
+	const add = (kind, sourceId, sourceTitle, cards) => {
+		const due = cards.filter((c) => c.due <= today).sort((a, b) => a.due.localeCompare(b.due));
+		if (due.length) groups.push(due.map((card) => ({
+			key: `${kind}:${sourceId}:${card.id}`,
+			kind,
+			sourceId,
+			sourceTitle,
+			card
+		})));
+	};
+	for (const note of state.knowledgeItems || []) if (note.cards?.length) add("note", note.id, note.title || note.subject, noteCards(note));
+	const study = studyOf(state);
+	for (const deck of study.decks) {
+		const course = study.courses.find((c) => c.id === deck.courseId);
+		add("deck", deck.id, course ? `${course.code || courseLabel(course)} · ${deck.title}` : deck.title, deck.cards);
+	}
+	const firstDue = (group) => group[0].kind === "problem" ? "" : group[0].card.due;
+	groups.sort((a, b) => firstDue(a).localeCompare(firstDue(b)));
+	const cards = [];
+	for (let i = 0; groups.some((g) => i < g.length); i++) for (const group of groups) if (group[i]) cards.push(group[i]);
+	const problems = (state.trackerItems || []).filter((t) => t.kind === "leetcode" && field(t, "nextReview") && field(t, "nextReview") <= today).sort((a, b) => field(a, "nextReview").localeCompare(field(b, "nextReview"))).map((problem) => ({
+		key: `problem:${problem.id}`,
+		kind: "problem",
+		sourceId: problem.id,
+		sourceTitle: "LeetCode",
+		problem
+	}));
+	return [...cards, ...problems];
+}
+const count = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+function reviewSummary(state, today = getLocalDateString()) {
+	const due = dueReviews(state, today);
+	const cards = due.filter((i) => i.kind !== "problem").length, problems = due.length - cards;
+	const dates = [
+		...(state.knowledgeItems || []).flatMap((n) => n.cards?.length ? noteCards(n).map((c) => c.due) : []),
+		...studyOf(state).decks.flatMap((d) => d.cards.map((c) => c.due)),
+		...(state.trackerItems || []).filter((t) => t.kind === "leetcode").map((t) => field(t, "nextReview")).filter(Boolean)
+	];
+	const next = dates.filter((d) => d > today).sort()[0];
+	return {
+		cards,
+		problems,
+		hasAny: dates.length > 0,
+		...next ? { next } : {},
+		minutes: Math.max(1, Math.round(Math.min(cards, 20) * SECONDS_PER_CARD / 60)),
+		label: [cards ? count(cards, "question") : "", problems ? count(problems, "LeetCode problem") : ""].filter(Boolean).join(" and ")
+	};
 }
 /** Alerts wait until morning; a brief is only ever sent at the hour the user picked. */
 const QUIET_UNTIL_HOUR = 7;
@@ -953,7 +1788,7 @@ function list(title, lines) {
 	return `${title}\n${lines.slice(0, BRIEF_ITEMS).map((l) => `• ${l}`).join("\n")}${lines.length > BRIEF_ITEMS ? `\n• and ${lines.length - BRIEF_ITEMS} more` : ""}`;
 }
 /** What should go out right now. Plain rules over the user's own records, so reminders cost no AI usage. */
-function dueReminders(tasks, events, prefs, now) {
+function dueReminders(tasks, events, prefs, now, more = {}) {
 	const clock = localClock(now, prefs.timeZone);
 	const open = tasks.filter((t) => isOpen(t) && t.dueDate);
 	const reminders = [];
@@ -964,7 +1799,9 @@ function dueReminders(tasks, events, prefs, now) {
 		const sections = [
 			list("Due today", today.map((t) => t.dueTime ? `${t.title} (${formatTime(t.dueTime)})` : t.title)),
 			list("Overdue", overdue.map((t) => `${t.title} (${shortDate(t.dueDate)})`)),
-			list("On your calendar", todayEvents.map((e) => e.startTime ? `${e.title}, ${formatTime(e.startTime)}` : e.title))
+			list("Classes", classesOn({ study: { courses: more.courses || [] } }, clock.date).map((c) => `${c.title}, ${formatTime(c.start)}${c.location ? ` at ${c.location}` : ""}`)),
+			list("On your calendar", todayEvents.map((e) => e.startTime ? `${e.title}, ${formatTime(e.startTime)}` : e.title)),
+			more.review ? `To review\n• ${more.review}. Reply "quiz me" to do it here.` : ""
 		].filter(Boolean);
 		reminders.push({
 			key: `brief:${clock.date}`,
@@ -997,8 +1834,15 @@ async function runReminders(telegram, admin, now = /* @__PURE__ */ new Date()) {
 	const accounts = await admin.linkedAccounts();
 	let sent = 0;
 	for (const account of accounts) try {
-		const { tasks, events } = await admin.reminderData(account.userId);
-		const due = dueReminders(tasks, events, account, now);
+		const { tasks, events, courses } = await admin.reminderData(account.userId);
+		let due = dueReminders(tasks, events, account, now, { courses });
+		if (due.some((r) => r.brief) && admin.reviewData) {
+			const review = await admin.reviewData(account.userId).then((state) => reviewSummary(state, localClock(now, account.timeZone).date).label).catch(() => "");
+			if (review) due = dueReminders(tasks, events, account, now, {
+				courses,
+				review
+			});
+		}
 		if (!due.length) continue;
 		let alertsLeft = ALERTS_PER_DAY - await admin.countNotifications(account.userId, (/* @__PURE__ */ new Date(now.getTime() - 864e5)).toISOString());
 		for (const reminder of due) {
@@ -1057,6 +1901,15 @@ function telegramClient(token, fetcher = fetch) {
 				chat_id: chatId,
 				action: "typing"
 			});
+		},
+		async file(fileId, max) {
+			const { file_path, file_size } = await call("getFile", { file_id: fileId });
+			if (!file_path || (file_size || 0) > max) throw new Error("That file is too large.");
+			const response = await fetcher(`https://api.telegram.org/file/bot${token}/${file_path}`, { signal: AbortSignal.timeout(3e4) });
+			if (!response.ok) throw new Error(`Telegram file download failed (${response.status})`);
+			const bytes = new Uint8Array(await response.arrayBuffer());
+			if (bytes.length > max) throw new Error("That file is too large.");
+			return bytes;
 		},
 		async username() {
 			return (await call("getMe")).username;

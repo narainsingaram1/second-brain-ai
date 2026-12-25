@@ -360,6 +360,9 @@ export interface HealthDay {
   updatedAt: string;
 }
 
+/** A weekly class time. days: 0 = Sunday. Times are 24-hour local HH:MM. */
+export interface CourseMeeting { days: number[]; start: string; end: string; kind?: string; location?: string }
+
 /** A class the user is taking. Lives inside an academic workspace. */
 export interface Course {
   id: string;
@@ -370,6 +373,13 @@ export interface Course {
   instructor?: string;
   /** Grade weights, scores and letter scale for this course. */
   grading?: import("../utils/grades").CourseGrading;
+  /** When the class meets each week. */
+  meetings?: CourseMeeting[];
+  /** First and last day of class (YYYY-MM-DD). Without them it meets every week. */
+  startsOn?: string;
+  endsOn?: string;
+  /** Days without class: holidays, breaks, cancelled meetings. */
+  noClass?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -494,7 +504,13 @@ export interface Task {
   tags?: string[];
   stage?: string;
   domain?: LifeDomain;
+  /** Minutes the user (or the assistant) expects it to take. */
+  estimate?: number;
+  /** Finishing it creates the next one. */
+  repeat?: TaskRepeat;
 }
+/** days: weekly only, 0 = Sunday. monthDay keeps the 31st through shorter months. */
+export interface TaskRepeat { every: 'day' | 'week' | 'month'; interval?: number; days?: number[]; monthDay?: number; until?: string }
 
 export interface StateEnvelope {
   schemaVersion: number;
@@ -529,6 +545,8 @@ export interface Habit {
   bestStreak: number;
   history: Record<string, boolean>; // 'YYYY-MM-DD': boolean
   timeOfDay?: 'morning' | 'afternoon' | 'evening';
+  /** How long it takes, for planning the day. */
+  minutes?: number;
   icon?: string;
 }
 
@@ -570,6 +588,18 @@ export interface NoteExplanation {
   gaps: { missed: string; correct: string; question: string }[];
 }
 
+/** Where a note belongs and what it relates to, worked out when it was saved. */
+export interface NoteFiling {
+  at: string;
+  /** suggested: waiting for the user. applied: the folder and tags are on the note. dismissed: undone, don't offer again. */
+  status: 'suggested' | 'applied' | 'dismissed';
+  folderId?: string;
+  /** A folder that doesn't exist yet and would suit it. Only ever offered. */
+  newFolder?: string;
+  tags: string[];
+  related: { id: string; kind: 'related' | 'extends' | 'contradicts' | 'repeats'; why: string }[];
+}
+
 /** Where a captured note came from. */
 export interface NoteSource {
   kind: 'web' | 'pdf' | 'file' | 'selection';
@@ -607,6 +637,7 @@ export interface KnowledgeItem {
   cards?: Flashcard[];
   /** The page, PDF or file this note was captured from. */
   source?: NoteSource;
+  filing?: NoteFiling;
   /** Times the user explained this note back from memory, oldest first. */
   explanations?: NoteExplanation[];
   /** Set on a weekly synthesis: the days it covers (YYYY-MM-DD). */
@@ -822,7 +853,52 @@ export interface ApprovalRequest {
 export interface BrainPreferences {
   /** Every change the assistant makes waits for approval. */
   askBeforeChanges?: boolean;
+  /** Things to do found in the user's email. Present only once they turn it on. */
+  emailInbox?: EmailInbox;
+  /** What happens to a new note with no folder: filed for them (the default), only suggested, or left alone. */
+  noteFiling?: 'auto' | 'suggest' | 'off';
+  /** How the user likes their days planned. */
+  planning?: PlanningSettings;
+  /** Plans for today and the days ahead; past ones are dropped. */
+  dayPlans?: DayPlan[];
 }
+/** A task or event an email seems to ask for. Added only when the user says so. */
+export interface EmailSuggestion {
+  id: string;
+  emailId: string;
+  threadId: string;
+  from: string;
+  subject: string;
+  kind: 'task' | 'event';
+  title: string;
+  date?: string;
+  startTime?: string;
+  endTime?: string;
+  location?: string;
+  estimate?: number;
+  /** The words in the email it came from. */
+  quote: string;
+}
+export interface EmailInbox { on: boolean; checkedAt?: string; /** Emails already looked at, newest last. */ seen: string[]; suggestions: EmailSuggestion[] }
+export interface PlanningSettings {
+  /** The part of the day that can be planned, 24-hour HH:MM. */
+  start: string;
+  end: string;
+  /** When they do their best thinking: long work goes here first. */
+  peak: 'morning' | 'afternoon' | 'evening';
+  /** Longest stretch on one task, in minutes. */
+  focus: number;
+  /** Most minutes of tasks in a day. Things due that day can go over it. */
+  maxWork: number;
+  /** Minutes kept free before and after classes and events. */
+  buffer: number;
+  lunch: boolean;
+  dinner: boolean;
+}
+export type PlanBlockKind = 'class' | 'event' | 'task' | 'habit' | 'workout' | 'review' | 'meal' | 'custom';
+/** ref names the record, e.g. "task:ID", "habit:ID", "class:COURSE:09:30", "review", "meal:lunch". */
+export interface PlanBlock { id: string; kind: PlanBlockKind; ref: string; title: string; start: string; end: string; location?: string; /** Placed by the user: planning again leaves it there. */ pinned?: boolean }
+export interface DayPlan { date: string; madeAt: string; blocks: PlanBlock[]; /** Left out for the day. */ skip: string[]; first?: string[]; start?: string; end?: string }
 
 export interface ConversationThread {
   id: string;
@@ -850,7 +926,7 @@ export interface AuditLogEntry {
   timestamp: string;
   timeString: string;
   action: string;
-  entityType: 'task' | 'habit' | 'journal' | 'knowledge' | 'section' | 'tracker' | 'event' | 'course' | 'document' | 'deck' | 'quiz' | 'health' | 'workout' | 'workout_plan' | 'progress_photo' | 'nutrition_log' | 'custom_food' | 'workspace' | 'folder' | 'routine';
+  entityType: 'task' | 'habit' | 'journal' | 'knowledge' | 'section' | 'tracker' | 'event' | 'course' | 'document' | 'deck' | 'quiz' | 'health' | 'workout' | 'workout_plan' | 'progress_photo' | 'nutrition_log' | 'custom_food' | 'workspace' | 'folder' | 'routine' | 'plan' | 'email';
   entityTitle: string;
   details?: string;
   canUndo: boolean;

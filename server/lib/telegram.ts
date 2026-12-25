@@ -5,6 +5,8 @@ export interface TelegramClient {
   edit(chatId: number, messageId: number, text: string): Promise<void>;
   answer(callbackId: string): Promise<void>;
   typing(chatId: number): Promise<void>;
+  /** A file someone sent the bot, or an error when it is larger than `max` bytes. */
+  file(fileId: string, max: number): Promise<Uint8Array>;
   username(): Promise<string>;
   setWebhook(url: string, secret: string): Promise<void>;
 }
@@ -30,6 +32,15 @@ export function telegramClient(token: string, fetcher: typeof fetch = fetch): Te
     },
     async answer(callbackId) { await call("answerCallbackQuery", { callback_query_id: callbackId }); },
     async typing(chatId) { await call("sendChatAction", { chat_id: chatId, action: "typing" }); },
+    async file(fileId, max) {
+      const { file_path, file_size } = await call<{ file_path?: string; file_size?: number }>("getFile", { file_id: fileId });
+      if (!file_path || (file_size || 0) > max) throw new Error("That file is too large.");
+      const response = await fetcher(`https://api.telegram.org/file/bot${token}/${file_path}`, { signal: AbortSignal.timeout(30_000) });
+      if (!response.ok) throw new Error(`Telegram file download failed (${response.status})`);
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length > max) throw new Error("That file is too large.");
+      return bytes;
+    },
     async username() { return (await call<{ username: string }>("getMe")).username; },
     async setWebhook(url, secret) { await call("setWebhook", { url, secret_token: secret, allowed_updates: ["message", "callback_query"] }); },
   };

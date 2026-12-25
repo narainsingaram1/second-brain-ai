@@ -6,7 +6,7 @@ import type { Mutation } from "./brainTools";
  */
 export type ToolTier = "read" | "internal" | "external_reversible" | "external_irreversible" | "browser";
 
-const READ = new Set(["list_resume_versions", "health_summary", "body_summary", "training_summary", "nutrition_summary", "search_foods", "search_exercises", "review_queue", "weak_spots", "week_digest", "query_records", "read_record", "read_records", "search_records", "search_conversations", "recall_conversation", "search_memories",
+const READ = new Set(["list_resume_versions", "health_summary", "body_summary", "training_summary", "nutrition_summary", "search_foods", "search_exercises", "review_queue", "weak_spots", "week_digest", "plan_day", "suggest_note_filing", "email_suggestions", "list_deleted", "note_versions", "query_records", "read_record", "read_records", "search_records", "search_conversations", "recall_conversation", "search_memories",
   "list_calendar_events", "search_email", "read_email", "read_url", "web_search",
   // Saved logins: sites and partly hidden usernames only.
   "vault_list"]);
@@ -22,7 +22,7 @@ const INTERNAL = new Set(["create_task", "update_task", "delete_task", "complete
   "log_health_day", "update_health_day", "delete_health_day", "update_health_profile", "log_workout", "update_workout", "delete_workout",
   "create_workout_plan", "update_workout_plan", "delete_workout_plan", "log_progress_photo", "update_progress_photo", "delete_progress_photo",
   "log_food", "update_food_log", "delete_food_log", "create_custom_food", "update_custom_food", "delete_custom_food",
-  "create_routine", "update_routine", "delete_routine"]);
+  "create_routine", "update_routine", "delete_routine", "save_day_plan", "update_planning_settings", "update_email_suggestions", "restore_deleted", "restore_note_version"]);
 /** Every tool that changes the user's own data, for the coverage check. */
 export const INTERNAL_TOOLS: ReadonlySet<string> = INTERNAL;
 
@@ -46,7 +46,7 @@ export function toolTier(name: string, args: Record<string, unknown> = {}): Tool
 
 /** Reads whose content came from somewhere other than the user's own words in this conversation. */
 export function readsUntrustedContent(tool: string, sourceTypes: string[]): boolean {
-  return tool.startsWith("browser_") || tool.startsWith("desktop_") || tool === "recall_conversation" || tool === "search_conversations" || tool === "search_email" || tool === "read_email" || tool === "read_url" || tool === "web_search" || sourceTypes.includes("document");
+  return tool.startsWith("browser_") || tool.startsWith("desktop_") || tool === "recall_conversation" || tool === "search_conversations" || tool === "search_email" || tool === "read_email" || tool === "email_suggestions" || tool === "read_url" || tool === "web_search" || sourceTypes.includes("document");
 }
 
 export interface TurnContext {
@@ -119,11 +119,22 @@ export function describeMutation(tool: string, m: Mutation): { summary: string; 
     const last = (m.record as { explanations?: { gaps: { missed: string }[] }[] }).explanations?.at(-1);
     return { summary: `Record your explanation of "${recordName(m)}"`, details: (last?.gaps || []).map(g => `To work on: ${show(g.missed)}`) };
   }
+  if (m.type === "email") {
+    const before = m.expected as unknown as { on: boolean; suggestions: { id: string; title: string }[] }, after = m.record as unknown as typeof before;
+    return { summary: before.on !== after.on ? `Turn checking email for to-dos ${after.on ? "on" : "off"}` : "Take suggestions from email off the list", details: before.suggestions.filter(s => !after.suggestions.some(x => x.id === s.id)).map(s => show(s.title)) };
+  }
+  if (m.type === "plan") {
+    type Plan = { date: string; madeAt: string; blocks: { start: string; title: string }[] };
+    const { planning, dayPlans = [] } = m.record as { planning?: Record<string, unknown>; dayPlans?: Plan[] }, before = (m.expected as { dayPlans?: Plan[] } | undefined)?.dayPlans || [];
+    const dayPlan = dayPlans.find(p => !before.some(b => b.date === p.date && b.madeAt === p.madeAt));
+    if (tool === "update_planning_settings") return { summary: "Change how your days are planned", details: Object.entries(planning || {}).filter(([k, v]) => v !== (m.expected as { planning?: Record<string, unknown> } | undefined)?.planning?.[k]).map(([k, v]) => `${k}: ${show(v)}`) };
+    return dayPlan ? { summary: `Plan ${dayPlan.date}`, details: dayPlan.blocks.slice(0, 20).map(b => `${b.start} ${show(b.title)}`) } : { summary: "Clear the day's plan", details: [] };
+  }
   if (CARD_CHANGES[tool]) return describeCards(tool, m);
   if (m.remove && m.type === "workspace") return { summary: `Delete workspace "${recordName(m)}"`, details: ["Removes the workspace with all of its tracker entries, or its courses with their decks, quizzes and grades."] };
   if (m.remove && m.type === "course") return { summary: `Delete course "${recordName(m)}"`, details: ["Removes the course with its flashcard decks, quizzes and grades. Tasks stay."] };
   if (m.remove && m.type === "folder") return { summary: `Delete note folder "${recordName(m)}"`, details: ["Its notes and subfolders move up a level; no notes are deleted."] };
-  if (m.remove) return { summary: `Delete ${noun} "${recordName(m)}"`, details: ["Removes it from your workspace. You can restore it with Undo in the activity log until you reload."] };
+  if (m.remove) return { summary: `Delete ${noun} "${recordName(m)}"`, details: ["Removes it from your workspace. It stays in Recently deleted on this device for 30 days."] };
   if (!m.expected) return { summary: `Create ${noun} "${recordName(m)}"`, details: [] };
   const before = m.expected as unknown as Record<string, unknown>, after = m.record as unknown as Record<string, unknown>;
   const details = Object.keys({ ...before, ...after })

@@ -24,8 +24,11 @@ export const HabitModal: React.FC<HabitModalProps> = ({
   const [frequency, setFrequency] = useState<Habit["frequency"]>("daily");
   const [timeOfDay, setTimeOfDay] = useState<Habit["timeOfDay"]>("morning");
 
+  const [minutes, setMinutes] = useState(15);
+
   useEffect(() => {
     if (!isOpen) return;
+    setMinutes(habit?.minutes || (habit ? 0 : 15));
     if (habit) {
       setName(habit.name || "");
       setDescription(habit.description || "");
@@ -54,6 +57,7 @@ export const HabitModal: React.FC<HabitModalProps> = ({
       domain,
       frequency,
       timeOfDay,
+      ...(minutes ? { minutes } : {}),
       streak: habit?.streak || 0,
       bestStreak: habit?.bestStreak || 0,
       history: habit?.history || {},
@@ -125,7 +129,7 @@ export const HabitModal: React.FC<HabitModalProps> = ({
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
                 Life domain
@@ -169,6 +173,21 @@ export const HabitModal: React.FC<HabitModalProps> = ({
                 <option value="morning">Morning</option>
                 <option value="afternoon">Afternoon</option>
                 <option value="evening">Evening</option>
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="habit-minutes" className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-1">
+                How long
+              </label>
+              <select
+                id="habit-minutes"
+                value={minutes}
+                onChange={(e) => setMinutes(Number(e.target.value))}
+                className="w-full bg-raised text-xs font-bold text-slate-800 dark:text-slate-200 px-3 py-2 rounded-2xl border border-slate-200 dark:border-slate-700 focus:outline-none"
+              >
+                <option value={0}>Not set</option>
+                {[...new Set([5, 10, 15, 20, 30, 45, 60, 90, 120, ...(minutes ? [minutes] : [])])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n} min</option>)}
               </select>
             </div>
           </div>

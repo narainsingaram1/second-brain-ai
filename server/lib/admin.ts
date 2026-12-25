@@ -1,5 +1,5 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import type { CalendarEvent, Routine, Task } from "../../src/types";
+import type { BrainState, CalendarEvent, Course, Routine, Task } from "../../src/types";
 import { supabaseStore, type ServerStore } from "./store";
 
 export interface TelegramAccount { userId: string; chatId: number; timeZone: string; briefEnabled: boolean; briefHour: number; alertsEnabled: boolean }
@@ -18,7 +18,9 @@ export interface AdminStore {
   accountForChat(chatId: number): Promise<TelegramAccount | null>;
   setNotifications(userId: string, enabled: boolean): Promise<void>;
   linkedAccounts(): Promise<TelegramAccount[]>;
-  reminderData(userId: string): Promise<{ tasks: Task[]; events: CalendarEvent[] }>;
+  reminderData(userId: string): Promise<{ tasks: Task[]; events: CalendarEvent[]; courses?: Course[] }>;
+  /** What the review count needs: notes with questions, decks and tracker entries. */
+  reviewData?(userId: string): Promise<BrainState>;
   /** Records a notification. False means it was already sent. */
   claimNotification(userId: string, key: string, body: string): Promise<boolean>;
   recentNotifications(userId: string, sinceIso: string): Promise<string[]>;
@@ -103,9 +105,15 @@ export function supabaseAdminStore(url: string, anonKey: string, serviceKey: str
       return rows.map(r => account(r as LinkRow));
     },
     async reminderData(userId) {
-      const { data } = check(await admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false).in("collection", ["tasks", "events"]), "read reminders");
+      const { data } = check(await admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false).in("collection", ["tasks", "events", "study.courses"]), "read reminders");
       const of = <T,>(collection: string) => (data || []).filter(r => r.collection === collection).map(r => r.data as T);
-      return { tasks: of<Task>("tasks"), events: of<CalendarEvent>("events") };
+      return { tasks: of<Task>("tasks"), events: of<CalendarEvent>("events"), courses: of<Course>("study.courses") };
+    },
+    async reviewData(userId) {
+      const rows = await allRows("read reviews", (from, to) => admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false)
+        .in("collection", ["knowledgeItems", "study.courses", "study.decks", "trackerItems"]).order("collection").order("id").range(from, to));
+      const of = (collection: string) => (rows as { collection: string; data: unknown }[]).filter(r => r.collection === collection).map(r => r.data);
+      return { knowledgeItems: of("knowledgeItems"), trackerItems: of("trackerItems"), study: { courses: of("study.courses"), folders: [], documents: [], decks: of("study.decks"), quizzes: [] } } as unknown as BrainState;
     },
     async claimNotification(userId, key, body) {
       const { data } = check(await admin.from("telegram_notifications").upsert({ user_id: userId, key, body: body.slice(0, 8000) }, { onConflict: "user_id,key", ignoreDuplicates: true }).select("key"), "record the notification");

@@ -80,6 +80,7 @@ async function save(what) {
   buttons.forEach(b => { b.disabled = false; });
   if (!res?.ok) { state.textContent = res?.error || "Couldn't save this page."; return; }
   state.textContent = res.value.open ? "Saved. Synapse is adding it to your notes." : "Saved. It goes into your notes the next time Synapse is open.";
+  if (res.value.noTranscript) state.textContent += " To keep what's said too, open \"Show transcript\" under the video and save again.";
   open.hidden = res.value.open || !res.value.origin;
   open.onclick = () => chrome.tabs.create({ url: res.value.origin });
 }

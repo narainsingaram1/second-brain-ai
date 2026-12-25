@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ArrowRight, BookOpen, Check, FileText, GraduationCap, Layers, ListChecks, Plus, X } from "lucide-react";
-import type { BrainState, Course, Workspace } from "../../types";
+import type { BrainState, Course, CourseMeeting, Workspace } from "../../types";
+import { DAY_LETTERS } from "../../utils/repeat";
 import { getLocalDateString } from "../../utils/habitStreaks";
 import { bestScore, courseLabel, courseTasks, dueCards, linkCourseToTasks, studyOf, upsert, withStudy } from "../../utils/study";
 import { DialogBackdrop } from "../workspace/DialogBackdrop";
@@ -10,6 +11,7 @@ import { dismissStudyJob, useStudyJobs } from "../../services/studyJobs";
 import { isRunning, StudyJobToasts } from "./StudyJobs";
 import type { TaskActions } from "./TasksPanel";
 import "../../academic.css";
+import "../../plan.css";
 
 export type StudyUpdate = (update: (state: BrainState) => BrainState) => void;
 export interface StudyProps {
@@ -169,20 +171,28 @@ export function AcademicWorkspace({
   );
 }
 
+const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export function CourseEditor({ course, workspaceId, onSave, onClose }: { course?: Course; workspaceId: string; onSave: (c: Course) => void; onClose: () => void }) {
   const [code, setCode] = useState(course?.code || "");
   const [name, setName] = useState(course?.name || "");
   const [term, setTerm] = useState(course?.term || "");
   const [instructor, setInstructor] = useState(course?.instructor || "");
+  const [meetings, setMeetings] = useState<CourseMeeting[]>(course?.meetings || []);
+  const [startsOn, setStartsOn] = useState(course?.startsOn || "");
+  const [endsOn, setEndsOn] = useState(course?.endsOn || "");
+  const toggleDay = (index: number, day: number) => setMeetings((prev) => prev.map((m, i) => (i !== index ? m : { ...m, days: m.days.includes(day) ? m.days.filter((x) => x !== day) : [...m.days, day].sort() })));
+  const setMeeting = (index: number, change: Partial<CourseMeeting>) => setMeetings((prev) => prev.map((m, i) => (i === index ? { ...m, ...change } : m)));
+  const badTime = meetings.some((m) => !m.days.length || !m.start || !m.end || m.end <= m.start), badDates = !!startsOn && !!endsOn && endsOn < startsOn;
   return (
     <DialogBackdrop label={course ? "Edit course" : "New course"} onClose={onClose} className="ws-overlay">
       <form
         className="ws-dialog"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!name.trim()) return;
+          if (!name.trim() || badTime || badDates) return;
           const now = new Date().toISOString();
-          onSave({ ...(course || {}), id: course?.id || crypto.randomUUID(), workspaceId: course?.workspaceId || workspaceId, code: code.trim(), name: name.trim(),
+          const { meetings: _m, startsOn: _s, endsOn: _e, ...rest } = course || {};
+          onSave({ ...rest, ...(meetings.length ? { meetings } : {}), ...(startsOn ? { startsOn } : {}), ...(endsOn ? { endsOn } : {}), id: course?.id || crypto.randomUUID(), workspaceId: course?.workspaceId || workspaceId, code: code.trim(), name: name.trim(),
             ...(term.trim() ? { term: term.trim() } : {}), ...(instructor.trim() ? { instructor: instructor.trim() } : {}),
             createdAt: course?.createdAt || now, updatedAt: now });
         }}
@@ -202,10 +212,24 @@ export function CourseEditor({ course, workspaceId, onSave, onClose }: { course?
           </div>
           <label>Course name<input autoFocus required maxLength={120} value={name} placeholder="Data Structures & Algorithms" onChange={(e) => setName(e.target.value)} /></label>
           <label>Instructor <small>optional</small><input maxLength={80} value={instructor} onChange={(e) => setInstructor(e.target.value)} /></label>
+          <div className="class-times" role="group" aria-label="Class times">
+            <strong>Class times</strong>
+            {meetings.map((m, i) => <div key={i} className="class-time">
+              <div className="class-time-head"><div className="day-picks" role="group" aria-label={`Days for class time ${i + 1}`}>{DAY_LETTERS.map((letter, d) => (
+                <button key={letter} type="button" aria-pressed={m.days.includes(d)} aria-label={DAY_NAMES[d]} onClick={() => toggleDay(i, d)}>{letter}</button>))}</div>
+                <button type="button" className="ws-icon-button" aria-label={`Remove class time ${i + 1}`} onClick={() => setMeetings((prev) => prev.filter((_, x) => x !== i))}><X size={16} /></button></div>
+              <div className="class-time-row"><label>Starts<input type="time" value={m.start} onChange={(e) => setMeeting(i, { start: e.target.value })} /></label><label>Ends<input type="time" value={m.end} onChange={(e) => setMeeting(i, { end: e.target.value })} /></label></div>
+              <div className="class-time-row"><label>Type <small>optional</small><input maxLength={40} value={m.kind || ""} placeholder="Lecture, Lab" onChange={(e) => setMeeting(i, { kind: e.target.value })} /></label><label>Room <small>optional</small><input maxLength={120} value={m.location || ""} onChange={(e) => setMeeting(i, { location: e.target.value })} /></label></div>
+            </div>)}
+            {badTime && <small>Each class time needs at least one day, and an end after its start.</small>}
+            <button type="button" className="ws-button ws-secondary" onClick={() => setMeetings((prev) => [...prev, { days: [], start: "", end: "" }])}><Plus size={14} />Add a class time</button>
+            {meetings.length > 0 && <div className="class-time-row"><label>First day <small>optional</small><input type="date" value={startsOn} onChange={(e) => setStartsOn(e.target.value)} /></label><label>Last day <small>optional</small><input type="date" value={endsOn} onChange={(e) => setEndsOn(e.target.value)} /></label></div>}
+            {badDates && <small>The last day is before the first.</small>}
+          </div>
         </div>
         <div className="ws-dialog-actions">
           <button type="button" className="ws-button ws-secondary" onClick={onClose}>Cancel</button>
-          <button type="submit" className="ws-button ws-primary" disabled={!name.trim()}>{course ? "Save changes" : "Create course"}<ArrowRight size={15} /></button>
+          <button type="submit" className="ws-button ws-primary" disabled={!name.trim() || badTime || badDates}>{course ? "Save changes" : "Create course"}<ArrowRight size={15} /></button>
         </div>
       </form>
     </DialogBackdrop>

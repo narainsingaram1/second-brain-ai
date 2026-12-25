@@ -37,3 +37,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     {managedAuthEnabled ? <ManagedRoot /> : <Suspense fallback={<AppSkeleton />}><App /></Suspense>}
   </React.StrictMode>,
 );
+
+// Opens without a connection next time (web builds only; the desktop app is already on the computer).
+if (import.meta.env.PROD && "serviceWorker" in navigator && !("__TAURI_INTERNALS__" in window))
+  window.addEventListener("load", () => { navigator.serviceWorker.register("/sw.js").catch(() => { /* Only offline opening is lost. */ }); });

@@ -97,6 +97,11 @@ interface SettingsViewProps {
   onOpenMemory?: () => void;
   askBeforeChanges?: boolean;
   onAskBeforeChanges?: (value: boolean) => void;
+  deletedItems?: React.ReactNode;
+  emailChecking?: boolean;
+  onEmailChecking?: (value: boolean) => void;
+  noteFiling?: "auto" | "suggest" | "off";
+  onNoteFiling?: (value: "auto" | "suggest" | "off") => void;
   session?: AuthSession;
   onOpenAuth?: () => void;
   initialSection?: SettingsSectionId;
@@ -122,6 +127,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onOpenMemory,
   askBeforeChanges = false,
   onAskBeforeChanges,
+  noteFiling = "auto",
+  deletedItems,
+  emailChecking = false,
+  onEmailChecking,
+  onNoteFiling,
   session,
   onOpenAuth,
   initialSection = "ai",
@@ -1059,6 +1069,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   askBeforeChanges={askBeforeChanges}
                   onAskBeforeChanges={onAskBeforeChanges}
                 />
+                {onEmailChecking && <section className="p-5 rounded-xl border border-line" aria-labelledby="email-checking-heading">
+                  <label className="flex items-start justify-between gap-4 cursor-pointer">
+                    <span><strong id="email-checking-heading" className="block text-[14.5px] font-medium text-ink">Find to-dos in new email</strong>
+                      <span className="block mt-1 text-[13px] text-muted leading-relaxed">With Gmail connected, new inbox mail is sent to your AI provider when you open Synapse, and Home suggests tasks and events. Nothing is added until you add it.</span></span>
+                    <input type="checkbox" role="switch" className="mt-1 shrink-0" checked={emailChecking} onChange={e => onEmailChecking(e.target.checked)} />
+                  </label>
+                </section>}
+                {onNoteFiling && <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="note-filing-heading">
+                  <h4 id="note-filing-heading" className="text-[14.5px] font-medium text-ink">New notes with no folder</h4>
+                  <p className="text-[13px] text-muted leading-relaxed">Iris can pick a folder and tags, and point out related notes. It never moves a note you filed yourself, and you can undo it.</p>
+                  <select aria-label="What happens to new notes with no folder" value={noteFiling} onChange={e => onNoteFiling(e.target.value as "auto" | "suggest" | "off")}
+                    className="w-full px-3 py-2 rounded-lg border border-line bg-raised text-ink text-[13px]">
+                    <option value="auto">File them for me</option>
+                    <option value="suggest">Only suggest a place</option>
+                    <option value="off">Leave them alone</option>
+                  </select>
+                  {askBeforeChanges && noteFiling === "auto" && <p className="text-xs text-muted">You asked to approve every change, so these are only suggested.</p>}
+                </section>}
               </div>
             </>
           )}
@@ -1169,6 +1197,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   </div>
                 </section>
               )}
+              {deletedItems}
             </>
           )}
         </div>

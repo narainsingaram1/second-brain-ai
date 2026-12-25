@@ -14,7 +14,7 @@
 
 import { createCdp } from "./cdp.js";
 
-export const VERSION = "1.8.0";
+export const VERSION = "1.9.0";
 /** The Synapse desktop app, connected through Chrome native messaging (see background.js). */
 export const NATIVE_ORIGIN = "native:desktop";
 export const STATIC_APP_ORIGINS = ["https://synapse-narain-brain.coolfiregoon.chatgpt.site", "https://second-brain-ai-src-tauri.vercel.app"];
@@ -925,15 +925,15 @@ export function createAgent(chrome, { openPairing, now = () => Date.now(), rando
     const address = new URL(what === "link" ? linkUrl : tab.url || "about:blank");
     if (!/^https?:$/.test(address.protocol)) throw new Error(address.protocol === "file:" ? "Files on your computer can't be saved from here. Drop the file into quick capture in Synapse." : "Only web pages can be saved.");
     if (isAppOrigin(address.origin, extraOrigins)) throw new Error("This is Synapse itself.");
-    let item;
+    let item, read = null;
     if (what === "link") item = { kind: "link", url: address.href, title: String(linkText || "").trim().slice(0, 300) };
     else {
-      let read = null;
+      let result = null;
       try {
         await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["capture-page.js"] });
-        [read] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: w => globalThis.__synapseCapture(w), args: [what] });
+        [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: w => globalThis.__synapseCapture(w), args: [what] });
       } catch { /* The PDF viewer and a few pages don't allow scripts. */ }
-      const page = read?.result;
+      const page = read = result?.result;
       if (page?.pdf || (!page && /\.pdf$/i.test(address.pathname))) item = { kind: "pdf", url: address.href, title: String(tab.title || "").slice(0, 300) };
       else if (!page) throw new Error("The browser doesn't allow this page to be read.");
       else if (!page.text) throw new Error(what === "selection" ? "Select some text first." : "There's no text to save on this page.");
@@ -944,7 +944,7 @@ export function createAgent(chrome, { openPairing, now = () => Date.now(), rando
       if (list.length >= MAX_CAPTURES) throw new Error(`${MAX_CAPTURES} saves are waiting. Open Synapse so it can pick them up.`);
       return [[...list, saved], null];
     });
-    return { saved: true, kind: item.kind, title: item.title, open: await tellApps(paired), origin: paired.find(o => o !== NATIVE_ORIGIN) || null };
+    return { saved: true, ...(read?.noTranscript ? { noTranscript: true } : {}), kind: item.kind, title: item.title, open: await tellApps(paired), origin: paired.find(o => o !== NATIVE_ORIGIN) || null };
   }
 
   /** Tells open Synapse pages that something is waiting. True when at least one is open. */

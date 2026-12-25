@@ -55,7 +55,9 @@ async function setup() {
   const admin = fakeAdmin(store);
   const calls = [];
   const telegramFetch = async (url, init) => {
+    if (String(url).includes('/file/bot')) return new Response(new Uint8Array([1, 2, 3]));
     const method = String(url).split('/').pop();
+    if (method === 'getFile') return new Response(JSON.stringify({ ok: true, result: { file_path: 'x/y', file_size: 3 } }));
     calls.push({ method, body: JSON.parse(init.body) });
     return new Response(JSON.stringify({ ok: true, result: method === 'getMe' ? { username: 'iris_test_bot' } : true }));
   };
@@ -255,4 +257,30 @@ test('model text is flattened for a text message and long replies are split', ()
   assert.equal(plainText('## Plan\n- **Essay** due [task:abc] `soon`\n[Doc](https://x.co/a)'), 'Plan\n• Essay due soon\nDoc (https://x.co/a)');
   const parts = splitMessage('line\n'.repeat(2000), 4000);
   assert.ok(parts.length > 1 && parts.every(p => p.length <= 4000));
+});
+
+test('photos reach the assistant, and a voice message is transcribed first', async () => {
+  const { deliver, sentTexts } = await linked(), real = globalThis.fetch, requests = [];
+  globalThis.fetch = async (_url, init) => { const body = JSON.parse(init.body); requests.push(body);
+    const parts = Array.isArray(body.messages?.at(-1)?.content) ? body.messages.at(-1).content : [];
+    if (parts.some(p => p.type === 'input_audio')) { assert.equal(parts.find(p => p.type === 'input_audio').input_audio.format, 'ogg'); return Response.json({ choices: [{ message: { content: 'Remind me to call Sam' } }] }); }
+    return body.stream ? answer('Got it.') : Response.json({ choices: [{ message: { content: 'A flyer.' }, finish_reason: 'stop' }], data: [] }); };
+  const from = { chat: { id: CHAT, type: 'private' }, from: { id: CHAT } };
+  try {
+    await deliver({ message: { message_id: 1, ...from, photo: [{ file_id: 'small', file_size: 10 }, { file_id: 'big', file_size: 20 }], caption: 'add this' } });
+    assert.match(JSON.stringify(requests), /add this/); assert.match(sentTexts().at(-1), /Got it/);
+    requests.length = 0;
+    await deliver({ message: { message_id: 2, ...from, voice: { file_id: 'v', duration: 4 } } });
+    assert.match(JSON.stringify(requests.slice(1)), /Remind me to call Sam/); assert.match(JSON.stringify(requests.slice(1)), /transcribed voice message/);
+    await deliver({ message: { message_id: 3, ...from, voice: { file_id: 'v', duration: 900 } } }); assert.match(sentTexts().at(-1), /under 5 minutes/);
+    await deliver({ message: { message_id: 4, ...from } }); assert.match(sentTexts().at(-1), /photos and voice/);
+  } finally { globalThis.fetch = real; }
+});
+
+test('the morning brief lists classes and what is due for review', () => {
+  const prefs = { timeZone: 'America/New_York', briefEnabled: true, briefHour: 8, alertsEnabled: false }, now = new Date('2026-11-09T13:10:00Z'); // Monday 8:10 AM
+  const courses = [{ id: 'c', code: 'CS 1332', name: 'DSA', meetings: [{ days: [1], start: '09:30', end: '10:45', location: 'Howey' }] }];
+  const [brief] = dueReminders([], [], prefs, now, { courses, review: '5 questions' });
+  assert.match(brief.text, /Classes\n• CS 1332, 9:30 AM at Howey/); assert.match(brief.text, /5 questions\. Reply "quiz me"/);
+  assert.match(dueReminders([], [], prefs, now)[0].text, /Nothing due today/);
 });

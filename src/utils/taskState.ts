@@ -1,5 +1,6 @@
 import { Task, TaskStatus } from "../types";
 import { isValidTime } from "./events";
+import { normalizeEstimate, normalizeRepeat } from "./repeat";
 
 /**
  * Normalizes a Task to ensure a single, consistent source of truth.
@@ -44,6 +45,9 @@ export function normalizeTask(raw: Partial<Task> & { id: string; title: string }
     tags: raw.tags || [],
     stage: raw.stage,
     domain: raw.domain,
+    ...(normalizeEstimate(raw.estimate) ? { estimate: normalizeEstimate(raw.estimate) } : {}),
+    // Repeating needs a date to count from.
+    ...(raw.dueDate !== "" && normalizeRepeat(raw.repeat) ? { repeat: normalizeRepeat(raw.repeat) } : {}),
   };
 }
 

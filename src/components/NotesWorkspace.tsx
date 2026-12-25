@@ -811,6 +811,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
           onBack={() => { selectNote(null); onClearInitialSelectedNote?.(); }}
           onOpenNoteById={openNoteById}
           onCreateLinkedNote={createLinkedNote}
+          onSaveFolder={onSaveFolder}
           onOpenFullGraph={nodeId => {
             selectNote(null);
             onClearInitialSelectedNote?.();

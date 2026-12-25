@@ -1,6 +1,8 @@
 import { DialogBackdrop } from "./workspace/DialogBackdrop";
 import React, { useEffect, useId, useRef, useState } from "react";
-import { Task, TaskStatus } from "../types";
+import { Task, TaskRepeat, TaskStatus } from "../types";
+import { minutesLabel, repeatLabel, weekdayOf } from "../utils/repeat";
+import "../plan.css";
 import { normalizeTask } from "../utils/taskState";
 import { X, Trash2 } from "lucide-react";
 import { formatTime } from "../utils/events";
@@ -40,6 +42,14 @@ const TIME_OPTIONS = [
   ...Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`),
   "23:59",
 ];
+
+const ESTIMATES = [10, 15, 30, 45, 60, 90, 120, 180, 240, 360, 480];
+/** Common repeats, plus whatever this task already has (set in chat, for example). */
+const repeatOptions = (date: string, current?: TaskRepeat): { key: string; label: string; value?: TaskRepeat }[] => {
+  const presets: TaskRepeat[] = [{ every: "day" }, { every: "week", days: [1, 2, 3, 4, 5] }, ...(date ? [{ every: "week" as const, days: [weekdayOf(date)] }, { every: "week" as const, interval: 2, days: [weekdayOf(date)] }] : []), { every: "month" }];
+  const list = current && !presets.some((p) => JSON.stringify(p) === JSON.stringify(current)) ? [...presets, current] : presets;
+  return [{ key: "", label: "Doesn't repeat" }, ...list.map((value) => ({ key: JSON.stringify(value), label: repeatLabel(value), value }))];
+};
 
 const dateFromToday = (days: number) => {
   const d = new Date();
@@ -118,6 +128,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [addingSub, setAddingSub] = useState(false);
   const [newSub, setNewSub] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [estimate, setEstimate] = useState(0);
+  const [repeat, setRepeat] = useState<TaskRepeat | undefined>();
 
   // Reset the form whenever the dialog opens or targets another task.
   useEffect(() => {
@@ -135,6 +147,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     setAddingSub(false);
     setNewSub("");
     setConfirmDelete(false);
+    setEstimate(task?.estimate || 0);
+    setRepeat(task?.repeat);
     // Section lists change identity on unrelated edits; only reopen or retarget resets the form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, task?.id]);
@@ -173,7 +187,9 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       document.getElementById(field("title"))?.focus();
       return;
     }
+    const completed = status === "completed";
     onSave(normalizeTask({
+      ...(task || {}), completed,
       id: task?.id || `task-${Date.now()}`,
       title: title.trim(),
       description: description.trim() || undefined,
@@ -183,6 +199,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       section,
       subsection,
       status,
+      estimate: estimate || undefined,
+      repeat: dueDate ? repeat : undefined,
       subtasks: task?.subtasks || [],
     }));
     onClose();
@@ -318,6 +336,22 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 <button key={q.label} type="button" aria-pressed={dueDate === q.date} onClick={() => setDueDate(q.date)}>{q.label}</button>
               ))}
               <button type="button" aria-pressed={!dueDate} onClick={() => { setDueDate(""); setDueTime(""); }}>No date</button>
+            </div>
+
+            <div className="task-pair">
+              <div className="task-field">
+                <label htmlFor={field("estimate")} className="task-label">How long</label>
+                <select id={field("estimate")} value={estimate} onChange={(e) => setEstimate(Number(e.target.value))} className="task-input task-picker">
+                  <option value={0}>Not sure</option>
+                  {[...new Set([...ESTIMATES, ...(estimate ? [estimate] : [])])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{minutesLabel(n)}</option>)}
+                </select>
+              </div>
+              <div className="task-field">
+                <label htmlFor={field("repeat")} className="task-label">Repeat</label>
+                <select id={field("repeat")} value={repeat ? JSON.stringify(repeat) : ""} disabled={!dueDate} onChange={(e) => setRepeat(e.target.value ? JSON.parse(e.target.value) : undefined)} className="task-input task-picker">
+                  {repeatOptions(dueDate, repeat).map((o) => <option key={o.key} value={o.key}>{o.label}</option>)}
+                </select>
+              </div>
             </div>
           </div>
 

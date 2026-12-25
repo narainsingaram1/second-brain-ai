@@ -93,3 +93,13 @@ button.daily-review:hover { background: var(--workspace-hover); }
   .review-stage { min-height: 200px; }
   .review-grade { min-height: 48px; }
 }
+.email-item { display: grid; gap: 6px; padding-bottom: 16px; border-bottom: 1px solid var(--workspace-line); }
+.email-item:last-of-type { border-bottom: 0; }
+.ws-form-body .email-item > input { padding: 6px 10px; font-size: 15px; font-weight: 500; }
+.email-item blockquote { padding-left: 10px; border-left: 2px solid var(--workspace-line-strong); font-size: 13px; line-height: 1.5; color: var(--workspace-muted); overflow-wrap: anywhere; }
+.email-item a { display: inline-flex; align-items: center; gap: 3px; justify-self: start; font-size: 12px; color: var(--workspace-muted); text-decoration: underline; text-underline-offset: 2px; }
+.email-item > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 13px; }
+.ws-form-body .email-item label { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: 13px; }
+.email-item > div > :nth-last-child(3) { margin-right: auto; }
+.ws-form-body .email-item label input { width: auto; min-height: 34px; padding: 4px 8px; font-size: 13px; }
+.email-off { margin-right: auto; }

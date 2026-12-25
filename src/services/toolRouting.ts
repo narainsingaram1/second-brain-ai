@@ -20,7 +20,8 @@ export const TOOL_AREAS = {
     "log_progress_photo", "update_progress_photo", "delete_progress_photo",
     "log_food", "update_food_log", "delete_food_log", "create_custom_food", "update_custom_food", "delete_custom_food"],
   organize: ["create_workspace", "update_workspace", "delete_workspace", "create_section", "rename_section", "delete_section",
-    "rename_subsection", "delete_subsection", "create_note_folder", "update_note_folder", "delete_note_folder"],
+    "rename_subsection", "delete_subsection", "create_note_folder", "update_note_folder", "delete_note_folder", "suggest_note_filing", "list_deleted", "restore_deleted", "note_versions", "restore_note_version"],
+  plan: ["plan_day", "save_day_plan", "update_planning_settings", "email_suggestions", "update_email_suggestions"],
   routines: ["create_routine", "update_routine", "delete_routine"],
 } as const;
 export type ToolArea = keyof typeof TOOL_AREAS;
@@ -34,7 +35,8 @@ const AREA_WORDS: Record<ToolArea, RegExp> = {
   career: /\b(appl(y|ied|ying|ication|ications)|jobs?|intern(s|ship|ships)?|recruit\w*|interview\w*|offers?|r[eé]sum[eé]s?|cv|cover letter|leetcode|neetcode|hackerrank|practice problems?|coding problems?|solved|career|tracker|onsite|online assessment|oa|referral|rejected|rejection|hiring|company|companies)\b/i,
   study: /\b(courses?|class(es)?|lectures?|syllabus|exams?|midterms?|finals?|quiz(zes)?|flash ?cards?|decks?|study|studying|learn(ing|ed)?|explain(ed)? (it|this|that)? ?back|weak(ness\w*| spots?| points?| areas?)|struggl\w*|synthes\w*|memori[sz]e|remember|recall|test me|review(s|ing)?|grades?|grading|gpa|homework|hw|professor|prof|semester|scored?|got \d+)\b/i,
   health: /\b(sleep|slept|asleep|naps?|steps|workouts?|exercis\w*|running|ran|gym|lift\w*|heart rate|hrv|bench\w*|squat\w*|deadlift\w*|\d+ ?reps|\d+ ?x ?\d+|sets? of \d+|(push|pull|leg|arm|chest|back) day|ppl|(training|workout) (split|plan|log)|cardio|muscles?|bulk\w*|cut(ting)?|recomp\w*|plateau\w*|personal records?|1rm|one rep max|dumbbells?|barbells?|pull-?ups?|push-?ups?|resting hr|recovery|recovered|weigh\w*|health|tired|exhausted|vo2|calories|kcal|apple (watch|health)|training|strain|progress photos?|physique|body ?fat|measurements?|waist|chest|bicep|thigh|hip|lean mass|scale|weigh-?ins?|before and after|nutrition|macros?|protein|carbs?|carbohydrates?|fats?|fiber|sodium|sugar|vitamins?|minerals?|breakfast|lunch|dinner|snacks?|ate|eat(ing)?|foods?|meals?|diet|tdee)\b/i,
-  organize: /\b(workspaces?|sections?|subsections?|folders?|rename|reorgani[sz]e|organi[sz]e|categor(y|ies))\b/i,
+  organize: /\b(workspaces?|sections?|subsections?|folders?|delet\w+|restor\w+|undo|bring back|recover|trash|(older|earlier|previous) versions?|version history|file (it|this|these|them|my)|filing|tag(s|ged|ging)?|rename|reorgani[sz]e|organi[sz]e|categor(y|ies))\b/i,
+  plan: /\b(e-?mails?|inbox|gmail|plan(s|ned|ning)?|re-?plan|schedul\w*|my (day|morning|afternoon|evening)|free (time|slot)|busy|fit in|time (for|to)|time.?block\w*|what should i|what now|overwhelmed|behind|running late|prioriti\w*|focus)\b/i,
   routines: /\b(routines?|automat\w*|recurring|daily|weekly|monthly|every (day|morning|evening|night|week|month|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|each (day|morning|week)|on a schedule|schedule[ds]? (it|this)|remind me every)\b/i,
 };
 /** A course code such as "CS 2110" or "MATH1552". Case matters, so "in 2026" is not one. */
@@ -68,6 +70,7 @@ const AREA_LABELS: Record<ToolArea, string> = {
   study: "study: courses, grading and grades, flashcard decks, quizzes, review questions on notes and the daily review, explaining a note back, weak spots, the weekly synthesis",
   health: "health: the health summary, nutrition tracker (logging meals, calories, macros, micronutrients, custom foods, nutrition goals), body weight and progress photos, logging and correcting health days, health targets, workouts and training plans, the exercise library",
   organize: "organize: workspaces, task sections and subsections, note folders",
+  plan: "plan: plan a day around classes, events, habits and tasks, change the plan, planning settings, and things to do found in email",
   routines: "routines: work you do on your own on a schedule (create, change, pause, delete)",
 };
 

@@ -14,10 +14,10 @@ interface Notice { id: string; noteId: string; text: string; detail?: string }
 const POLL_MS = 45_000;
 
 /** Turns what the user saves with the browser extension into notes, and says so. */
-export function BrowserCaptures({ notes, onSave }: { notes: KnowledgeItem[]; onSave: (note: KnowledgeItem) => void }) {
+export function BrowserCaptures({ notes, apiKey, onSave }: { notes: KnowledgeItem[]; apiKey?: string; onSave: (note: KnowledgeItem) => void }) {
   const [notices, setNotices] = useState<Notice[]>([]);
-  const latest = useRef({ notes, onSave });
-  latest.current = { notes, onSave };
+  const latest = useRef({ notes, onSave, apiKey });
+  latest.current = { notes, onSave, apiKey };
   const busy = useRef(false);
   const again = useRef(false);
 
@@ -38,7 +38,7 @@ export function BrowserCaptures({ notes, onSave }: { notes: KnowledgeItem[]; onS
           else {
             let detail = "Saved from your browser";
             let captured;
-            try { captured = await readBrowserCapture(item, call, signal); }
+            try { captured = await readBrowserCapture(item, call, signal, latest.current.apiKey); }
             catch (error) {
               if (signal.aborted) return; // Offered again to the next window, or after a minute.
               // Never lose what the user saved: keep the link and say why the text is missing.

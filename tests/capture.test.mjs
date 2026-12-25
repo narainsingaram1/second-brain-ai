@@ -156,6 +156,12 @@ test('the page reader keeps the article and leaves out the site around it', { sk
     const selected = await run(`getSelection().selectAllChildren(document.querySelector('ul')); __synapseCapture('selection').text`);
     assert.equal(selected.trim(), '- One\n  - Nested\n- Two');
     assert.equal(await run(`document.querySelectorAll('main p').length`), 5, 'the page is unchanged');
+    // YouTube, on a stand-in address: the script only runs the video branch on youtube.com.
+    const video = source.replaceAll('location.hostname', '"www.youtube.com"').replaceAll('location.pathname', '"/watch"').replaceAll('location.search', '"?v=abc"');
+    const seg = t => `<ytd-transcript-segment-renderer><span class="segment-text">${t}</span></ytd-transcript-segment-renderer>`;
+    const clip = await run(`document.title = 'Neural nets - YouTube'; document.body.innerHTML = ${JSON.stringify(`<div id="owner"><span id="channel-name">3B1B</span></div><div id="description">About it</div>${seg('so what is')}${seg('a neuron?')}`)}; ${video}; __synapseCapture('page')`);
+    assert.equal(clip.title, 'Neural nets'); assert.equal(clip.url, 'https://www.youtube.com/watch?v=abc'); assert.match(clip.text, /By 3B1B[^]*## About[^]*## Transcript\n\nso what is a neuron\?/); assert.ok(!clip.noTranscript);
+    assert.equal((await run(`document.querySelectorAll('ytd-transcript-segment-renderer').forEach(e => e.remove()); __synapseCapture('page')`)).noTranscript, true);
   } finally { cdp.close(); }
 });
 

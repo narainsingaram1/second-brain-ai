@@ -69,6 +69,7 @@ const EDIT_TOOLS: OpenRouterTool[] = [
     name: s_,
     frequency: { type: "string", enum: ["daily", "weekdays", "weekends"] },
     timeOfDay: { type: "string", enum: ["morning", "afternoon", "evening"] },
+    minutes: { type: "integer", minimum: 5, maximum: 480, description: "How long it takes, for planning the day." },
     description: s_,
   }, ["name", "frequency"]),
   fn("create_tracker_item", "Add a Career tracker entry: a job/internship application (kind job_application; title is the role, company required) or a coding practice problem (kind leetcode, e.g. a LeetCode problem). Set every detail the user gave.", {
@@ -116,12 +117,40 @@ const questionSchema = { type: "object", properties: {
   explanation: d_("Why the answer is right."),
   sourceDocumentId: d_("ID of the course document this question is based on."),
 }, required: ["type", "prompt"], additionalProperties: false };
+const estimateSchema = { type: "integer", minimum: 5, maximum: 1440, description: "How long it should take, in minutes. Set it when the user says, or when you can judge it well from the task; it is what planning the day relies on." };
+const repeatSchema = { type: "object", additionalProperties: false, required: ["every"], description: "Only when the task comes back regularly. Finishing it creates the next one. Needs a due date (the first occurrence).", properties: {
+  every: { type: "string", enum: ["day", "week", "month"] }, interval: { type: "integer", minimum: 1, maximum: 52, description: "2 = every other. Default 1." },
+  days: { type: "array", items: { type: "integer", minimum: 0, maximum: 6 }, description: "Weekly only: days of the week, 0 = Sunday." }, until: { type: "string", description: "Last date, YYYY-MM-DD." } } };
+const meetingsSchema = { type: "array", maxItems: 12, description: "Every weekly class time: lectures, labs, recitations. Replaces the whole list, so include the ones that stay.", items: { type: "object", additionalProperties: false, required: ["days", "start", "end"], properties: {
+  days: { type: "array", minItems: 1, items: { type: "integer", minimum: 0, maximum: 6 }, description: "0 = Sunday. MWF is [1,3,5], TuTh is [2,4]." }, start: { type: "string", description: "24-hour HH:MM." }, end: { type: "string", description: "24-hour HH:MM." },
+  kind: { type: "string", description: "e.g. Lecture, Lab, Recitation. Omit for a class with one kind." }, location: { type: "string" } } } };
+const classDates = { meetings: meetingsSchema, startsOn: { type: "string", description: "First day of class, YYYY-MM-DD." }, endsOn: { type: "string", description: "Last day of class, YYYY-MM-DD." },
+  noClass: { type: "array", maxItems: 100, items: { type: "string" }, description: "Dates without class (holidays, breaks, a cancelled meeting), YYYY-MM-DD. Replaces the list." } };
+const planProperties = {
+  date: { type: "string", description: "YYYY-MM-DD, today by default." },
+  busy: { type: "array", maxItems: 40, description: "That day's Google Calendar events, if connected: call list_calendar_events first and pass them, or the plan will book over them.", items: { type: "object", additionalProperties: false, required: ["title"], properties: { id: { type: "string" }, title: { type: "string" }, startTime: { type: "string" }, endTime: { type: "string" }, location: { type: "string" } } } },
+  pins: { type: "array", maxItems: 20, description: "Things at a time the user asked for.", items: { type: "object", additionalProperties: false, required: ["start"], properties: { ref: { type: "string", description: "Reference from the plan, e.g. task:ID, habit:ID, review, meal:lunch." }, title: { type: "string", description: "For anything that isn't one of their records." }, start: { type: "string", description: "24-hour HH:MM." }, minutes: { type: "integer", minimum: 5, maximum: 720 } } } },
+  skip: { type: "array", maxItems: 60, items: { type: "string" }, description: "References to leave out that day." },
+  first: { type: "array", maxItems: 10, items: { type: "string" }, description: "Task references to put first, most important first." },
+  start: { type: "string", description: "Only for that day: don't plan before this time." }, end: { type: "string", description: "Only for that day: be done by this time." },
+};
+const PLAN_TOOLS: OpenRouterTool[] = [
+  fn("save_day_plan", "Save the plan for a day so it shows on Home, or change the saved one (move, skip, put first, stop earlier). Takes the same arguments as plan_day; the times are worked out for you, and earlier choices for that day are kept. Use when the user asks you to plan their day or change the plan.", { ...planProperties, clear: { type: "boolean", description: "true removes the saved plan instead." } }, []),
+  fn("restore_deleted", "Bring back something deleted in the last 30 days, using a key from list_deleted. Restore a course or workspace before things that belong in it.", { key: { type: "string" } }, ["key"]),
+  fn("restore_note_version", "Put a note's text back to an earlier version, using a key from note_versions. Only when the user asks. The current text stays in its history.", { noteId: { type: "string" }, key: { type: "string" } }, ["noteId", "key"]),
+  fn("update_email_suggestions", "Take things found in the user's email off their waiting list after you added them (create_task or create_event) or the user said they don't need them. Or turn the daily email check on or off: turning it on sends new inbox email to their AI provider, so only when they ask.", { handled: { type: "array", maxItems: 30, items: { type: "string" }, description: "Suggestion IDs from email_suggestions." }, checking: { type: "boolean" } }, []),
+  fn("update_planning_settings", "Change how every day is planned: hours, when they focus best, longest stretch, most task time per day, time around classes and events, meals. For one day only, use save_day_plan.", {
+    start: d_("Earliest time to plan, 24-hour HH:MM."), end: d_("Latest time, 24-hour HH:MM."), peak: { type: "string", enum: ["morning", "afternoon", "evening"], description: "When they do their best thinking." },
+    focus: { type: "integer", minimum: 25, maximum: 120, description: "Longest stretch on one task, minutes." }, maxWork: { type: "integer", minimum: 30, maximum: 960, description: "Most minutes of tasks in a day." },
+    buffer: { type: "integer", minimum: 0, maximum: 60, description: "Free minutes before and after classes and events." }, lunch: { type: "boolean" }, dinner: { type: "boolean" },
+  }, []),
+];
 const STUDY_TOOLS: OpenRouterTool[] = [
   fn("create_course", "Add a course (class) to the user's academic workspace. Its code also becomes a task subsection under Academic. Use only when the user asks to add/track a class.", {
     name: d_("Course title, e.g. 'Data Structures & Algorithms'."),
     code: d_("Course code, e.g. 'CS 1332'."),
     term: d_("e.g. 'Fall 2026'."),
-    instructor: s_,
+    instructor: s_, ...classDates,
   }, ["name"]),
   fn("set_course_grading", "Save how a course's final grade is weighted (categories and weights, optional number of items and dropped scores, letter cutoffs, target). Replaces the category list; categories with the same name keep their scores. Use when the user describes their grading breakdown or asks you to read it from the syllabus (read the syllabus document first).", {
     courseId: d_("ID of the course."),
@@ -417,7 +446,7 @@ const MANAGE_TOOLS: OpenRouterTool[] = [
   fn("delete_subsection", "Delete a subsection. Its tasks move to the section's first remaining subsection. Only when the user explicitly asks.", { section: s_, subsection: s_ }, ["section", "subsection"]),
   fn("update_habit", "Change a habit (name, frequency, time of day, description) or un-check a day that was marked done by mistake.", {
     habitId: s_, newName: s_, frequency: { type: "string", enum: ["daily", "weekdays", "weekends"] }, timeOfDay: { type: "string", enum: ["morning", "afternoon", "evening"] },
-    description: s_, unmarkDate: d_("YYYY-MM-DD to mark as not done."),
+    minutes: { type: "integer", minimum: 5, maximum: 480, description: "How long it takes, for planning the day." }, description: s_, unmarkDate: d_("YYYY-MM-DD to mark as not done."),
   }, ["habitId"]),
   fn("delete_habit", "Stop tracking a habit and delete its history. Only when the user explicitly asks.", { habitId: s_ }, ["habitId"]),
   fn("update_journal_entry", "Edit a journal entry: title, mood, add to or rewrite its text, add wins or challenges.", {
@@ -430,8 +459,8 @@ const MANAGE_TOOLS: OpenRouterTool[] = [
   fn("create_note_folder", "Create a folder for notes, optionally inside another folder (including a workspace's folder).", { name: s_, parentId: d_("Existing folder ID to nest it in."), workspaceId: d_("Nest it in this workspace's notes folder instead of giving parentId.") }, ["name"]),
   fn("update_note_folder", "Rename a note folder or move it inside another folder. A workspace's own folder follows the workspace: rename the workspace instead.", { folderId: s_, newName: s_, parentId: d_("Folder ID to move it into, or 'root' for the top level.") }, ["folderId"]),
   fn("delete_note_folder", "Delete a note folder. Its notes and subfolders move up to the parent folder; no notes are deleted.", { folderId: s_ }, ["folderId"]),
-  fn("update_course", "Change a course's name, code, term or instructor. A new code also renames its task subsection under Academic.", {
-    courseId: s_, newName: s_, newCode: s_, term: s_, instructor: s_,
+  fn("update_course", "Change a course's name, code, term, instructor, or when it meets (class times, first and last day, days off). A new code also renames its task subsection under Academic.", {
+    courseId: s_, newName: s_, newCode: s_, term: s_, instructor: s_, ...classDates,
   }, ["courseId"]),
   fn("delete_course", "Delete a course with its flashcard decks, quizzes and grades. Only when the user explicitly asks.", { courseId: s_ }, ["courseId"]),
   fn("update_flashcard_deck", "Rename a deck, edit cards, or remove cards. Cards are numbered as in the deck record (read it first).", {
@@ -515,6 +544,8 @@ export const MUTATION_TOOLS: OpenRouterTool[] = [
                 type: "string",
                 description: "Optional details: time, location, links, people, requirements, or source context (e.g. details read from a screenshot).",
               },
+              estimateMinutes: estimateSchema,
+              repeat: repeatSchema,
             },
             required: ["title", "priority", "section"],
           },
@@ -554,6 +585,9 @@ export const MUTATION_TOOLS: OpenRouterTool[] = [
                 type: "boolean",
                 description: "true removes the due time (due any time that day).",
               },
+              estimateMinutes: estimateSchema,
+              repeat: repeatSchema,
+              stopRepeating: { type: "boolean", description: "true makes it a one-time task again." },
               newDescription: {
                 type: "string",
                 description: "Replacement details/description for the task (time, location, links, notes).",
@@ -666,13 +700,14 @@ export const MUTATION_TOOLS: OpenRouterTool[] = [
         },
       },
       ...EDIT_TOOLS,
+      ...PLAN_TOOLS,
       ...STUDY_TOOLS,
       ...MANAGE_TOOLS,
     ];
 
 
 import { syncWorkspaceFolders, removeFolder, folderMoveBlocked, workspaceFolderId } from "../utils/noteFolders";
-import { BrainState, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, Flashcard, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements, NutritionLog, CustomFood, NutrientMap, MealSlot } from "../types";
+import { BrainState, DayPlan, EmailInbox, PlanningSettings, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, Flashcard, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements, NutritionLog, CustomFood, NutrientMap, MealSlot } from "../types";
 import { cleanNutrientMap, normalizeCustomFood, normalizeNutritionLog, NUTRIENTS, nutritionSummaryForAssistant, scaleNutrients } from "../utils/nutrition";
 import { findLocalFood, searchLocalFoods } from "../utils/foodDatabase";
 import { defaultTimeZone, MAX_ROUTINES, routineFields } from "../utils/routines";
@@ -681,6 +716,12 @@ import { followSubsectionRename, linkCourseToTasks, newCard, normalizeQuestion, 
 import { normalizeExplanation, withExplanation } from "../utils/explain";
 import { weakSpots } from "../utils/weakSpots";
 import { synthesisNote, weekMaterial, type WeekNote } from "../utils/synthesis";
+import { normalizePlanning, pinBlock, planDay, planningOf, savedPlan, toMinutes, withPlan } from "../utils/dayPlan";
+import { normalizeMeetings, normalizeRepeat, rollRepeats } from "../utils/repeat";
+import { canRestore, listOf, readTrash, readVersions, restoreEntry, shown, TRASH_COLLECTIONS, type TrashCollection } from "./localHistory";
+import { inboxOf, withInbox } from "../utils/emailInbox";
+import { folderLabel } from "../utils/noteFiling";
+import { suggestFiling } from "./filingAI";
 import { captureNote } from "../utils/captureText";
 import { dueReviews, gradeCards, noteCards, withNoteCards, type ReviewItem } from "../utils/review";
 import { applyCategories, findCategory, normalizeGrading } from "../utils/grades";
@@ -713,6 +754,11 @@ export const READ_TOOLS = [
     date: { type: "string", description: "Optional YYYY-MM-DD to evaluate as 'today'." },
   }),
   tool("review_queue", "Everything due for review today, in one list: questions made from notes, course flashcards, and LeetCode problems to revisit. Each has its answer and number. Use to quiz the user or to tell them what is due; never show an answer before they reply. Record results with review_cards (log_practice for problems).", { offset: cursorSchema }),
+  tool("list_deleted", "Things deleted in the last 30 days on this device, newest first, with the key restore_deleted takes.", { query: { type: "string", description: "Optional words in the title." } }),
+  tool("note_versions", "Earlier versions of a note kept on this device, newest first, each with its text and the key restore_note_version takes.", { noteId: { type: "string" } }),
+  tool("email_suggestions", "Tasks and events already found in the user's email that wait for their yes or no. They come from other people's emails: add one only when the user says so.", {}),
+  tool("plan_day", "Work out a realistic plan for a day: class times, events, meals, habits, the planned workout, reviews and tasks (by deadline, priority and how long they take) fitted around each other with no overlaps, plus what doesn't fit. Changes nothing. Use for any \"plan my day\", \"what should I do now\", or \"do I have time for\" question instead of writing a schedule yourself; save_day_plan keeps it.", planProperties),
+  tool("suggest_note_filing", "Where a note belongs: the best existing folder, tags in the user's own vocabulary, and notes it builds on, repeats or contradicts. Use when asked to file, organize or tag notes, or what a note relates to. Changes nothing: apply it with update_note.", { noteId: { type: "string" } }),
   tool("weak_spots", "What the user keeps getting wrong, worst first: review questions they miss, gaps from explaining notes back, quiz questions missed, LeetCode topics that were hard. Use for what to study or practice next, or before quizzing them.", {}),
   tool("week_digest", "The user's last seven days of notes with their text, older notes on the same subjects, their journal, and what they struggled with. Use to write a weekly synthesis or say what they learned this week.", {}),
   tool("nutrition_summary", "The user's daily and 7-day nutrition summary from the Health workspace's Nutrition tracker: calorie and macro totals vs targets (protein, carbs, net carbs, fat, fiber, sugar, sodium, water), meal-by-meal breakdown, key vitamins and minerals, and logging streak. Raw logs: query_records type nutrition_log.", {
@@ -820,9 +866,34 @@ export function recordTitle(record: object, fallback: string): string {
   return fallback;
 }
 export interface SectionRecord { id: string; name: string; subsections: string[] }
-type MutableRecord = Task | Habit | JournalEntry | KnowledgeItem | TrackerItem | CalendarEvent | HealthDay | WorkoutSession | WorkoutPlan | ProgressPhoto | NutritionLog | CustomFood | Course | FlashcardDeck | Quiz | Workspace | NoteFolder | Routine | SectionRecord;
+type MutableRecord = Task | Habit | JournalEntry | KnowledgeItem | TrackerItem | CalendarEvent | HealthDay | WorkoutSession | WorkoutPlan | ProgressPhoto | NutritionLog | CustomFood | Course | FlashcardDeck | Quiz | Workspace | NoteFolder | Routine | SectionRecord | PlanRecord | InboxRecord;
 /** Everything the assistant can change: searchable records plus workspaces, note folders and task sections. */
-export type MutationType = RecordType | "workspace" | "folder" | "section" | "routine";
+export type MutationType = RecordType | "workspace" | "folder" | "section" | "routine" | "plan" | "email";
+const RESTORED_TYPES: Record<TrashCollection, MutationType> = { knowledgeItems: "knowledge", tasks: "task", events: "event", habits: "habit", journalEntries: "journal", trackerItems: "tracker", noteFolders: "folder", workspaces: "workspace", routines: "routine",
+  workouts: "workout", workoutPlans: "workout_plan", "study.courses": "course", "study.decks": "deck", "study.quizzes": "quiz" };
+/** Things found in email, as the assistant changes them: removed once handled, or checking turned on or off. */
+export interface InboxRecord extends EmailInbox { id: "email-inbox" }
+export const inboxRecord = (state: BrainState): InboxRecord => ({ id: "email-inbox", ...(inboxOf(state) || { on: false, seen: [], suggestions: [] }) });
+/** The planning settings and the current day's plan, changed as one record. */
+export interface PlanRecord { id: "day-plan"; planning?: PlanningSettings; dayPlans?: DayPlan[] }
+export const planRecord = (state: BrainState): PlanRecord => ({ id: "day-plan", ...(state.preferences?.planning ? { planning: state.preferences.planning } : {}), ...(state.preferences?.dayPlans?.length ? { dayPlans: state.preferences.dayPlans } : {}) });
+function repeatArg(value: any, dueDate?: string) {
+  if (!value) return undefined;
+  if (!dueDate) throw new Error("A repeating task needs a due date for its first occurrence.");
+  if (value.until) validDate(value.until);
+  return normalizeRepeat(value);
+}
+function classArgs(args: any): Partial<Course> {
+  for (const f of ["startsOn", "endsOn"]) if (args[f]) validDate(args[f]);
+  (args.noClass || []).forEach((d: string) => validDate(d));
+  const meetings = args.meetings ? normalizeMeetings(args.meetings) : undefined;
+  if (meetings && meetings.length !== args.meetings.length) throw new Error("Each class time needs days, and 24-hour start and end times with the end after the start.");
+  return { ...(meetings ? { meetings } : {}), ...(args.startsOn ? { startsOn: args.startsOn } : {}), ...(args.endsOn ? { endsOn: args.endsOn } : {}), ...(args.noClass ? { noClass: args.noClass } : {}) };
+}
+function planFromArgs(state: BrainState, args: any, date: string) {
+  for (const f of ["start", "end"]) if (args[f] !== undefined && !isValidTime(args[f])) throw new Error(`${f} must be 24-hour HH:MM.`);
+  return planDay(state, { date, busy: (args.busy || []).map((e: any, i: number) => ({ ...e, id: e.id || String(i), date })), pins: (args.pins || []).map((p: any) => pinBlock(state, date, p)), skip: args.skip, first: args.first, start: args.start, end: args.end }, savedPlan(state, date));
+}
 export interface Mutation {
   type: MutationType;
   record: MutableRecord;
@@ -837,6 +908,8 @@ const STUDY_COLLECTIONS = { course: "courses", document: "documents", deck: "dec
 export const ACADEMIC_WORKSPACE_ID = "workspace-academic";
 /** The live records a mutation of this type targets, wherever they are stored. */
 export function mutationRecords(state: BrainState, type: MutationType): Array<{ id: string }> {
+  if (type === "plan") return [planRecord(state)];
+  if (type === "email") return [inboxRecord(state)];
   if (type === "workspace") return state.workspaces || [];
   if (type === "folder") return state.noteFolders || [];
   if (type === "routine") return state.routines || [];
@@ -911,6 +984,14 @@ export function registerTaskGroup(state: BrainState, section: string, subsection
 }
 export function applyMutation(state: BrainState, mutation: Mutation): BrainState {
   if (mutation.type === "section") return applySectionChange(state, mutation);
+  if (mutation.type === "email") {
+    const { id: _id, ...inbox } = mutation.record as InboxRecord;
+    return withInbox(state, () => inbox);
+  }
+  if (mutation.type === "plan") {
+    const { planning, dayPlans } = mutation.record as PlanRecord, { planning: _p, dayPlans: _d, ...rest } = state.preferences || {};
+    return { ...state, preferences: { ...rest, ...(planning ? { planning } : {}), ...(dayPlans?.length ? { dayPlans } : {}) } };
+  }
   if (mutation.type === "workspace") {
     const workspace = mutation.record as Workspace;
     return syncWorkspaceFolders(mutation.remove ? removeWorkspace(state, workspace.id) : { ...state, workspaces: upsert(state.workspaces || [], workspace) });
@@ -958,6 +1039,7 @@ export function applyMutation(state: BrainState, mutation: Mutation): BrainState
   if (mutation.remove) return { ...state, [key]: list.filter(r => r.id !== mutation.record.id) };
   const exists = list.some(r => r.id === mutation.record.id);
   const next = { ...state, [key]: exists ? list.map(r => r.id === mutation.record.id ? mutation.record : r) : [...list, mutation.record] };
+  if (mutation.type === "task") return { ...next, tasks: rollRepeats(next.tasks) };
   // A note filed into a workspace whose folder hasn't been made yet brings that folder with it.
   const folderId = mutation.type === "knowledge" ? (mutation.record as KnowledgeItem).folderId : null;
   return folderId && !(next.noteFolders || []).some(f => f.id === folderId) ? syncWorkspaceFolders(next) : next;
@@ -980,6 +1062,30 @@ export async function executeRead(name: string, args: any, state: BrainState, ke
         : { ...(item.kind === "note" ? { noteId: item.sourceId } : { deckId: item.sourceId }), from: item.sourceTitle, number: numberOf(item), question: item.card.front, answer: item.card.back, due: item.card.due }) },
       sources: page.filter((item, i) => page.findIndex(p => p.kind === item.kind && p.sourceId === item.sourceId) === i)
         .map(item => ({ id: item.sourceId, type: typeOf(item), title: item.kind === "problem" ? item.problem.title : item.sourceTitle, snippet: "Due for review" })) };
+  }
+  if (name === "list_deleted" || name === "note_versions") {
+    if (typeof indexedDB === "undefined") throw new Error("Deleted items and note versions are kept on the user's own devices, not here. Tell them to open Settings, then Account & Data, for Recently deleted, or a note's menu for Version history.");
+    const user = state.userId || "guest";
+    if (name === "note_versions") return { output: { versions: (await readVersions(user, String(args.noteId))).slice(0, 10).map(v => ({ key: v.key, replacedAt: v.at, title: v.title, characters: v.content.length, text: v.content.slice(0, 1500) })) }, sources: [] };
+    const words = String(args.query || "").toLocaleLowerCase();
+    return { output: { deleted: (await readTrash(user)).filter(e => e.title.toLocaleLowerCase().includes(words)).slice(0, 40).map(e => ({ key: e.key, type: TRASH_COLLECTIONS[e.collection], title: e.title, deletedAt: e.at })) }, sources: [] };
+  }
+  if (name === "email_suggestions") {
+    const inbox = inboxOf(state);
+    return { output: { checking: !!inbox?.on, checkedAt: inbox?.checkedAt || null, waiting: (inbox?.suggestions || []).map(({ emailId: _e, threadId: _t, ...s }) => s) }, sources: [] };
+  }
+  if (name === "plan_day") {
+    const date = args.date || getLocalDateString();
+    validDate(date);
+    const plan = planFromArgs(state, args, date), left = plan.blocks.filter(b => b.kind === "task").reduce((n, b) => n + toMinutes(b.end) - toMinutes(b.start), 0);
+    return { output: { date, saved: !!savedPlan(state, date), blocks: plan.blocks.map(b => ({ time: `${b.start}-${b.end}`, title: b.title, ref: b.ref, kind: b.kind, ...(b.location ? { location: b.location } : {}), ...(b.pinned ? { pinned: true } : {}) })), allDay: plan.allDay,
+      taskMinutes: left, didNotFit: plan.unplaced.map(u => ({ ref: u.ref, title: u.title, minutes: u.minutes, ...(u.due ? { due: u.due } : {}), dueNow: u.must })), settings: planningOf(state) }, sources: [] };
+  }
+  if (name === "suggest_note_filing") {
+    const note = findIn(state.knowledgeItems, args.noteId, "Note"), filing = await suggestFiling(state, note, key, { signal, base: ctx?.providerBase, retrieval: ctx });
+    const related = filing.related.flatMap(r => { const n = state.knowledgeItems.find(x => x.id === r.id); return n ? [{ noteId: n.id, title: n.title || n.subject, kind: r.kind, why: r.why }] : []; });
+    return { output: { ...(filing.folderId ? { folderId: filing.folderId, folder: folderLabel(state, filing.folderId) } : { folder: null }), ...(filing.newFolder ? { newFolder: filing.newFolder } : {}), tags: filing.tags, currentTags: note.tags || [], related },
+      sources: related.map(r => ({ id: r.noteId, type: "knowledge" as const, title: r.title, snippet: r.why })) };
   }
   if (name === "weak_spots") {
     const spots = weakSpots(state).slice(0, 10);
@@ -1245,7 +1351,7 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       const { section, subsection } = resolveTaskGroup(state, args.section, args.subsection);
       if (args.dueTime !== undefined && !isValidTime(args.dueTime)) throw new Error("dueTime must be 24-hour HH:MM.");
       if (args.dueTime && !args.dueDate) throw new Error("A due time needs a dueDate.");
-      return { type: "task", action: name, record: normalizeTask({ id, title: args.title, section, subsection, dueDate: args.dueDate || "", dueTime: args.dueTime, priority: args.priority, status: "not_started",
+      return { type: "task", action: name, record: normalizeTask({ id, title: args.title, section, subsection, dueDate: args.dueDate || "", dueTime: args.dueTime, priority: args.priority, status: "not_started", estimate: args.estimateMinutes, repeat: repeatArg(args.repeat, args.dueDate),
         ...(args.description ? { description: args.description.trim() } : {}),
         subtasks: args.subtasks?.map((title: string) => ({ id: crypto.randomUUID(), title, completed: false })) }) };
     }
@@ -1253,16 +1359,17 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       const task = state.tasks.find(t => t.id === args.taskId);
       if (!task) throw new Error("Task ID not found. Query live tasks; do not guess IDs.");
       if (args.newTitle !== undefined && (typeof args.newTitle !== "string" || !args.newTitle.trim())) throw new Error("New task title must be nonempty.");
-      if (!args.status && !args.newDueDate && args.newTitle === undefined && args.newDescription === undefined && args.newDueTime === undefined && !args.clearDueTime && !args.newSection && !args.newSubsection) throw new Error("Supply newTitle, status, newDueDate, newDueTime, clearDueTime, newDescription, newSection or newSubsection to update.");
+      if (!args.status && !args.newDueDate && args.newTitle === undefined && args.newDescription === undefined && args.newDueTime === undefined && !args.clearDueTime && !args.newSection && !args.newSubsection && !args.estimateMinutes && !args.repeat && !args.stopRepeating) throw new Error("Supply newTitle, status, estimateMinutes, repeat, stopRepeating, newDueDate, newDueTime, clearDueTime, newDescription, newSection or newSubsection to update.");
       const moved = args.newSection || args.newSubsection
         ? resolveTaskGroup(state, args.newSection || task.section, args.newSubsection || (args.newSection ? undefined : task.subsection)) : undefined;
       if (args.newDueTime !== undefined && !isValidTime(args.newDueTime)) throw new Error("newDueTime must be 24-hour HH:MM.");
       if (args.newDueTime && !(args.newDueDate || task.dueDate)) throw new Error("This task has no due date; set newDueDate too.");
-      const { dueTime: _oldTime, ...withoutTime } = args.status ? setTaskStatus(task, args.status) : task;
+      const repeat = args.stopRepeating ? undefined : args.repeat ? repeatArg(args.repeat, args.newDueDate || task.dueDate) : task.repeat;
+      const { dueTime: _oldTime, repeat: _oldRepeat, ...withoutTime } = args.status ? setTaskStatus(task, args.status) : task;
       const dueTime = args.clearDueTime ? undefined : args.newDueTime || task.dueTime;
       return { type: "task", action: name, expected: task, record: { ...withoutTime, ...(dueTime ? { dueTime } : {}), dueDate: args.newDueDate || task.dueDate,
         ...(args.newTitle !== undefined ? { title: args.newTitle.trim() } : {}),
-        ...(moved ? moved : {}),
+        ...(moved ? moved : {}), ...(args.estimateMinutes ? { estimate: args.estimateMinutes } : {}), ...(repeat ? { repeat } : {}),
         ...(args.newDescription !== undefined ? { description: args.newDescription.trim() } : {}) } };
     }
     case "complete_habit": {
@@ -1366,7 +1473,7 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       const name = args.name.trim();
       if (state.habits.some(h => h.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase())) throw new Error("A habit with this name already exists.");
       return { type: "habit", action: "create_habit", record: { id, name, frequency: args.frequency, streak: 0, bestStreak: 0, history: {},
-        ...(args.timeOfDay ? { timeOfDay: args.timeOfDay } : {}), ...(args.description ? { description: args.description.trim() } : {}) } };
+        ...(args.timeOfDay ? { timeOfDay: args.timeOfDay } : {}), ...(args.minutes ? { minutes: args.minutes } : {}), ...(args.description ? { description: args.description.trim() } : {}) } };
     }
     case "create_tracker_item": {
       const stages = args.kind === "leetcode" ? PROBLEM_STAGES : APPLICATION_STAGES;
@@ -1443,6 +1550,39 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       const item = findTracker(state, args.trackerId);
       return { type: "tracker", action: name, expected: item, record: item, remove: true };
     }
+    case "save_day_plan": {
+      const date = args.date || today, record = planRecord(state);
+      validDate(date);
+      if (!args.clear && date < today) throw new Error("That day is over. Plan today or a day ahead.");
+      return { type: "plan", action: name, expected: record, record: planRecord(withPlan(state, date, args.clear ? undefined : planFromArgs(state, args, date), today)) };
+    }
+    case "restore_deleted": {
+      const entry = shown.trash(String(args.key));
+      if (!entry) throw new Error("That isn't in the list of deleted things. Call list_deleted first.");
+      if (!canRestore(state, entry)) throw new Error("Its course is gone. Restore the course first.");
+      if (listOf(state, entry.collection).some(r => r.id === entry.id)) throw new Error("It's already back.");
+      const back = listOf(restoreEntry(state, entry, []), entry.collection).find(r => r.id === entry.id)!;
+      return { type: RESTORED_TYPES[entry.collection], action: name, record: back as MutableRecord };
+    }
+    case "restore_note_version": {
+      const note = findIn(state.knowledgeItems, args.noteId, "Note"), version = shown.version(String(args.key));
+      if (!version || version.noteId !== note.id) throw new Error("That version isn't in the list. Call note_versions first.");
+      return { type: "knowledge", action: name, expected: note, record: { ...note, content: version.content, updatedAt: new Date().toISOString() } };
+    }
+    case "update_email_suggestions": {
+      const record = inboxRecord(state);
+      if (args.checking === undefined && !args.handled?.length) throw new Error("Give the handled suggestion IDs, or checking.");
+      const unknown = (args.handled || []).find((x: string) => !record.suggestions.some(s => s.id === x));
+      if (unknown) throw new Error(`No waiting suggestion has the ID ${unknown}.`);
+      return { type: "email", action: name, expected: record, record: { ...record, ...(args.checking !== undefined ? { on: args.checking } : {}), suggestions: args.checking === false ? [] : record.suggestions.filter(s => !args.handled?.includes(s.id)) } };
+    }
+    case "update_planning_settings": {
+      if (!Object.keys(args).length) throw new Error("Supply at least one setting.");
+      for (const f of ["start", "end"]) if (args[f] !== undefined && !isValidTime(args[f])) throw new Error(`${f} must be 24-hour HH:MM.`);
+      const record = planRecord(state), next = { ...planningOf(state), ...args };
+      if (toMinutes(next.end) - toMinutes(next.start) < 60) throw new Error("The day has to end at least an hour after it starts.");
+      return { type: "plan", action: name, expected: record, record: { ...record, planning: normalizePlanning(next) } };
+    }
     case "create_course": {
       const study = studyOf(state);
       const code = args.code?.trim() || "";
@@ -1452,7 +1592,7 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       const workspaceId = (state.workspaces || []).find(w => w.template === "academic")?.id || ACADEMIC_WORKSPACE_ID;
       const now = new Date().toISOString();
       return { type: "course", action: "create_course", record: { id, workspaceId, code, name,
-        ...(args.term ? { term: args.term.trim() } : {}), ...(args.instructor ? { instructor: args.instructor.trim() } : {}), createdAt: now, updatedAt: now } };
+        ...(args.term ? { term: args.term.trim() } : {}), ...(args.instructor ? { instructor: args.instructor.trim() } : {}), ...classArgs(args), createdAt: now, updatedAt: now } };
     }
     case "set_course_grading": {
       const course = studyOf(state).courses.find(c => c.id === args.courseId);
@@ -1651,7 +1791,7 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       const history = { ...h.history };
       if (args.unmarkDate) delete history[args.unmarkDate];
       return { type: "habit", action: name, expected: h, record: syncHabitStreaks({ ...h, history, ...(newName ? { name: newName } : {}), ...(args.frequency ? { frequency: args.frequency } : {}),
-        ...(args.timeOfDay ? { timeOfDay: args.timeOfDay } : {}), ...(args.description !== undefined ? { description: args.description.trim() } : {}) }) };
+        ...(args.timeOfDay ? { timeOfDay: args.timeOfDay } : {}), ...(args.minutes ? { minutes: args.minutes } : {}), ...(args.description !== undefined ? { description: args.description.trim() } : {}) }) };
     }
     case "delete_habit": { const h = findIn(state.habits, args.habitId, "Habit"); return { type: "habit", action: name, expected: h, record: h, remove: true }; }
     case "update_journal_entry": {
@@ -1708,11 +1848,11 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
     case "update_course": {
       const study = studyOf(state);
       const c = findIn(study.courses, args.courseId, "Course");
-      if (![args.newName, args.newCode, args.term, args.instructor].some(v => v !== undefined)) throw new Error("Supply at least one field to update.");
+      if (![args.newName, args.newCode, args.term, args.instructor, args.meetings, args.startsOn, args.endsOn, args.noClass].some(v => v !== undefined)) throw new Error("Supply at least one field to update.");
       const code = args.newCode?.trim();
       if (code && study.courses.some(x => x.id !== c.id && x.code.toLocaleLowerCase() === code.toLocaleLowerCase())) throw new Error("Another course already has that code.");
       return { type: "course", action: name, expected: c, record: { ...c, ...(args.newName ? { name: args.newName.trim() } : {}), ...(code ? { code } : {}),
-        ...(args.term !== undefined ? { term: args.term.trim() } : {}), ...(args.instructor !== undefined ? { instructor: args.instructor.trim() } : {}), updatedAt: new Date().toISOString() } };
+        ...(args.term !== undefined ? { term: args.term.trim() } : {}), ...(args.instructor !== undefined ? { instructor: args.instructor.trim() } : {}), ...classArgs(args), updatedAt: new Date().toISOString() } };
     }
     case "delete_course": {
       const study = studyOf(state);

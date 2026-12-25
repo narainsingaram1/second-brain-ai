@@ -274,10 +274,10 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
     };
     let left = files;
     try {
-      if (!files.length) { const page = await readLink(link!.url, controller.signal, progress); if (!controller.signal.aborted) keep(page); }
+      if (!files.length) { const page = await readLink(link!.url, controller.signal, progress, openRouterKey); if (!controller.signal.aborted) keep(page); }
       for (const file of files) {
         progress(`Reading ${file.name}…`);
-        const read = await readFile(file, progress);
+        const read = await readFile(file, progress, { apiKey: openRouterKey, signal: controller.signal });
         if (controller.signal.aborted) return;
         keep(read);
         left = left.filter((f) => f !== file);

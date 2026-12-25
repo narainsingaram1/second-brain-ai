@@ -140,15 +140,18 @@ export async function finishGoogleConnect(): Promise<string | null> {
 }
 
 const eventCache = new Map<string, Promise<GoogleCalendarEvent[]>>();
-/** Google Calendar events between two dates, cached for this page session. Empty when not connected. */
-export function googleEvents(from: string, to: string, refresh = false): Promise<GoogleCalendarEvent[]> {
+/** Google Calendar events between two dates, cached for this page session. Empty when not connected or unavailable. */
+export const googleEvents = (from: string, to: string, refresh = false): Promise<GoogleCalendarEvent[]> => loadGoogleEvents(from, to, refresh).catch(() => []);
+/** The same, but says when Google couldn't be reached, for when a missing event matters. */
+export function loadGoogleEvents(from: string, to: string, refresh = false): Promise<GoogleCalendarEvent[]> {
   const key = `${from}|${to}`;
   if (refresh) eventCache.delete(key);
   let pending = eventCache.get(key);
   if (!pending) {
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     pending = apiJson<{ events: GoogleCalendarEvent[] }>(`/api/google?action=events&from=${from}&to=${to}&timeZone=${encodeURIComponent(timeZone)}`)
-      .then(r => r.events || []).catch(() => { eventCache.delete(key); return []; });
+      .then(r => r.events || []);
+    pending.catch(() => eventCache.delete(key));
     eventCache.set(key, pending);
   }
   return pending;

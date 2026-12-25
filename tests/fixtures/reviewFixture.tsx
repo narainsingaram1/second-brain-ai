@@ -1,10 +1,14 @@
 // Manual QA surface for learning (questions, explain it back, daily review, weak spots, weekly synthesis) and quick
 // capture: synthetic data, no provider requests. ?fail makes AI calls and page reads fail, ?note starts on the note,
-// ?capture on quick capture, ?dark is dark mode.
-import { useState } from "react";
+// ?capture on quick capture, ?plan fills the day for Plan my day, ?dark is dark mode.
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatWorkspace } from "../../src/components/ChatWorkspace";
 import { UniversalQuickCapture } from "../../src/components/UniversalQuickCapture";
+import { RecentlyDeleted } from "../../src/components/RecentlyDeleted";
+import { TaskModal } from "../../src/components/TaskModal";
+import { CourseEditor } from "../../src/components/academic/AcademicWorkspace";
+import { watchChanges } from "../../src/services/localHistory";
 import { NoteEditor } from "../../src/components/NoteEditor";
 import type { BrainConversation } from "../../src/hooks/useBrainConversation";
 import type { BrainState } from "../../src/types";
@@ -18,11 +22,23 @@ import "../../src/academic.css";
 import "../../src/workspaces.css";
 import "../../src/forms.css";
 import "../../src/mobile.css";
+import "../../src/settings.css";
+import "../../src/taskMatrix.css";
+import "../../src/note-editor.css";
+import "../../src/notes.css";
 
 const params = new URLSearchParams(location.search);
+// ?at=07:30 makes it that time of day.
+if (params.get("at")) {
+  const Real = Date, [h, m] = params.get("at")!.split(":").map(Number), start = new Real(), wanted = new Real(); wanted.setHours(h, m, 0, 0);
+  const offset = wanted.getTime() - start.getTime();
+  window.Date = class extends Real { constructor(...args: any[]) { if (args.length) super(...(args as [])); else super(Real.now() + offset); } static now() { return Real.now() + offset; } } as DateConstructor;
+}
 document.documentElement.classList.toggle("dark", params.has("dark"));
 const SYNTHESIS = "## What this week was about\nHow systems decide what matters: attention scores in models, and cues in habits [N1].\n\n## Connections\n- Attention weighs inputs the way a cue filters behavior [N1, N2].\n- Sleep decides which of those get kept [N3].\n\n## Still unclear\n- Why scores are scaled before softmax [N1].";
 const answer = (body: string) => body.includes("checking the explanation") ? { verdict: "partial", solid: ["Every token can look at every other token."], gaps: [{ missed: "You left out why the scores are divided by the square root of the key size.", correct: "Without scaling, large dot products push softmax into regions with tiny gradients.", question: "Why are attention scores scaled before softmax?" }] }
+  : body.includes("changes for a scheduler") ? { pin: [{ title: "Coffee with Sam", start: "20:00", minutes: 45 }], reply: "Added coffee with Sam at 8 PM." }
+  : body.includes("Estimate how many minutes") ? { minutes: { 1: 15, 2: 60 } }
   : body.includes("keeps missing a review question") ? { cards: [{ front: "What is a cue?", back: "The trigger that starts a habit." }, { front: "What does repeating a habit prove to you?", back: "What kind of person you are." }] } : null;
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   await new Promise((r) => setTimeout(r, 900));
@@ -55,12 +71,36 @@ const initial = {
   study: { courses: [{ id: "c1", workspaceId: "w", code: "CS 2110", name: "Computer Organization", createdAt: now, updatedAt: now }], folders: [], documents: [], quizzes: [],
     decks: [{ id: "d1", courseId: "c1", title: "Lab 19", sourceDocIds: [], createdAt: now, updatedAt: now, cards: [newCard("What does this print?\n\n```c\nchar c = 65;\nprintf(\"%d\", c);\n```", "`65`. A char is promoted to int.")] }] },
 } as unknown as BrainState;
+// ?email has things waiting from email; the first note has been filed; ?view=deleted, course or task opens those.
+initial.knowledgeItems[0].filing = { at: now, status: "suggested", folderId: "f1", tags: ["machine-learning"], related: [{ id: "n2", kind: "contradicts", why: "That note says cues decide what gets attention; this one says learned scores do." }] };
+initial.noteFolders = [{ id: "f0", name: "School", parentId: null, createdAt: now }, { id: "f1", name: "Machine learning", parentId: "f0", createdAt: now }];
+if (params.has("email")) initial.preferences = { emailInbox: { on: true, seen: [], checkedAt: now, suggestions: [
+  { id: "m1:0", emailId: "m1", threadId: "t1", from: "Prof. Lee", subject: "CS 2110 regrades", kind: "task", title: "Send Prof. Lee the regrade request", date: today, startTime: "17:00", estimate: 15, quote: "Please send your regrade request by 5 PM today." },
+  { id: "m2:0", emailId: "m2", threadId: "t2", from: "Career Center", subject: "Your mock interview", kind: "event", title: "Mock interview", date: today, startTime: "14:00", endTime: "14:45", quote: "Your mock interview is confirmed for 2:00 PM." }] } };
+// A full day to plan: classes, an event, habits, a training day and more work than fits.
+if (params.has("plan")) {
+  const d = new Date().getDay(), all = [0, 1, 2, 3, 4, 5, 6], inDays = (n: number) => { const x = new Date(); x.setDate(x.getDate() + n); return getLocalDateString(x); };
+  const task = (id: string, title: string, over = {}) => ({ id, title, dueDate: today, priority: "high", section: "Academic", subsection: "General", status: "not_started", completed: false, ...over });
+  Object.assign(initial, {
+    tasks: [task("t1", "CS 2110 homework 5", { estimate: 120 }), task("t2", "Email advisor about spring courses"), task("t3", "History essay draft", { dueDate: inDays(4), estimate: 360, priority: "medium" }), task("t4", "Read chapter 7", { dueDate: inDays(1), repeat: { every: "week", days: [d] } })],
+    habits: [["h1", "Meditate", "morning", 10], ["h2", "Gym", "afternoon", 60], ["h3", "Read before bed", "evening", 20]].map(([id, name, timeOfDay, minutes]) => ({ id, name, timeOfDay, minutes, frequency: "daily", streak: 0, bestStreak: 0, history: {} })),
+    workoutPlans: [{ id: "wp", name: "PPL", active: true, createdAt: now, updatedAt: now, days: [{ id: "wd", name: "Push", weekdays: all, exercises: [] }] }],
+    events: [{ id: "e1", title: "Career fair", kind: "event", date: today, startTime: "15:00", endTime: "16:30", location: "Exhibition Hall", createdAt: now, updatedAt: now }],
+    preferences: { planning: { start: "00:00", end: "23:55" } },
+  });
+  initial.study!.courses = [{ ...initial.study!.courses[0], meetings: [{ days: all, start: "09:30", end: "10:45", kind: "Lecture", location: "Howey L3" }, { days: all, start: "12:30", end: "13:45", kind: "Lab" }] }, { ...initial.study!.courses[0], id: "c2", code: "MATH 2550", name: "Multivariable Calculus" }];
+}
 const conversation = { busy: false, run: async () => {}, stop() {}, addCardTasks() {}, setCardState() {}, changeFromCard() {}, decideApproval() {} } as unknown as BrainConversation;
 
 function Fixture() {
   const [state, setState] = useState(initial);
   const [view, setView] = useState(params.has("note") ? "note" : "home");
   (window as unknown as { fx: BrainState }).fx = state;
+  const before = useRef(state);
+  useEffect(() => { watchChanges(before.current, state); before.current = state; }, [state]);
+  if (params.get("view") === "deleted") return <div style={{ maxWidth: 640, margin: "24px auto" }}><button type="button" onClick={() => setState((s) => ({ ...s, study: { courses: [], folders: [], documents: [], decks: [], quizzes: [] }, knowledgeItems: s.knowledgeItems.slice(1) }))}>Delete some</button><RecentlyDeleted state={state} onChange={setState} /></div>;
+  if (params.get("view") === "course") return <CourseEditor course={state.study!.courses[0]} workspaceId="w" onClose={() => {}} onSave={(course) => setState((s) => ({ ...s, study: { ...s.study!, courses: [course] } }))} />;
+  if (params.get("view") === "task") return <TaskModal isOpen task={null} sections={state.sections} subsections={state.subsections} onClose={() => {}} onSave={(task) => setState((s) => ({ ...s, tasks: [task, ...s.tasks] }))} />;
   if (params.has("capture")) return <UniversalQuickCapture isOpen onClose={() => {}} brainState={state} onAddTask={() => {}} onAddJournal={() => {}} onAddHabit={() => {}} openRouterKey=""
     onAddKnowledge={(note) => setState((prev) => ({ ...prev, knowledgeItems: [note, ...prev.knowledgeItems] }))} />;
   return <div style={{ height: "100dvh", overflow: "auto", background: "var(--workspace-canvas)" }}>

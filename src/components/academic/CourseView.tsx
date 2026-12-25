@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useActiveTabInView } from "../../hooks/useActiveTabInView";
 import { ArrowLeft, CalendarClock, CheckSquare, FileText, GraduationCap, Layers, ListChecks, MessageCircle, Settings2, Trash2 } from "lucide-react";
 import type { Course } from "../../types";
+import { formatTime } from "../../utils/events";
+import { DAY_LETTERS } from "../../utils/repeat";
 import { getLocalDateString } from "../../utils/habitStreaks";
 import { courseLabel, courseTasks, dueCards, removeCourse, studyOf } from "../../utils/study";
 import { deleteDocumentTexts } from "../../services/studyDocuments";
@@ -56,7 +58,8 @@ export function CourseView({ state, course, onChange, onAsk, taskActions, onBack
           <div>
             {course.code && <span className="ac-course-code">{course.code}</span>}
             <h2>{course.name}</h2>
-            <p>{[course.term, course.instructor].filter(Boolean).join(" · ")}</p>
+            <p>{[course.term, course.instructor, ...(course.meetings || []).map((m) => `${m.kind ? `${m.kind} ` : ""}${m.days.map((d) => DAY_LETTERS[d]).join("")} ${formatTime(m.start)}–${formatTime(m.end)}`)].filter(Boolean).join(" · ")}
+              {!course.meetings?.length && <button type="button" className="ac-inline-link" onClick={onEdit}>Add class times</button>}</p>
           </div>
           <div className="ac-actions">
             <button className="ws-button ws-secondary" onClick={() => onAsk(`Let's study ${courseLabel(course)}. Look through my course materials and give me a quick map of the key topics, then suggest what I should review first.`)}>

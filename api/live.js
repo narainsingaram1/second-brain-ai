@@ -704,11 +704,36 @@ function supabaseAdminStore(url, anonKey, serviceKey, jwtSecret = "") {
 			return (await allRows("list linked accounts", (from, to) => links().select(LINK_COLUMNS).not("chat_id", "is", null).or("brief_enabled.eq.true,alerts_enabled.eq.true").order("user_id").range(from, to))).map((r) => account(r));
 		},
 		async reminderData(userId) {
-			const { data } = check(await admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false).in("collection", ["tasks", "events"]), "read reminders");
+			const { data } = check(await admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false).in("collection", [
+				"tasks",
+				"events",
+				"study.courses"
+			]), "read reminders");
 			const of = (collection) => (data || []).filter((r) => r.collection === collection).map((r) => r.data);
 			return {
 				tasks: of("tasks"),
-				events: of("events")
+				events: of("events"),
+				courses: of("study.courses")
+			};
+		},
+		async reviewData(userId) {
+			const rows = await allRows("read reviews", (from, to) => admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false).in("collection", [
+				"knowledgeItems",
+				"study.courses",
+				"study.decks",
+				"trackerItems"
+			]).order("collection").order("id").range(from, to));
+			const of = (collection) => rows.filter((r) => r.collection === collection).map((r) => r.data);
+			return {
+				knowledgeItems: of("knowledgeItems"),
+				trackerItems: of("trackerItems"),
+				study: {
+					courses: of("study.courses"),
+					folders: [],
+					documents: [],
+					decks: of("study.decks"),
+					quizzes: []
+				}
 			};
 		},
 		async claimNotification(userId, key, body) {

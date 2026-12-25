@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, CalendarDays, Clock, MapPin, Pencil, Plus, RefreshCw, Search, Users } from "lucide-react";
-import type { CalendarEvent, EventKind } from "../types";
+import type { CalendarEvent, EventKind, StudyState } from "../types";
+import { classesOn } from "../utils/repeat";
 import { EVENT_KINDS, eventTimeLabel, safeEventLink, sortEvents } from "../utils/events";
 import { getLocalDateString } from "../utils/habitStreaks";
 import { googleEvents, serverFeatures, type GoogleCalendarEvent } from "../services/serverApi";
@@ -19,7 +20,8 @@ const shiftDay = (date: string, days: number) => {
 };
 const fullDate = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric", year: "numeric" });
 
-export function EventsView({ events, onAddEvent, onEditEvent }: {
+export function EventsView({ events, study, onAddEvent, onEditEvent }: {
+  study?: StudyState;
   events: CalendarEvent[]; onAddEvent: (date?: string) => void; onEditEvent: (event: CalendarEvent) => void;
 }) {
   const [period, setPeriod] = useState<Period>("upcoming");
@@ -50,6 +52,12 @@ export function EventsView({ events, onAddEvent, onEditEvent }: {
     ...events.map(event => ({ ...event, id: `local:${event.id}`, people: event.attendees?.join(", ") || "", original: event })),
     ...remote.map(event => ({ ...event, id: `google:${event.id}`, kind: "google" as const, people: event.attendees ? `${event.attendees} attendee${event.attendees === 1 ? "" : "s"}` : "" })),
   ];
+  // Classes repeat every week, so only the next two weeks are listed.
+  if (period !== "past") for (let i = 0; i < (period === "today" ? 1 : 14); i++) {
+    const date = shiftDay(today, i);
+    for (const c of classesOn({ study }, date)) if (!all.some(e => e.date === date && e.startTime === c.start && [c.code, c.name].some(n => n && e.title.toLocaleLowerCase().includes(n.toLocaleLowerCase()))))
+      all.push({ id: `${c.id}:${date}`, title: c.title, date, startTime: c.start, endTime: c.end, location: c.location, people: "", kind: "class" });
+  }
   const query = search.trim().toLocaleLowerCase();
   const visible = sortEvents(all.filter(event => {
     const end = event.endDate || event.date;

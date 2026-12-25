@@ -1,4 +1,6 @@
-import type { CalendarEvent, Task } from "../../src/types";
+import type { CalendarEvent, Course, StudyState, Task } from "../../src/types";
+import { classesOn } from "../../src/utils/repeat";
+import { reviewSummary } from "../../src/utils/review";
 import { formatTime } from "../../src/utils/events";
 import type { AdminStore, TelegramAccount } from "./admin";
 import type { TelegramClient } from "./telegram";
@@ -38,8 +40,10 @@ function list(title: string, lines: string[]) {
   return `${title}\n${lines.slice(0, BRIEF_ITEMS).map(l => `• ${l}`).join("\n")}${lines.length > BRIEF_ITEMS ? `\n• and ${lines.length - BRIEF_ITEMS} more` : ""}`;
 }
 
+/** What the morning brief adds when it is known: classes that day, and how much is due for review. */
+export interface BriefExtras { courses?: Course[]; review?: string }
 /** What should go out right now. Plain rules over the user's own records, so reminders cost no AI usage. */
-export function dueReminders(tasks: Task[], events: CalendarEvent[], prefs: ReminderPrefs, now: Date): Reminder[] {
+export function dueReminders(tasks: Task[], events: CalendarEvent[], prefs: ReminderPrefs, now: Date, more: BriefExtras = {}): Reminder[] {
   const clock = localClock(now, prefs.timeZone);
   const open = tasks.filter(t => isOpen(t) && t.dueDate);
   const reminders: Reminder[] = [];
@@ -50,7 +54,9 @@ export function dueReminders(tasks: Task[], events: CalendarEvent[], prefs: Remi
     const sections = [
       list("Due today", today.map(t => t.dueTime ? `${t.title} (${formatTime(t.dueTime)})` : t.title)),
       list("Overdue", overdue.map(t => `${t.title} (${shortDate(t.dueDate)})`)),
+      list("Classes", classesOn({ study: { courses: more.courses || [] } as unknown as StudyState }, clock.date).map(c => `${c.title}, ${formatTime(c.start)}${c.location ? ` at ${c.location}` : ""}`)),
       list("On your calendar", todayEvents.map(e => e.startTime ? `${e.title}, ${formatTime(e.startTime)}` : e.title)),
+      more.review ? `To review\n• ${more.review}. Reply "quiz me" to do it here.` : "",
     ].filter(Boolean);
     reminders.push({ key: `brief:${clock.date}`, brief: true, text: sections.length ? `Good morning. Here's your day.\n\n${sections.join("\n\n")}` : "Good morning. Nothing due today and nothing overdue." });
   }
@@ -75,8 +81,13 @@ export async function runReminders(telegram: TelegramClient, admin: AdminStore, 
   let sent = 0;
   for (const account of accounts) {
     try {
-      const { tasks, events } = await admin.reminderData(account.userId);
-      const due = dueReminders(tasks, events, account, now);
+      const { tasks, events, courses } = await admin.reminderData(account.userId);
+      let due = dueReminders(tasks, events, account, now, { courses });
+      if (due.some(r => r.brief) && admin.reviewData) {
+        // Read only in the hour the brief goes out: notes are the largest thing an account holds.
+        const review = await admin.reviewData(account.userId).then(state => reviewSummary(state, localClock(now, account.timeZone).date).label).catch(() => "");
+        if (review) due = dueReminders(tasks, events, account, now, { courses, review });
+      }
       if (!due.length) continue;
       let alertsLeft = ALERTS_PER_DAY - await admin.countNotifications(account.userId, new Date(now.getTime() - 86_400_000).toISOString());
       for (const reminder of due) {

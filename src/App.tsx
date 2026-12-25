@@ -11,6 +11,9 @@ import { loadCachedState, loadInitialState, persistLatestBrainState, writeEmerge
 import { rebaseEdits } from "./utils/rebaseEdits";
 import { initAuth } from "./services/auth";
 import { syncHabitStreaks, getLocalDateString } from "./utils/habitStreaks";
+import { tidyHistory, watchChanges } from "./services/localHistory";
+import { withInbox } from "./utils/emailInbox";
+import { rollRepeats } from "./utils/repeat";
 import { normalizeTask, setTaskStatus, toggleTaskCompleted } from "./utils/taskState";
 import { ChatWorkspace } from "./components/ChatWorkspace";
 import { Sidebar } from "./components/Sidebar";
@@ -86,6 +89,8 @@ const HabitModal = lazy(() => import("./components/HabitModal").then(m => ({ def
 const KnowledgeModal = lazy(() => import("./components/KnowledgeModal").then(m => ({ default: m.KnowledgeModal })));
 const ManagedAccountModal = lazy(() => import("./components/ManagedAccountModal").then(m => ({ default: m.ManagedAccountModal })));
 const AuthModal = lazy(() => import("./components/AuthModal").then(m => ({ default: m.AuthModal })));
+const RecentlyDeleted = lazy(() => import("./components/RecentlyDeleted").then(m => ({ default: m.RecentlyDeleted })));
+const NoteFiler = lazy(() => import("./components/NoteFiler").then(m => ({ default: m.NoteFiler })));
 const BrowserCaptures = lazy(() => import("./components/BrowserCaptures").then(m => ({ default: m.BrowserCaptures })));
 const UniversalQuickCapture = lazy(() => import("./components/UniversalQuickCapture").then(m => ({ default: m.UniversalQuickCapture })));
 const SemanticMemoryVaultModal = lazy(() => import("./components/SemanticMemoryVaultModal").then(m => ({ default: m.SemanticMemoryVaultModal })));
@@ -977,6 +982,20 @@ export const App: React.FC = () => {
       };
     });
   }, [recordMutation]);
+  // Keeps what was deleted, and what notes said before, on this device, whoever or whatever changed them.
+  const lastWatched = useRef<BrainState | null>(null);
+  useEffect(() => {
+    const before = lastWatched.current;
+    lastWatched.current = state;
+    if (before && state) watchChanges(before, state);
+  }, [state]);
+  useEffect(() => { const timer = setTimeout(() => void tidyHistory(), 20_000); return () => clearTimeout(timer); }, []);
+  // Finishing a repeating task brings up its next one, wherever it was finished (a list, chat, another device).
+  const openTasks = state?.tasks;
+  useEffect(() => {
+    if (!openTasks || rollRepeats(openTasks) === openTasks) return;
+    setState((prev) => { const tasks = prev && rollRepeats(prev.tasks); return prev && tasks !== prev.tasks ? { ...prev, tasks: tasks! } : prev; });
+  }, [openTasks]);
   const handleToggleTask = useCallback((taskId: string) => {
     const taskObj = latestSaveState.current?.tasks.find((t) => t.id === taskId);
     if (taskObj) {
@@ -1634,7 +1653,7 @@ export const App: React.FC = () => {
           )}
           {tab === "routines" && <RoutinesView state={state} onChange={update => setState(prev => prev ? update(prev) : prev)} />}
           {tab === "events" && (
-            <EventsView events={state.events || []} onAddEvent={openNewEvent} onEditEvent={openEditEvent} />
+            <EventsView events={state.events || []} study={state.study} onAddEvent={openNewEvent} onEditEvent={openEditEvent} />
           )}
           {tab === "tasks" && (
             <TaskMatrixView
@@ -1729,6 +1748,11 @@ export const App: React.FC = () => {
               onSetTheme={handleSetTheme}
               askBeforeChanges={!!state.preferences?.askBeforeChanges}
               onAskBeforeChanges={value => setState(prev => prev ? { ...prev, preferences: { ...prev.preferences, askBeforeChanges: value } } : prev)}
+              deletedItems={<Suspense fallback={null}><RecentlyDeleted state={state} onChange={updateState} /></Suspense>}
+              emailChecking={!!state.preferences?.emailInbox?.on}
+              onEmailChecking={on => setState(prev => prev ? withInbox(prev, inbox => ({ ...inbox, on, suggestions: on ? inbox.suggestions : [] })) : prev)}
+              noteFiling={state.preferences?.noteFiling}
+              onNoteFiling={value => setState(prev => prev ? { ...prev, preferences: { ...prev.preferences, noteFiling: value } } : prev)}
               onOpenMemory={() => { setSelectedMemoryId(undefined); setIsMemoryOpen(true); }}
               onExportBackup={handleExportBackup}
               workspaceControls={cloudEnabled ? <Suspense fallback={null}><CloudControls state={state} onImport={setState} /></Suspense> : undefined}
@@ -1977,7 +2001,7 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {!hydrating && <Suspense fallback={null}><BrowserCaptures notes={state.knowledgeItems} onSave={handleSaveKnowledge} /></Suspense>}
+      {!hydrating && <Suspense fallback={null}><BrowserCaptures notes={state.knowledgeItems} apiKey={state.openRouterKey} onSave={handleSaveKnowledge} /><NoteFiler state={state} onChange={updateState} /></Suspense>}
 
       {/* Modals */}
       {isQuickCaptureOpen && (

@@ -28,7 +28,7 @@ export interface ExtractedDocument {
   /** Pages or slides whose visuals were transcribed. */
   visualPages: number;
 }
-export interface ExtractOptions { apiKey?: string; visionModel?: string; progress?: (s: string) => void; signal?: AbortSignal }
+export interface ExtractOptions { apiKey?: string; visionModel?: string; progress?: (s: string) => void; signal?: AbortSignal; /** Fewer pages read from images than the usual limit. */ maxVisualPages?: number }
 
 const decode = (s: string) => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&amp;/g, "&");
@@ -170,7 +170,7 @@ export async function pdfText(data: ArrayBuffer, options: ExtractOptions = {}) {
       length += text.length;
       page.cleanup();
     }
-    const visual = pages.filter((p) => p.visual).slice(0, MAX_VISUAL_PAGES);
+    const visual = pages.filter((p) => p.visual).slice(0, options.maxVisualPages ?? MAX_VISUAL_PAGES);
     const read = new Map<number, string>();
     let done = 0;
     await pool(visual, VISION_CONCURRENCY, async (p) => {

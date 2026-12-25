@@ -97,6 +97,16 @@ globalThis.__synapseCapture = what => {
   }
   const finish = text => ({ ...base, text: text.slice(0, MAX), ...(text.length > MAX ? { truncated: true } : {}) });
 
+  // A video: its description, and the transcript when the person has it open on the page.
+  if (what === "page" && /(^|\.)youtube\.com$/.test(location.hostname) && location.pathname === "/watch") {
+    const said = [...document.querySelectorAll("ytd-transcript-segment-renderer .segment-text, transcript-segment-view-model .yt-core-attributed-string")].map(el => clean(el.textContent || "").trim()).filter(Boolean);
+    const about = clean(document.querySelector("#description-inline-expander, #description")?.innerText || "").trim(), by = clean(document.querySelector("#owner #channel-name, ytd-channel-name")?.innerText || "").trim();
+    // Captions come as fragments a few words long: join them into paragraphs that can be read.
+    const paragraphs = [];
+    for (const line of said) { const last = paragraphs.length - 1; if (last >= 0 && (paragraphs[last].length < 400 || !/[.!?]["']?$/.test(paragraphs[last]) && paragraphs[last].length < 900)) paragraphs[last] += ` ${line}`; else paragraphs.push(line); }
+    const text = [by && `By ${escape(by)}`, about && `## About\n\n${escape(about)}`, paragraphs.length && `## Transcript\n\n${paragraphs.map(escape).join("\n\n")}`].filter(Boolean).join("\n\n");
+    return { ...finish(text), url: `https://www.youtube.com/watch?v=${new URLSearchParams(location.search).get("v") || ""}`, title: base.title.replace(/ - YouTube$/, ""), ...(said.length ? {} : { noTranscript: true }) };
+  }
   if (what === "selection") {
     const picked = getSelection();
     if (!picked?.rangeCount || !picked.toString().trim()) return { ...base, text: "" };
