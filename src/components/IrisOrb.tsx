@@ -25,6 +25,7 @@ interface IrisOrbProps {
 const ROOM = 2.4;
 /** The full entrance plays once each time the app opens. Coming back to Home gets a short one. */
 let introduced = false;
+export const orbIntroduced = () => introduced;
 const GATHER_SECONDS = { first: 1.7, again: 0.8 };
 
 const MOTION: Record<IrisOrbPhase, { speed: number; intensity: number; pulse: number }> = {

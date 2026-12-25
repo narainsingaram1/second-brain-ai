@@ -446,6 +446,15 @@
   background: rgb(255 255 255 / 0.048);
   border-color: rgb(255 255 255 / 0.18);
 }
+/* Home's stars pass behind the cards and the message box, never through them: the same tints, made solid. */
+.home-stars { position: fixed; pointer-events: none; }
+.is-welcome .chat-composer-dock { background: none; }
+.dark .is-welcome {
+  --iris-surface-flat: color-mix(in srgb, #fff 2.2%, var(--workspace-canvas));
+  --iris-surface-hover: color-mix(in srgb, #fff 4.5%, var(--workspace-canvas));
+}
+.dark .is-welcome .chat-composer { background: color-mix(in srgb, #fff 3.5%, var(--workspace-canvas)); }
+.dark .is-welcome .chat-composer:focus-within { background: color-mix(in srgb, #fff 4.8%, var(--workspace-canvas)); }
 .chat-composer textarea {
   min-height: 26px;
   max-height: 196px;

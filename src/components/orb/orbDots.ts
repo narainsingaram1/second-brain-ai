@@ -47,7 +47,7 @@ export interface DotRenderer {
 }
 
 /** A repeatable 0..1 value for dot `i`, so the scatter looks the same in every orb. */
-const noise = (i: number) => { const v = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return v - Math.floor(v); };
+export const noise = (i: number) => { const v = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return v - Math.floor(v); };
 
 const built = new Map<number, Float32Array>();
 /** Static per-dot data, built once and shared by every orb. */
@@ -80,6 +80,7 @@ const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 
 const LIGHT = rgb("#1c1c1e");
 const DARK = rgb("#d4d4d4");
 const DARK_BRIGHT = rgb("#ffffff");
+export const DOT_COLORS = { light: LIGHT, dark: DARK, bright: DARK_BRIGHT };
 
 const VERTEX = `
 attribute vec3 aPos;
@@ -184,7 +185,7 @@ void main() {
   vAlpha = alpha; vBright = bright * uDark; vSize = size;
 }`;
 
-const FRAGMENT = `
+export const DOT_FRAGMENT = `
 precision mediump float;
 uniform vec3 uColor, uBright;
 varying float vAlpha, vBright, vSize;
@@ -196,7 +197,7 @@ void main() {
   gl_FragColor = vec4(mix(uColor, uBright, vBright) * a, a);
 }`;
 
-function compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
+export function compile(gl: WebGLRenderingContext, type: number, source: string): WebGLShader | null {
   const shader = gl.createShader(type);
   if (!shader) return null;
   gl.shaderSource(shader, source);
@@ -222,7 +223,7 @@ export function createGlDots(canvas: HTMLCanvasElement): DotRenderer | null {
 
   const init = (): boolean => {
     const vs = compile(gl, gl.VERTEX_SHADER, VERTEX);
-    const fs = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT);
+    const fs = compile(gl, gl.FRAGMENT_SHADER, DOT_FRAGMENT);
     if (!vs || !fs) return false;
     program = gl.createProgram();
     if (!program) return false;

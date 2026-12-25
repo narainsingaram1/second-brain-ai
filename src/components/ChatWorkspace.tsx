@@ -14,6 +14,7 @@ import { useConversationStarters } from "../hooks/useConversationStarters";
 import type { StarterKind } from "../services/chatSuggestions";
 import { ChatComposer, type ChatComposerHandle } from "./ChatComposer";
 import { IrisOrb } from "./IrisOrb";
+import { HomeStars } from "./HomeStars";
 import { DailyReview } from "./review/DailyReview";
 
 interface ChatWorkspaceProps {
@@ -290,6 +291,7 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
     cardsHandlers, liveReplies, openId, markStreamed]);
 
   return <section className={`chat-workspace ${active ? "is-conversation" : "is-welcome"}`} aria-label="AI conversation">
+    {!active && <HomeStars paused={voiceOpen} />}
     <div className="chat-main">
     <div ref={region} className="chat-message-region">
       <div ref={viewport} className="chat-scroll" data-testid="chat-scroll" tabIndex={0} aria-label={active ? "Conversation messages" : "Welcome"}

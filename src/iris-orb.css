@@ -19,9 +19,10 @@
 .iris-voice-orb[data-lively] .iris-orb-dots { position: absolute; max-width: none; }
 .iris-orb-halo, .iris-orb-ripple { position: absolute; pointer-events: none; }
 .iris-orb-halo {
-  inset: -28%;
+  inset: -42%;
   background:
-    radial-gradient(circle at 47% 46%, var(--iris-orb-light), color-mix(in srgb, var(--iris-orb-light) 34%, transparent) 38%, transparent 66%);
+    radial-gradient(circle closest-side, var(--iris-orb-light), color-mix(in srgb, var(--iris-orb-light) 62%, transparent) 30%,
+      color-mix(in srgb, var(--iris-orb-light) 24%, transparent) 60%, color-mix(in srgb, var(--iris-orb-light) 6%, transparent) 84%, transparent);
   opacity: .78;
   transition: opacity 250ms ease, transform 350ms var(--ease);
   z-index: -1;
