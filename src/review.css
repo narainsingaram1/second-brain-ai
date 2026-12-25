@@ -11,25 +11,19 @@
 .learn-add { display: flex; flex-wrap: wrap; gap: 8px; }
 .learn-hint { margin-right: auto; align-self: center; font-size: 12px; color: var(--workspace-muted); }
 
-.learn-home { display: grid; gap: 8px; width: 100%; max-width: 480px; margin: 24px auto 0; }
-.daily-review {
-  display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 14px; text-align: left;
-  border: 1px solid var(--workspace-line); border-radius: 12px; background: var(--workspace-panel); color: var(--workspace-ink);
-}
-button.daily-review { transition: background 150ms; }
-button.daily-review:hover { background: var(--workspace-hover); }
-.daily-review > svg { flex-shrink: 0; color: var(--workspace-muted); }
-.daily-review > span:not(.daily-review-go) { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
-.daily-review strong { font-size: 14px; font-weight: 500; }
-.daily-review small { font-size: 13px; color: var(--workspace-muted); }
-.daily-review-go { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; }
-.daily-review.is-clear { background: none; }
+/* Home: one line of plain links under the heading. */
+.home-tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 6px; margin-top: 14px; }
+.home-tools > button { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 320px; min-height: 34px; padding: 0 10px; border-radius: 8px; font-size: 14px; color: var(--workspace-muted); transition: color 150ms, background 150ms; }
+.home-tools > button:hover { color: var(--workspace-ink); background: var(--workspace-hover); }
+.home-tools > button.is-current { color: var(--workspace-ink); }
+.home-tools > button svg { flex-shrink: 0; }
+.home-tools > button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.weak-spots { margin-top: 8px; }
-.weak-spots h2 { display: flex; align-items: center; gap: 6px; padding: 0 14px 4px; font-size: 13px; font-weight: 500; color: var(--workspace-muted); }
-.weak-spots button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 14px; border-radius: 10px; text-align: left; color: var(--workspace-ink); transition: background 150ms; }
+.weak-spots { width: 100%; margin-top: 12px; padding-top: 16px; border-top: 1px solid var(--workspace-line); text-align: left; }
+.weak-spots h3 { padding: 0 10px 4px; font-size: 13px; font-weight: 500; color: var(--workspace-muted); }
+.weak-spots button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border-radius: 10px; text-align: left; font-size: 13px; font-weight: 500; color: var(--workspace-ink); transition: background 150ms; }
 .weak-spots button:hover { background: var(--workspace-hover); }
-.weak-spots button > span:first-child { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.weak-spots button > span:first-child { display: flex; flex: 1; flex-direction: column; min-width: 0; font-weight: 400; }
 .weak-spots strong { overflow: hidden; font-size: 14px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .weak-spots small { font-size: 13px; color: var(--workspace-muted); }
 
@@ -98,8 +92,9 @@ button.daily-review:hover { background: var(--workspace-hover); }
 .ws-form-body .email-item > input { padding: 6px 10px; font-size: 15px; font-weight: 500; }
 .email-item blockquote { padding-left: 10px; border-left: 2px solid var(--workspace-line-strong); font-size: 13px; line-height: 1.5; color: var(--workspace-muted); overflow-wrap: anywhere; }
 .email-item a { display: inline-flex; align-items: center; gap: 3px; justify-self: start; font-size: 12px; color: var(--workspace-muted); text-decoration: underline; text-underline-offset: 2px; }
-.email-item > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 13px; }
+.email-item > div { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; }
 .ws-form-body .email-item label { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: 13px; }
-.email-item > div > :nth-last-child(3) { margin-right: auto; }
+.email-item .email-choices { display: flex; gap: 8px; margin-left: auto; }
 .ws-form-body .email-item label input { width: auto; min-height: 34px; padding: 4px 8px; font-size: 13px; }
 .email-off { margin-right: auto; }
+@media (max-width: 640px) { .home-tools { gap: 0; } .home-tools > button { min-height: 40px; padding: 0 7px; gap: 5px; font-size: 13px; } }

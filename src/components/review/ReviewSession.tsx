@@ -3,7 +3,7 @@ import { ArrowUpRight, Check, Loader2, X } from "lucide-react";
 import type { BrainState, Flashcard } from "../../types";
 import { getLocalDateString } from "../../utils/habitStreaks";
 import { noteMaterial, simplifyCard } from "../../services/studyAI";
-import { isStuckCard, type WeakSpot } from "../../utils/weakSpots";
+import { isStuckCard, weakSpots, type WeakSpot } from "../../utils/weakSpots";
 import { applyReview, dueReviews, replaceCard, sessionOf, weakItems, type ReviewItem } from "../../utils/review";
 import { reviewCard, type Grade } from "../../utils/study";
 import { CAREER_WORKSPACE_ID, field, reviewDaysForConfidence, safeTrackerUrl } from "../../utils/workspaces";
@@ -24,11 +24,13 @@ const PRACTICE: typeof GRADES = [{ grade: "again", label: "Missed it" }, { grade
  * One sitting of the daily review: note questions and course cards first, then LeetCode problems.
  * With `practice`, extra practice on one weak spot instead, due or not.
  */
-export default function ReviewSession({ state, onChange, onClose, practice }: {
+export default function ReviewSession({ state, onChange, onClose, practice, onPractice }: {
   state: BrainState;
   onChange: (update: (state: BrainState) => BrainState) => void;
   onClose: () => void;
   practice?: WeakSpot;
+  /** Works on one weak spot, offered once the review is done. */
+  onPractice?: (spot: WeakSpot) => void;
 }) {
   const source = () => (practice ? weakItems(state, undefined, practice.key) : dueReviews(state));
   // The queue is fixed when a sitting starts; missed cards return later in it.
@@ -124,6 +126,7 @@ export default function ReviewSession({ state, onChange, onClose, practice }: {
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  const spots = !item && !waiting && !practice && onPractice ? weakSpots(state).slice(0, 3) : [];
   const splitting = item && split?.key === item.key ? split : null;
   const today = getLocalDateString();
   const settings = item?.kind === "problem" ? state.workspaces?.find((w) => w.id === (item.problem.workspaceId || CAREER_WORKSPACE_ID))?.reviewSettings : undefined;
@@ -148,8 +151,10 @@ export default function ReviewSession({ state, onChange, onClose, practice }: {
           {!item ? (
             <div className="review-done">
               <Check size={22} />
-              <h2>{practice ? "Practice done" : waiting ? "Good stopping point" : "That's today's review"}</h2>
-              <p>{done ? `You reviewed ${done}. ` : ""}{waiting ? `${waiting} more ${waiting === 1 ? "is" : "are"} due if you have time.` : practice ? "These still come back in your daily review." : "Everything will come back when it's due."}</p>
+              <h2>{practice ? "Practice done" : waiting ? "Good stopping point" : done ? "That's today's review" : skipped.size ? "Done for today" : "Nothing due today"}</h2>
+              <p>{done ? `You reviewed ${done}. ` : ""}{waiting ? `${waiting} more ${waiting === 1 ? "is" : "are"} due if you have time.` : practice ? "These still come back in your daily review." : done ? "Everything will come back when it's due." : ""}</p>
+              {spots.length > 0 && <section className="weak-spots" aria-label="Worth another look"><h3>Worth another look</h3>
+                <ul>{spots.map((s) => <li key={s.key}><button type="button" onClick={() => onPractice!(s)}><span><strong>{s.title}</strong><small>{s.reason}</small></span><span>{s.cardIds.length ? "Practice" : "Open"}</span></button></li>)}</ul></section>}
             </div>
           ) : item.kind === "problem" ? (
             <div className="review-question">
