@@ -18,14 +18,6 @@ const keep = (e: React.MouseEvent) => e.preventDefault(); // Buttons never take 
 const saved = (key: string, fallback: string) => { try { return localStorage.getItem(`synapse.notes.${key}`) || fallback; } catch { return fallback; } };
 const save = (key: string, value: string) => { try { localStorage.setItem(`synapse.notes.${key}`, value); } catch { /* storage unavailable */ } };
 
-/** The part of the screen menus can use. On a phone that ends at the typing bar, which sits on top of the keyboard. */
-const menuArea = () => {
-  const view = window.visualViewport;
-  if (!view || !document.documentElement.classList.contains("is-phone")) return { top: 0, bottom: innerHeight, phone: false };
-  const bar = document.querySelector(".note-typing-bar")?.getBoundingClientRect();
-  return { top: view.offsetTop, bottom: bar ? bar.top : view.offsetTop + view.height, phone: true };
-};
-
 /** A menu or small form beside its button, drawn above everything so nothing can cut it off. */
 function Popover({ pop, onClose, label, className = "", children }: { pop: Pop; onClose: () => void; label: string; className?: string; children: React.ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -35,12 +27,12 @@ function Popover({ pop, onClose, label, className = "", children }: { pop: Pop; 
     const place = () => {
       const el = ref.current;
       if (!el) return;
+      // On a phone the stylesheet puts it on top of the typing bar, which moves with the keyboard.
+      if (document.documentElement.classList.contains("is-phone")) { el.style.top = el.style.left = ""; return; }
       const at = pop.anchor();
-      const area = menuArea();
-      if (area.phone) el.style.maxHeight = `${area.bottom - area.top - 16}px`;
       const { offsetWidth: w, offsetHeight: h } = el;
       const below = at.bottom + 6;
-      const top = below + h <= area.bottom - 8 ? below : at.top - h - 6 >= area.top + 8 ? at.top - h - 6 : Math.max(area.top + 8, area.bottom - h - 8);
+      const top = below + h <= innerHeight - 8 ? below : at.top - h - 6 >= 8 ? at.top - h - 6 : Math.max(8, innerHeight - h - 8);
       el.style.top = `${top}px`;
       el.style.left = `${Math.max(8, Math.min(at.left, innerWidth - w - 8))}px`;
     };
@@ -49,8 +41,7 @@ function Popover({ pop, onClose, label, className = "", children }: { pop: Pop; 
     if (ref.current) resized.observe(ref.current);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
-    window.visualViewport?.addEventListener("resize", place);
-    return () => { resized.disconnect(); window.visualViewport?.removeEventListener("resize", place); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+    return () => { resized.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
   }, [pop]);
   useEffect(() => {
     const onDown = (e: PointerEvent) => {

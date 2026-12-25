@@ -2,8 +2,8 @@ import React, { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useDragToClose } from "./MobileTabBar";
 
-/** A bottom sheet for the phone layout: drag it down, tap outside, or tap Done to close. */
-export function PhoneSheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
+/** A bottom sheet for the phone layout: drag it down, tap outside, or tap Done to close. Pass "Cancel" where closing leaves things as they were. */
+export function PhoneSheet({ title, closeLabel = "Done", onClose, children }: { title: string; closeLabel?: string; onClose: () => void; children: React.ReactNode }) {
   const sheet = useDragToClose(onClose);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -18,7 +18,7 @@ export function PhoneSheet({ title, onClose, children }: { title: string; onClos
         <div className="msheet-grabber" aria-hidden="true" />
         <div className="msheet-header">
           <h2>{title}</h2>
-          <button type="button" className="msheet-done" onClick={sheet.close}>Done</button>
+          <button type="button" className="msheet-done" onClick={sheet.close}>{closeLabel}</button>
         </div>
         <div className="msheet-scroll">{children}</div>
       </div>

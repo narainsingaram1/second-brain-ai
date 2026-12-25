@@ -312,7 +312,8 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
   useEffect(() => () => clearTimers(), []);
   useEffect(() => { if (editor && editor.isEditable === readOnly) editor.setEditable(!readOnly); }, [editor, readOnly]);
   useEffect(() => {
-    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(noteAutocompleteKey, null));
+    // The editor adds its blank last line along with this first change, and that isn't something to undo.
+    if (editor && !editor.isDestroyed) editor.view.dispatch(editor.state.tr.setMeta(noteAutocompleteKey, null).setMeta("addToHistory", false));
   }, [editor, readOnly, noteId, autocomplete?.apiKey, brainState?.userId]);
   useEffect(() => {
     const dom = editor?.view.dom;

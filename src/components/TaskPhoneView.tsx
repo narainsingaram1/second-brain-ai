@@ -103,7 +103,7 @@ export function TaskPhoneView({ tasks, section, onEditTask, onSaveTask, onStatus
         </div>
       )}
       {moving && (
-        <PhoneSheet title="Move to" onClose={() => setMoving(null)}>
+        <PhoneSheet title="Move to" closeLabel="Cancel" onClose={() => setMoving(null)}>
           <div className="msheet-group">
             {rescheduleOptions(today).map(option => <SheetRow key={option.id} icon={Calendar} label={option.label} detail={option.detail} onClick={() => move(option.date)} />)}
             {/* iPhone reports every date the wheel passes, so a picked date waits for a tap on Move. */}
