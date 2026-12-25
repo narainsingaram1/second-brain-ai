@@ -323,7 +323,7 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
               <AgentToasts toasts={conversation.agentToasts} onDismiss={id => conversation.dismissAgentToast?.(id)} onStop={conversation.stop} />}
           </> : <div className="chat-welcome-inner">
             <div className="chat-welcome-orb">
-              <IrisOrb phase="idle" level={0} paused={voiceOpen} onClick={onOpenVoice} label="Open Iris voice mode" />
+              <IrisOrb lively phase="idle" level={0} paused={voiceOpen} onClick={onOpenVoice} label="Open Iris voice mode" />
             </div>
             <h1>How can I help?</h1>
             {state && onChange && <DailyReview state={state} onChange={onChange} />}

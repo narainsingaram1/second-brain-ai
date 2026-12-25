@@ -49,6 +49,8 @@ export class OrbFace {
   gazeX = 0;
   gazeY = 0;
   blink = 1;
+  /** 0..1: the face appearing with its eyes shut, then opening them. */
+  awake = 1;
   private gazeTX = 0;
   private gazeTY = 0;
   private mouth = 0;
@@ -62,6 +64,13 @@ export class OrbFace {
   private microUntil = 0;
   private nextMicro = performance.now() + rand(5000, 10000);
   private drawn = "";
+
+  /** A quick happy look, when something nice happens. */
+  smile(now: number, ms = 1300) {
+    this.micro = MICROS[0];
+    this.microUntil = now + ms;
+    this.nextMicro = Math.max(this.nextMicro, now + ms + 4000);
+  }
 
   /**
    * Advances the face by `delta` seconds. `pointer` is where the user's cursor suggests looking (-1..1), or null.
@@ -164,11 +173,13 @@ export class OrbFace {
     const e = this.expr;
     const q = (v: number) => Math.round(v * 400);
     const key = [w, h, q(radius / 100), dark ? 1 : 0, q(this.gazeX), q(this.gazeY), q(bob), q(this.blink),
-      q(e.open), q(e.happy), q(e.smile), q(e.mouthW), q(e.mouthOpen), q(e.tilt), q(e.wink)].join(",");
+      q(e.open), q(e.happy), q(e.smile), q(e.mouthW), q(e.mouthOpen), q(e.tilt), q(e.wink), q(this.awake)].join(",");
     if (key === this.drawn) return;
     this.drawn = key;
 
     ctx.clearRect(0, 0, w, h);
+    if (this.awake <= 0) return;
+    const shown = Math.min(1, this.awake * 2.5), opened = clamp((this.awake - 0.45) / 0.55, 0, 1);
     const yaw = this.gazeX * 0.34;
     const cosYaw = Math.cos(yaw);
     const { x: ox, y: oy } = this.center(radius, bob);
@@ -193,11 +204,11 @@ export class OrbFace {
       const near = 1 + 0.13 * Math.sin(yaw) * side;
       const ew = radius * 0.13 * near * Math.sqrt(cosYaw);
       const asym = side > 0 ? e.wink : 1;
-      const eh = Math.max(ew * 0.22, radius * 0.27 * e.open * this.blink * asym * near);
+      const eh = Math.max(ew * 0.22, radius * 0.27 * e.open * this.blink * opened * asym * near);
       return { x: side * spacing + this.gazeX * radius * 0.035, y: -radius * 0.09 + this.gazeY * radius * 0.03, w: ew, h: eh };
     });
     for (const pass of passes) {
-      ctx.globalAlpha = pass.alpha;
+      ctx.globalAlpha = pass.alpha * shown;
       ctx.fillStyle = pass.color;
       ctx.strokeStyle = pass.color;
       ctx.lineWidth = pass.grow * 2;
@@ -225,7 +236,7 @@ export class OrbFace {
 
     // Mouth: a curve that smiles, and opens into a rounded shape when speaking. When it opens, the top lip lifts a
     // little too, so it rounds out ("o") instead of hinging down.
-    const mw = radius * 0.32 * e.mouthW * cosYaw;
+    const mw = radius * 0.32 * e.mouthW * cosYaw * (0.5 + 0.5 * opened);
     const my = radius * 0.155;
     const sag = e.smile * radius * 0.085;
     const open = e.mouthOpen * radius * 0.15;
@@ -233,7 +244,7 @@ export class OrbFace {
     const mx = this.gazeX * radius * 0.02;
     const thick = radius * 0.048;
     for (const pass of passes) {
-      ctx.globalAlpha = pass.alpha;
+      ctx.globalAlpha = pass.alpha * shown;
       ctx.fillStyle = pass.color;
       ctx.strokeStyle = pass.color;
       ctx.lineWidth = thick + pass.grow * 2;

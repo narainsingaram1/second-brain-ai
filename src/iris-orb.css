@@ -15,12 +15,13 @@
 .iris-voice-orb:disabled { cursor: default; }
 /* The dots (WebGL) and the face (2D) are two stacked layers. */
 .iris-voice-orb canvas { grid-area: 1 / 1; display: block; width: 100%; height: 100%; pointer-events: none; }
+/* On Home the dots' canvas reaches past the orb, for the motes around it. */
+.iris-voice-orb[data-lively] .iris-orb-dots { position: absolute; max-width: none; }
 .iris-orb-halo, .iris-orb-ripple { position: absolute; pointer-events: none; }
 .iris-orb-halo {
   inset: -28%;
   background:
-    radial-gradient(ellipse 39% 34% at 40% 40%, var(--iris-orb-light), transparent),
-    radial-gradient(ellipse 39% 38% at 60% 56%, color-mix(in srgb, var(--iris-orb-light) 64%, transparent), transparent);
+    radial-gradient(circle at 47% 46%, var(--iris-orb-light), color-mix(in srgb, var(--iris-orb-light) 34%, transparent) 38%, transparent 66%);
   opacity: .78;
   transition: opacity 250ms ease, transform 350ms var(--ease);
   z-index: -1;

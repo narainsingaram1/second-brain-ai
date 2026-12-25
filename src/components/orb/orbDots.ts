@@ -1,29 +1,44 @@
 /**
- * The orb's dotted sphere and orbit ring. The GPU renderer draws every dot in one WebGL call, with the rotation,
- * lighting and shimmer computed in the vertex shader, so a frame costs the main thread almost nothing. Where WebGL
- * isn't available, the same picture is drawn with Canvas 2D in a few batched fills.
+ * Iris as a cloud of dots: a sphere folded like a brain, loose motes drifting around it, and the signals that leap
+ * across it. The GPU renderer draws every dot in one WebGL call, with all of the motion computed in the vertex shader,
+ * so a frame costs the main thread almost nothing. Where WebGL isn't available, Canvas 2D draws a simpler version.
  */
+import { SIGNALS } from "./orbSignals";
 
-const POINT_COUNT = 2600;
-const ORBIT_COUNT = 150;
+const POINT_COUNT = 5600;
+/** The Canvas 2D fallback pays for each dot on the main thread, so it draws fewer. */
+const POINT_COUNT_2D = 2400;
+const MOTE_COUNT = 320;
+const ARC_POINTS = 56;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-/** Point kinds: front-only sphere dot, sphere dot also drawn faintly from behind, inner orbit, outer orbit. */
-const KIND_FRONT = 0, KIND_REAR = 1, KIND_ORBIT = 2, KIND_ORBIT_OUTER = 3;
-const STRIDE = 6; // x, y, z, flow, shimmer, kind
+/** Point kinds: front-only sphere dot, sphere dot also drawn faintly from behind, drifting mote, dot of an arc. */
+const KIND_FRONT = 0, KIND_REAR = 1, KIND_MOTE = 2, KIND_ARC = 3;
+const STRIDE = 6; // x, y, z, seed, shimmer, kind
 
 export interface DotFrame {
-  /** Canvas size in device pixels. */
+  /** Canvas size in device pixels. It can be larger than the orb, to leave room for the motes. */
   w: number;
   h: number;
+  /** Half the orb's own size in device pixels; dot sizes follow it. */
+  scale: number;
   /** Sphere radius in device pixels. */
   radius: number;
-  angle: number;
+  /** See orbRotation. */
+  rotation: Float32Array;
   time: number;
   pulse: number;
   exposure: number;
   dark: boolean;
   /** The face's centre as an offset from the orb's centre (device pixels), or null without a face. */
   face: { x: number; y: number } | null;
+  /** 0..1: the dots gathering into a sphere. */
+  gather: number;
+  /** Where the cursor presses on the sphere, in radii from its centre, and how strongly (0..1). */
+  touch: { x: number; y: number; strength: number };
+  /** See OrbSignals. */
+  ripples: Float32Array;
+  arcFrom: Float32Array;
+  arcTo: Float32Array;
 }
 
 export interface DotRenderer {
@@ -31,27 +46,34 @@ export interface DotRenderer {
   dispose(): void;
 }
 
-let vertices: Float32Array | undefined;
+/** A repeatable 0..1 value for dot `i`, so the scatter looks the same in every orb. */
+const noise = (i: number) => { const v = Math.sin(i * 12.9898 + 4.1) * 43758.5453; return v - Math.floor(v); };
+
+const built = new Map<number, Float32Array>();
 /** Static per-dot data, built once and shared by every orb. */
-function dotVertices(): Float32Array {
-  if (vertices) return vertices;
-  const v = new Float32Array((POINT_COUNT + ORBIT_COUNT * 2) * STRIDE);
+function dotVertices(points: number): Float32Array {
+  const known = built.get(points);
+  if (known) return known;
+  const v = new Float32Array((points + MOTE_COUNT + SIGNALS * ARC_POINTS) * STRIDE);
   let o = 0;
-  for (let i = 0; i < POINT_COUNT; i++) {
-    const y = 1 - (2 * (i + 0.5)) / POINT_COUNT;
+  const add = (...values: number[]) => { v.set(values, o); o += STRIDE; };
+  for (let i = 0; i < points; i++) {
+    const y = 1 - (2 * (i + 0.5)) / points;
     const ring = Math.sqrt(1 - y * y);
     const a = i * GOLDEN_ANGLE;
-    const x = Math.cos(a) * ring;
-    const z = Math.sin(a) * ring;
-    v.set([x, y, z, y * 17 + z * 2.7 + x * 3, Math.sin(a * 1.74) * 0.5 + 0.5, i % 5 === 0 ? KIND_REAR : KIND_FRONT], o);
-    o += STRIDE;
+    add(Math.cos(a) * ring, y, Math.sin(a) * ring, noise(i), Math.sin(a * 1.74) * 0.5 + 0.5, i % 5 === 0 ? KIND_REAR : KIND_FRONT);
   }
-  for (let i = 0; i < ORBIT_COUNT; i++) {
-    const a = (i / ORBIT_COUNT) * Math.PI * 2;
-    v.set([Math.cos(a), Math.sin(a), 0, 0, 0, KIND_ORBIT], o); o += STRIDE;
-    v.set([Math.cos(a), Math.sin(a), 0, 0, 0, KIND_ORBIT_OUTER], o); o += STRIDE;
+  for (let i = 0; i < MOTE_COUNT; i++) {
+    // Flattened toward the orb's equator and thinning out with distance.
+    const y = (noise(i + 9000) * 2 - 1) * 0.8, a = noise(i + 9500) * Math.PI * 2, far = 1.18 + noise(i + 9900) ** 1.6 * 1.9;
+    const ring = Math.sqrt(1 - y * y);
+    add(Math.cos(a) * ring * far, y * far, Math.sin(a) * ring * far, noise(i + 9200), noise(i + 9700), KIND_MOTE);
   }
-  return (vertices = v);
+  for (let i = 0; i < SIGNALS; i++) {
+    for (let k = 0; k < ARC_POINTS; k++) add(k / (ARC_POINTS - 1), i, 0, 0, 0, KIND_ARC);
+  }
+  built.set(points, v);
+  return v;
 }
 
 const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
@@ -62,48 +84,104 @@ const DARK_BRIGHT = rgb("#ffffff");
 const VERTEX = `
 attribute vec3 aPos;
 attribute vec3 aMeta;
-uniform vec2 uRes;
-uniform float uRadius, uAngle, uTime, uPulse, uExposure, uFaceOn, uDark;
-uniform vec2 uFace, uVisor;
+uniform vec2 uRes, uFace, uVisor;
+uniform float uScale, uRadius, uTime, uPulse, uExposure, uFaceOn, uDark, uGather;
+uniform mat3 uRot;
+uniform vec3 uTouch;
+uniform vec4 uRipple[${SIGNALS}];
+uniform vec4 uArcFrom[${SIGNALS}];
+uniform vec3 uArcTo[${SIGNALS}];
 varying float vAlpha, vBright, vSize;
+
+vec2 turn(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(p.x * c + p.y * s, p.y * c - p.x * s); }
+
+/** How much room the face leaves: 0 in the middle of it, 1 outside. */
+float clearOfFace(vec2 p, float depth) {
+  if (uFaceOn < 0.5 || depth < 0.0) return 1.0;
+  vec2 d = (p - uFace) * uVisor;
+  return min(1.0, dot(d, d));
+}
+
 void main() {
-  float c = cos(uAngle), s = sin(uAngle);
-  float kind = aMeta.z;
-  float scale = min(uRes.x, uRes.y) * 0.5;
+  float seed = aMeta.x, shimmer = aMeta.y, kind = aMeta.z;
   vec2 p; float size; float alpha; float bright = 0.0;
-  if (kind > 1.5) {
-    float arc = 0.5 + 0.5 * (aPos.x * c + aPos.y * s);
-    float r = uRadius * 1.22;
-    float outer = kind > 2.5 ? 1.0 : 0.0;
-    p = vec2(aPos.x * r + aPos.y * r * 0.12, aPos.y * r * 0.93) * mix(1.0, 1.075, outer);
-    size = scale * (0.006 + arc * 0.005) * mix(1.0, 0.7, outer);
-    alpha = (0.07 + arc * arc * 0.33) * uExposure * mix(1.0, 0.45, outer);
+
+  if (kind > 2.5) {
+    // A signal: a bright head with a fading tail, on a path that lifts off the surface.
+    int i = int(aPos.y + 0.5);
+    vec4 from = uArcFrom[i];
+    float behind = from.w - aPos.x;
+    if (from.w < 0.0 || behind < 0.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+    float far = length(from.xyz);
+    float height = mix(far, 1.0, aPos.x) + sin(aPos.x * 3.14159) * 0.34;
+    vec3 v = uRot * (normalize(mix(from.xyz / far, uArcTo[i], aPos.x)) * height);
+    float head = exp(-behind * 26.0);
+    p = v.xy * uRadius;
+    size = uScale * (0.011 + 0.03 * head);
+    alpha = exp(-behind * 3.4) * (0.35 + 0.65 * clearOfFace(p, v.z));
+    if (v.z < 0.0) alpha *= mix(0.12, 0.7, smoothstep(0.96, 1.06, length(v.xy)));
+    bright = 1.0;
+  } else if (kind > 1.5) {
+    // A mote: drifts around the orb, and never in front of it.
+    vec3 m = aPos * mix(1.7, 1.0, uGather);
+    m.xz = turn(m.xz, uTime * (0.05 + 0.09 * shimmer) + (1.0 - uGather) * 1.4);
+    m.y += sin(uTime * 0.5 + seed * 40.0) * 0.05;
+    m.xy = turn(m.xy, 0.3);
+    float away = length(m.xy);
+    float near = 0.5 + 0.5 * m.z / length(aPos);
+    p = m.xy * uRadius;
+    size = uScale * (0.0055 + 0.011 * seed * near);
+    alpha = (0.16 + 0.5 * near) * (0.55 + 0.45 * sin(uTime * (0.6 + shimmer) + seed * 50.0));
+    alpha *= smoothstep(1.06, 1.24, away) * (1.0 - smoothstep(1.7, 2.9, away)) * uGather * uExposure;
   } else {
-    float depth = aPos.z * c - aPos.x * s;
-    if (depth < 0.0 && kind < 0.5) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
-    float side = aPos.x * c + aPos.z * s;
-    float tc = 0.98722, ts = -0.15932; // cos/sin of the -0.16 rad tilt
-    float x = side * tc - aPos.y * ts;
-    float y = side * ts + aPos.y * tc;
-    float light = max(0.0, -0.49 * x - 0.57 * y + 0.66 * depth);
-    float spec = pow(light, 13.0);
-    float rim = pow(1.0 - abs(depth), 4.0);
-    float flow = 0.5 + 0.5 * sin(aMeta.x - uTime * 0.75);
-    float wave = sin(y * 8.0 + depth * 3.0 - uTime * 2.4) * uPulse * 0.44;
-    p = vec2(x, y) * uRadius * (1.0 + wave);
-    size = scale * (0.0075 + light * 0.0045 + spec * 0.01 + rim * 0.002);
-    alpha = (0.23 + 0.35 * light + 0.52 * spec + 0.31 * rim + 0.11 * flow) * (0.78 + 0.22 * aMeta.y);
-    alpha = min(1.0, alpha * uExposure * (depth < 0.0 ? 0.23 : 1.15));
-    if (uFaceOn > 0.5 && depth >= 0.0) {
-      vec2 d = (p - uFace) * uVisor;
-      float d2 = dot(d, d);
-      if (d2 < 1.0) alpha *= 0.3 + 0.7 * d2;
+    // The sphere. Each dot spirals in from far out, on its own beat, while the orb gathers.
+    float g = clamp(uGather * 1.8 - seed * 0.8, 0.0, 1.0);
+    float loose = pow(1.0 - g, 3.0);
+    vec3 m = aPos;
+    m.xz = turn(m.xz, loose * (2.2 + seed * 1.4));
+    vec3 v = uRot * m;
+    float depth = v.z;
+    if (depth < 0.0 && kind < 0.5 && loose < 0.02) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 0.0; return; }
+
+    // Slowly shifting folds, like the surface of a brain: ridges stand out and catch light, grooves sink.
+    vec3 q = aPos * 3.1;
+    q += 0.75 * sin(q.yzx * 1.9 + uTime * 0.16 + vec3(0.0, 1.7, 3.1));
+    q += 0.4 * sin(q.zxy * 2.7 - uTime * 0.12);
+    float ridge = smoothstep(0.05, 0.6, abs(sin(q.x * 1.5 + q.y * 1.15 - q.z * 1.3)));
+
+    // Ripples where signals landed.
+    float lit = 0.0;
+    for (int i = 0; i < ${SIGNALS}; i++) {
+      float age = uRipple[i].w;
+      if (age < 0.0) continue;
+      float d = acos(clamp(dot(aPos, uRipple[i].xyz), -1.0, 1.0));
+      float edge = (d - age * 1.55) * 8.0;
+      lit += exp(-edge * edge) * exp(-age * 1.9) + exp(-d * d * 60.0) * exp(-age * 5.0);
     }
-    bright = (spec > 0.18 || rim > 0.75) ? uDark : 0.0;
+    // The surface rises to meet the cursor.
+    vec2 reach = v.xy - uTouch.xy;
+    float touch = depth > 0.0 ? exp(-dot(reach, reach) * 6.5) * uTouch.z : 0.0;
+
+    float light = max(0.0, dot(v, vec3(-0.49, -0.57, 0.66)));
+    float spec = pow(light, 13.0);
+    float rim = pow(1.0 - min(1.0, abs(depth)), 4.0);
+    float wave = sin(v.y * 8.0 + depth * 3.0 - uTime * 2.4) * uPulse * 0.44;
+    float lift = 1.0 + wave + (ridge - 1.0) * 0.05 + min(lit, 1.2) * 0.045 + touch * 0.1 + loose * (1.3 + seed * 1.5);
+    p = v.xy * uRadius * lift;
+    size = uScale * (0.0062 + ridge * 0.0016 + light * 0.0035 + spec * 0.008 + rim * 0.0015 + min(lit, 1.0) * 0.007 + touch * 0.005);
+    alpha = (0.25 + 0.36 * light + 0.5 * spec + 0.34 * rim) * (0.78 + 0.22 * shimmer) * mix(0.12, 1.3, ridge);
+    alpha = alpha * (depth < 0.0 ? 0.2 : 1.15) + (lit * 0.75 + touch * 0.4) * (depth < 0.0 ? 0.25 : 1.0);
+    alpha = min(1.0, alpha * uExposure) * smoothstep(0.0, 0.5, g);
+    alpha *= 0.26 + 0.74 * clearOfFace(p, depth + loose);
+    bright = max((spec > 0.18 || rim > 0.75) ? 1.0 : 0.0, min(1.0, lit * 1.6 + touch));
   }
+
+  // Everything fades out before the canvas ends, so nothing is cut off at its edge.
+  float reachPx = min(uRes.x, uRes.y) * 0.5;
+  alpha *= 1.0 - smoothstep(reachPx * 0.8, reachPx * 0.99, length(p));
   gl_Position = vec4(p.x * 2.0 / uRes.x, -p.y * 2.0 / uRes.y, 0.0, 1.0);
   gl_PointSize = size + 1.0;
-  vAlpha = alpha; vBright = bright; vSize = size;
+  vAlpha = alpha; vBright = bright * uDark; vSize = size;
 }`;
 
 const FRAGMENT = `
@@ -111,9 +189,9 @@ precision mediump float;
 uniform vec3 uColor, uBright;
 varying float vAlpha, vBright, vSize;
 void main() {
-  // A square dot with a one-pixel soft edge, so it glides between pixels instead of popping.
-  vec2 d = abs(gl_PointCoord - 0.5) * (vSize + 1.0);
-  float cover = clamp(vSize * 0.5 + 0.5 - max(d.x, d.y), 0.0, 1.0);
+  // A round dot with a one-pixel soft edge, so it glides between pixels instead of popping.
+  float d = length(gl_PointCoord - 0.5) * (vSize + 1.0);
+  float cover = clamp(vSize * 0.5 + 0.5 - d, 0.0, 1.0);
   float a = vAlpha * cover;
   gl_FragColor = vec4(mix(uColor, uBright, vBright) * a, a);
 }`;
@@ -155,15 +233,15 @@ export function createGlDots(canvas: HTMLCanvasElement): DotRenderer | null {
     gl.useProgram(program);
     buffer = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferData(gl.ARRAY_BUFFER, dotVertices(), gl.STATIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, dotVertices(POINT_COUNT), gl.STATIC_DRAW);
     const pos = gl.getAttribLocation(program, "aPos");
     const meta = gl.getAttribLocation(program, "aMeta");
     gl.enableVertexAttribArray(pos);
     gl.vertexAttribPointer(pos, 3, gl.FLOAT, false, STRIDE * 4, 0);
     gl.enableVertexAttribArray(meta);
     gl.vertexAttribPointer(meta, 3, gl.FLOAT, false, STRIDE * 4, 12);
-    loc = Object.fromEntries(["uRes", "uRadius", "uAngle", "uTime", "uPulse", "uExposure", "uFaceOn", "uDark", "uFace",
-      "uVisor", "uColor", "uBright"].map((name) => [name, gl.getUniformLocation(program!, name)]));
+    loc = Object.fromEntries(["uRes", "uScale", "uRadius", "uRot", "uTime", "uPulse", "uExposure", "uFaceOn", "uDark", "uFace",
+      "uVisor", "uGather", "uTouch", "uRipple", "uArcFrom", "uArcTo", "uColor", "uBright"].map((name) => [name, gl.getUniformLocation(program!, name)]));
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -175,7 +253,7 @@ export function createGlDots(canvas: HTMLCanvasElement): DotRenderer | null {
   const onRestored = () => { lost = !init(); };
   canvas.addEventListener("webglcontextlost", onLost);
   canvas.addEventListener("webglcontextrestored", onRestored);
-  const count = POINT_COUNT + ORBIT_COUNT * 2;
+  const count = POINT_COUNT + MOTE_COUNT + SIGNALS * ARC_POINTS;
 
   return {
     draw(f) {
@@ -185,7 +263,13 @@ export function createGlDots(canvas: HTMLCanvasElement): DotRenderer | null {
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform2f(loc.uRes, f.w, f.h);
       gl.uniform1f(loc.uRadius, f.radius);
-      gl.uniform1f(loc.uAngle, f.angle);
+      gl.uniform1f(loc.uScale, f.scale);
+      gl.uniformMatrix3fv(loc.uRot, false, f.rotation);
+      gl.uniform1f(loc.uGather, f.gather);
+      gl.uniform3f(loc.uTouch, f.touch.x, f.touch.y, f.touch.strength);
+      gl.uniform4fv(loc.uRipple, f.ripples);
+      gl.uniform4fv(loc.uArcFrom, f.arcFrom);
+      gl.uniform3fv(loc.uArcTo, f.arcTo);
       gl.uniform1f(loc.uTime, f.time);
       gl.uniform1f(loc.uPulse, f.pulse);
       gl.uniform1f(loc.uExposure, f.exposure);
@@ -207,21 +291,19 @@ export function createGlDots(canvas: HTMLCanvasElement): DotRenderer | null {
   };
 }
 
-/** The Canvas 2D fallback: the same dots, grouped by opacity into a few fills. */
+/** The Canvas 2D fallback: the sphere and motes without folds or signals, grouped by opacity into a few fills. */
 export function create2dDots(canvas: HTMLCanvasElement): DotRenderer | null {
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
   const levels = 12;
-  const count = POINT_COUNT + ORBIT_COUNT * 2;
+  const v = dotVertices(POINT_COUNT_2D);
+  const count = POINT_COUNT_2D + MOTE_COUNT;
   const px = new Float32Array(count), py = new Float32Array(count), ps = new Float32Array(count);
   const pb = new Uint8Array(count);
-  const tiltCos = Math.cos(-0.16), tiltSin = Math.sin(-0.16);
   const hex = (c: number[]) => `rgb(${c.map((v) => Math.round(v * 255)).join(",")})`;
   return {
     draw(f) {
-      const v = dotVertices();
-      const cos = Math.cos(f.angle), sin = Math.sin(f.angle);
-      const scale = Math.min(f.w, f.h) / 2;
+      const m = f.rotation, scale = f.scale;
       const cx = f.w / 2, cy = f.h / 2;
       const vx = 1 / (f.radius * 0.56), vy = 1 / (f.radius * 0.44);
       let n = 0;
@@ -231,31 +313,27 @@ export function create2dDots(canvas: HTMLCanvasElement): DotRenderer | null {
         pb[n] = Math.min(levels - 1, Math.floor(alpha * levels)) * 2 + (bright ? 1 : 0);
         n++;
       };
-      for (let o = 0; o < v.length; o += STRIDE) {
+      for (let i = 0, o = 0; i < count; i++, o += STRIDE) {
         const X = v[o], Y = v[o + 1], Z = v[o + 2], kind = v[o + 5];
-        if (kind >= KIND_ORBIT) {
-          const arc = 0.5 + 0.5 * (X * cos + Y * sin);
-          const r = f.radius * 1.22 * (kind === KIND_ORBIT_OUTER ? 1.075 : 1);
-          const k = kind === KIND_ORBIT_OUTER;
-          push(cx + X * r + Y * r * 0.12, cy + Y * r * 0.93, scale * (0.006 + arc * 0.005) * (k ? 0.7 : 1),
-            (0.07 + arc * arc * 0.33) * f.exposure * (k ? 0.45 : 1), false);
+        if (kind === KIND_MOTE) {
+          const a = f.time * (0.05 + 0.09 * v[o + 4]), x = X * Math.cos(a) + Z * Math.sin(a), away = Math.hypot(x, Y);
+          const fade = Math.min(1, Math.max(0, (away - 1.06) * 5)) * Math.min(1, Math.max(0, (Math.min(2.6, f.w / 2 / f.radius) - away) * 1.4));
+          push(cx + x * f.radius, cy + Y * f.radius, scale * (0.0055 + 0.007 * v[o + 3]), 0.35 * fade * f.gather, false);
           continue;
         }
-        const depth = Z * cos - X * sin;
+        const depth = m[2] * X + m[5] * Y + m[8] * Z;
         if (depth < 0 && kind === KIND_FRONT) continue;
-        const side = X * cos + Z * sin;
-        const x = side * tiltCos - Y * tiltSin;
-        const y = side * tiltSin + Y * tiltCos;
+        const x = m[0] * X + m[3] * Y + m[6] * Z;
+        const y = m[1] * X + m[4] * Y + m[7] * Z;
         const light = Math.max(0, -0.49 * x - 0.57 * y + 0.66 * depth);
         const l2 = light * light, l4 = l2 * l2;
         const spec = l4 * l4 * l4 * light;
         const e = 1 - Math.abs(depth);
         const rim = e * e * e * e;
-        const flow = 0.5 + 0.5 * Math.sin(v[o + 3] - f.time * 0.75);
-        const wave = Math.sin(y * 8 + depth * 3 - f.time * 2.4) * f.pulse * 0.44;
-        const sx = x * f.radius * (1 + wave), sy = y * f.radius * (1 + wave);
-        let alpha = (0.23 + 0.35 * light + 0.52 * spec + 0.31 * rim + 0.11 * flow) * (0.78 + 0.22 * v[o + 4]);
-        alpha = Math.min(1, alpha * f.exposure * (depth < 0 ? 0.23 : 1.15));
+        const lift = 1 + Math.sin(y * 8 + depth * 3 - f.time * 2.4) * f.pulse * 0.44 + (1 - f.gather) ** 3 * (1 + v[o + 3]);
+        const sx = x * f.radius * lift, sy = y * f.radius * lift;
+        let alpha = (0.28 + 0.35 * light + 0.52 * spec + 0.31 * rim) * (0.78 + 0.22 * v[o + 4]);
+        alpha = Math.min(1, alpha * f.exposure * (depth < 0 ? 0.23 : 1.15)) * f.gather;
         if (f.face && depth >= 0) {
           const dx = (sx - f.face.x) * vx, dy = (sy - f.face.y) * vy, d2 = dx * dx + dy * dy;
           if (d2 < 1) alpha *= 0.3 + 0.7 * d2;

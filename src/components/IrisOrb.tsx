@@ -1,6 +1,7 @@
 import "../iris-orb.css";
 import React, { useEffect, useRef, type RefObject } from "react";
 import { createGlDots, create2dDots, type DotRenderer } from "./orb/orbDots";
+import { OrbSignals, orbRotation, toSphere, type Vec3 } from "./orb/orbSignals";
 import { MOODS, OrbFace, type OrbPhase } from "./orb/orbFace";
 
 export type IrisOrbPhase = OrbPhase;
@@ -16,7 +17,15 @@ interface IrisOrbProps {
   label: string;
   /** Show Iris's face on the orb. */
   face?: boolean;
+  /** Home's orb: gathers itself from loose dots, has motes drifting around it, and reacts to typing and pointing. */
+  lively?: boolean;
 }
+
+/** How much wider than the orb the dots' canvas is on Home, so motes and signals have somewhere to be. */
+const ROOM = 2.4;
+/** The full entrance plays once each time the app opens. Coming back to Home gets a short one. */
+let introduced = false;
+const GATHER_SECONDS = { first: 1.7, again: 0.8 };
 
 const MOTION: Record<IrisOrbPhase, { speed: number; intensity: number; pulse: number }> = {
   idle: { speed: 0.2, intensity: 0.86, pulse: 0.015 },
@@ -33,7 +42,7 @@ const MIN_FRAME_MS = 1000 / 62;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 export const IrisOrb = React.memo(function IrisOrb({
-  phase, level = 0, audioLevel, paused = false, onClick, disabled, label, face = true,
+  phase, level = 0, audioLevel, paused = false, onClick, disabled, label, face = true, lively = false,
 }: IrisOrbProps) {
   const button = useRef<HTMLButtonElement>(null);
   const dotsCanvas = useRef<HTMLCanvasElement>(null);
@@ -51,6 +60,15 @@ export const IrisOrb = React.memo(function IrisOrb({
     let dots: DotRenderer | null = null;
     let faceCtx: CanvasRenderingContext2D | null = null;
     const faceModel = new OrbFace();
+    const signals = new OrbSignals();
+    const rotation = orbRotation(0.32, 0);
+    const gatherSeconds = introduced ? GATHER_SECONDS.again : GATHER_SECONDS.first;
+    let gather = lively ? 0 : 1;
+    if (lively) faceModel.awake = 0;
+    /** Extra spin from brushing the cursor across the orb, in radians per second. */
+    let spin = 0;
+    const lean = { x: 0, y: 0 };
+    const touch = { x: 0, y: 0, strength: 0 };
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     let frame = 0;
     let ready = false;
@@ -67,20 +85,73 @@ export const IrisOrb = React.memo(function IrisOrb({
     let height = 0;
     let dark = document.documentElement.classList.contains("dark");
 
-    // The cursor, as where the eyes should look (-1..1 around the orb). The orb's position is cached, not measured
-    // every frame.
+    // The cursor, as where the eyes should look (-1..1 around the orb) and where it presses on the sphere (in radii).
+    // The orb's position is cached, not measured every frame.
     let box: DOMRect | null = null;
     let boxAt = 0;
-    const pointer = { x: 0, y: 0, at: 0 };
-    const onPointer = (e: PointerEvent) => {
-      const now = performance.now();
+    const pointer = { x: 0, y: 0, at: 0, overX: 9, overY: 9 };
+    const measure = (now: number) => {
       if (!box || now - boxAt > 500) { box = control.getBoundingClientRect(); boxAt = now; }
-      const reach = Math.max(box.width, 1) * 2.2;
-      pointer.x = clamp((e.clientX - (box.left + box.width / 2)) / reach, -0.75, 0.75);
-      pointer.y = clamp((e.clientY - (box.top + box.height / 2)) / reach, -0.6, 0.6);
+      return box;
+    };
+    const look = (x: number, y: number, now: number) => {
+      const { left, top, width: size, height: tall } = measure(now), reach = Math.max(size, 1) * 2.2;
+      pointer.x = clamp((x - (left + size / 2)) / reach, -0.75, 0.75);
+      pointer.y = clamp((y - (top + tall / 2)) / reach, -0.6, 0.6);
       pointer.at = now;
     };
+    const inRadii = (x: number, y: number, now: number) => {
+      const { left, top, width: size, height: tall } = measure(now), r = Math.max(size, 1) * 0.365;
+      return { x: (x - left - size / 2) / r, y: (y - top - tall / 2) / r };
+    };
+    const onPointer = (e: PointerEvent) => {
+      const now = performance.now();
+      look(e.clientX, e.clientY, now);
+      const at = inRadii(e.clientX, e.clientY, now);
+      const inside = Math.hypot(at.x, at.y) < 1.05, was = Math.hypot(pointer.overX, pointer.overY) < 1.05;
+      if (inside && was) spin = clamp(spin + (at.x - pointer.overX) * 1.6, -5, 5);
+      if (inside && !was && e.pointerType === "mouse" && signal.current.phase === "idle") faceModel.smile(now, 1000);
+      pointer.overX = at.x; pointer.overY = at.y;
+    };
+    const onPointerGone = () => { pointer.overX = pointer.overY = 9; pointer.at = 0; };
     window.addEventListener("pointermove", onPointer, { passive: true });
+    document.documentElement.addEventListener("pointerleave", onPointerGone);
+    const onPress = (e: PointerEvent) => {
+      const at = inRadii(e.clientX, e.clientY, performance.now()), flat = Math.min(1, at.x * at.x + at.y * at.y);
+      signals.ripple(toSphere(rotation, [at.x, at.y, Math.sqrt(1 - flat)]));
+    };
+    control.addEventListener("pointerdown", onPress);
+
+    /** Sends a spark from a place on the page into the orb. */
+    let sentAt = 0;
+    const send = (x: number, y: number, gap: number) => {
+      const now = performance.now();
+      if (now - sentAt < gap || !canDraw() || !canAnimate() || gather < 1) return;
+      sentAt = now;
+      const at = inRadii(x, y, now), far = Math.hypot(at.x, at.y) || 1, start = Math.min(far, 3);
+      const from: Vec3 = [(at.x / far) * start, (at.y / far) * start, 0.5];
+      signals.arc(toSphere(rotation, from), toSphere(rotation, [(at.x / far) * 0.5 + Math.random() * 0.7 - 0.35, (at.y / far) * 0.75, 0.6]), 0.55);
+    };
+    // What you type goes into Iris, who looks down at it.
+    const onType = (e: Event) => {
+      const field = e.target as HTMLElement | null;
+      if (!field?.closest?.(".chat-composer")) return;
+      const now = performance.now();
+      if (now - sentAt < 110) return;
+      const at = field.getBoundingClientRect(), x = at.left + at.width * (0.15 + Math.random() * 0.7);
+      look(x, at.top, now);
+      send(x, at.top, 110);
+    };
+    const onOver = (e: PointerEvent) => {
+      const choice = (e.target as HTMLElement | null)?.closest?.(".chat-suggestion, .home-tools button");
+      if (!choice || e.pointerType !== "mouse" || choice.contains(e.relatedTarget as Node | null)) return;
+      const at = choice.getBoundingClientRect();
+      send(at.left + at.width / 2, at.top, 160);
+    };
+    if (lively) {
+      document.addEventListener("input", onType, { passive: true });
+      document.addEventListener("pointerover", onOver, { passive: true });
+    }
 
     const canDraw = () => inView && !document.hidden && width > 0 && height > 0;
     const canAnimate = () => !motion.matches && !signal.current.paused;
@@ -101,30 +172,50 @@ export const IrisOrb = React.memo(function IrisOrb({
       pulse += (target.pulse - pulse) * blend;
       audio += ((responsive ? rawLevel : 0) - audio) * (1 - Math.exp(-delta * 12));
       elapsed += delta;
-      angle += speed * delta;
+      spin *= Math.exp(-delta * 1.7);
+      angle += (speed + spin) * delta;
+      if (gather < 1) {
+        gather = still ? 1 : Math.min(1, gather + delta / gatherSeconds);
+        faceModel.awake = clamp((gather - 0.62) / 0.38, 0, 1);
+        if (gather === 1) { introduced = true; if (!still) { faceModel.smile(now); signals.ripple([0, 0, 1]); } }
+      }
+      const fresh = !still && now - pointer.at < 2500 ? pointer : null;
+      const follow = 1 - Math.exp(-delta * 5);
+      lean.x += ((fresh?.x ?? 0) * 0.5 - lean.x) * follow;
+      lean.y += ((fresh?.y ?? 0) * 0.45 - lean.y) * follow;
+      const over = !still && Math.hypot(pointer.overX, pointer.overY) < 1.25;
+      const press = 1 - Math.exp(-delta * 10);
+      if (over) {
+        // Rise under the cursor where it arrives, rather than sliding over from where it last was.
+        const jump = touch.strength < 0.05 ? 1 : 1 - Math.exp(-delta * 16);
+        touch.x += (pointer.overX - touch.x) * jump;
+        touch.y += (pointer.overY - touch.y) * jump;
+      }
+      touch.strength += ((over ? 1 : 0) - touch.strength) * press;
+      if (!still) signals.update(gather < 1 ? 0 : delta, current.phase);
+      orbRotation(angle + lean.x, -lean.y, rotation);
 
       const ratio = Math.min(window.devicePixelRatio || 1, 2);
       const w = Math.round(width * ratio);
       const h = Math.round(height * ratio);
       if (!w || !h) return false;
-      for (const el of [dotsEl, faceEl]) {
-        if (el.width !== w || el.height !== h) { el.width = w; el.height = h; faceModel.invalidate(); }
-      }
+      const room = lively ? ROOM : 1, dw = Math.round(w * room), dh = Math.round(h * room);
+      if (dotsEl.width !== dw || dotsEl.height !== dh) { dotsEl.width = dw; dotsEl.height = dh; }
+      if (faceEl.width !== w || faceEl.height !== h) { faceEl.width = w; faceEl.height = h; faceModel.invalidate(); }
       const scale = Math.min(w, h) / 2;
       const radius = scale * (0.73 + (still ? 0 : Math.sin(elapsed * 1.8) * pulse + audio * 0.07));
 
       let faceAt: { x: number; y: number } | null = null;
       let bob = 0;
       if (current.face) {
-        const fresh = now - pointer.at < 2500 ? pointer : null;
         faceModel.update(now, delta, current.phase, rawLevel, fresh, still);
         // A small nod while talking or while the user talks, and a slow breath otherwise.
         bob = still ? 0 : responsive ? Math.sin(elapsed * 5.2) * 0.03 * audio : Math.sin(elapsed * 1.1) * 0.012;
         faceAt = faceModel.center(radius, bob);
       }
 
-      dots.draw({ w, h, radius, angle, time: elapsed, pulse: still ? 0 : pulse, exposure: still ? target.intensity : intensity,
-        dark, face: faceAt });
+      dots.draw({ w: dw, h: dh, scale, radius, rotation, time: elapsed, pulse: still ? 0 : pulse, exposure: still ? target.intensity : intensity,
+        dark, face: faceAt, gather, touch, ripples: signals.ripples, arcFrom: signals.arcFrom, arcTo: signals.arcTo });
 
       faceCtx ??= faceEl.getContext("2d");
       if (faceCtx) {
@@ -163,7 +254,7 @@ export const IrisOrb = React.memo(function IrisOrb({
       box = null;
       syncAnimation();
     });
-    resize.observe(dotsEl);
+    resize.observe(faceEl);
     const intersection = typeof IntersectionObserver === "undefined" ? undefined : new IntersectionObserver(([entry]) => {
       inView = entry.isIntersecting;
       syncAnimation();
@@ -199,9 +290,13 @@ export const IrisOrb = React.memo(function IrisOrb({
       document.removeEventListener("visibilitychange", syncAnimation);
       motion.removeEventListener("change", syncAnimation);
       window.removeEventListener("pointermove", onPointer);
+      document.documentElement.removeEventListener("pointerleave", onPointerGone);
+      control.removeEventListener("pointerdown", onPress);
+      document.removeEventListener("input", onType);
+      document.removeEventListener("pointerover", onOver);
       dots?.dispose();
     };
-  }, []);
+  }, [lively]);
 
   useEffect(() => {
     sync.current?.();
@@ -216,11 +311,12 @@ export const IrisOrb = React.memo(function IrisOrb({
       aria-label={label}
       data-phase={phase}
       data-paused={paused || undefined}
+      data-lively={lively || undefined}
       className="iris-voice-orb"
     >
       <span className="iris-orb-halo" aria-hidden="true" />
       <span className="iris-orb-ripple" aria-hidden="true" />
-      <canvas ref={dotsCanvas} aria-hidden="true" />
+      <canvas ref={dotsCanvas} aria-hidden="true" className="iris-orb-dots" style={lively ? { inset: `${(1 - ROOM) * 50}%`, width: `${ROOM * 100}%`, height: `${ROOM * 100}%` } : undefined} />
       <canvas ref={faceCanvas} className="iris-orb-face" aria-hidden="true" />
     </button>
   );
