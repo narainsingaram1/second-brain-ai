@@ -92,3 +92,12 @@ test("empty bullets, numbers and checkboxes are still empty list items after sav
     }
   }
 });
+
+test("code blocks keep their language and exact text when a note is saved", () => {
+  const code = 'def f(x):\n    # hi\n    return "a"  ';
+  for (const language of ["", "python", "py", "lc3", "text"]) {
+    const md = "```" + language + "\n" + code + "\n```";
+    assert.equal(manager.parse(md).content[0].attrs.language, language || null);
+    assert.equal(roundTrip(md), md);
+  }
+});

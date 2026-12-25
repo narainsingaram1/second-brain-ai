@@ -194,18 +194,109 @@ html.is-phone :is(.nx-menu, .chat-user-actions) { opacity: 1; }
 
 /* ---------------------------------------------------------------- Notes editor */
 html.is-phone .note-title-input { font-size: 28px !important; line-height: 1.18; }
-html.is-phone .note-toolbar { gap: 4px; }
-html.is-phone :is(.note-format-bar, .note-bar-end) {
+html.is-phone .ProseMirror { font-size: calc(var(--note-font-size, 18px) - 1px); line-height: 1.6; }
+
+/* An open note is just the note: one bar with Back and "…", and the tools appear above the keyboard while typing. */
+html.is-phone .synapse-app:has(.page-knowledge .note-page) .synapse-header.is-page-header { display: none; }
+html.is-phone .note-toolbar.is-phone-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   flex-wrap: nowrap;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 4px;
+  border-bottom: 0;
+  background: var(--workspace-canvas);
 }
-html.is-phone :is(.note-format-bar, .note-bar-end)::-webkit-scrollbar { display: none; }
-html.is-phone .note-format-bar > * { flex-shrink: 0; }
-html.is-phone .note-format-bar button { min-width: 36px; min-height: 36px; }
-html.is-phone .note-save-state { display: none; }
-html.is-phone .ProseMirror { font-size: 17px; line-height: 1.6; }
+html.is-phone .page-knowledge .note-toolbar.is-phone-bar { padding-top: env(safe-area-inset-top); }
+.note-phone-back, .note-phone-done, .note-phone-more { display: inline-flex; align-items: center; min-height: 44px; border: 0; background: none; color: var(--workspace-ink); font-size: 17px; }
+.note-phone-back { min-width: 0; padding-right: 12px; }
+.note-phone-back svg { flex-shrink: 0; }
+.note-phone-back span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-phone-end { display: flex; align-items: center; flex-shrink: 0; }
+.note-phone-done { padding: 0 10px; font-weight: 600; }
+.note-phone-more { justify-content: center; width: 44px; }
+.note-phone-live { color: var(--workspace-danger); }
+:is(.note-phone-back, .note-phone-done, .note-phone-more):active { opacity: .45; }
+html.is-phone .note-document-header { padding: 6px 0 12px; }
+html.is-phone .note-tags > svg { display: none; }
+html.is-phone .note-format-shell { display: none; }
+html.is-phone .note-editor-docked { padding-bottom: calc(var(--tabbar-h) + 32px); }
+
+/* Typing: the tab bar gives its place to the tools, which sit on the keyboard (App.tsx measures where that is). */
+html.is-phone.note-typing { --tabbar-h: 0px; }
+html.is-phone.note-typing .mobile-tabbar { transform: translateY(100%); opacity: 0; pointer-events: none; }
+.note-typing-bar {
+  position: fixed;
+  top: calc(var(--vv-top, 0px) + var(--app-viewport-height, 100dvh));
+  left: 0;
+  right: 0;
+  z-index: 60;
+  display: flex;
+  padding: 4px max(6px, env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
+  border-top: .5px solid var(--ios-sep);
+  background: var(--ios-sheet);
+  transform: translateY(-100%);
+}
+html.is-phone.keyboard-open .note-typing-bar { padding-bottom: 4px; }
+html.is-phone .note-typing-bar .note-tool { flex: 1 1 0; width: auto; min-width: 0; height: 44px; border-radius: 10px; color: var(--workspace-ink); }
+html.is-phone .note-typing-bar .note-tool svg { width: 21px; height: 21px; }
+html.is-phone .note-pop { left: 8px !important; right: 8px; width: auto; max-width: none; overscroll-behavior: contain; }
+html.is-phone .note-pop-row { min-height: 44px; font-size: 16px; }
+html.is-phone .note-pop.is-form :is(input[type="text"], .is-primary) { height: 44px; font-size: 16px; }
+html.is-phone .note-pop.is-form input[type="text"] { flex: 1; width: 0; }
+html.is-phone .note-swatches { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+html.is-phone .note-swatch { height: 40px; }
+.note-pop.is-format h4 { margin: 10px 8px 2px; color: var(--workspace-muted); font-size: 13px; font-weight: 500; }
+.note-format-marks { display: flex; gap: 4px; padding: 4px; }
+html.is-phone .note-format-marks .note-tool { flex: 1; width: auto; height: 44px; background: var(--workspace-hover); color: var(--workspace-ink); }
+html.is-phone .note-format-marks .note-tool svg { width: 20px; height: 20px; }
+html.is-phone .note-format-marks .note-tool[aria-pressed="true"] { background: var(--workspace-ink); color: var(--workspace-canvas); }
+
+/* ---------------------------------------------------------------- Tasks: Today */
+.tp-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 14px; }
+.tp-head p { margin-top: 2px; color: var(--workspace-muted); font-size: 15px; }
+.tp-head button { display: grid; place-items: center; width: 44px; height: 44px; margin: -4px -8px 0 0; border: 0; border-radius: 999px; background: none; color: var(--workspace-ink); }
+.tp-head button:active { opacity: .45; }
+.tp-clear { padding: 28px 0 32px; color: var(--workspace-muted); font-size: 17px; text-align: center; }
+.tp-group + .tp-group { margin-top: 14px; }
+.tp-group h2 button { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; border: 0; background: none; color: var(--workspace-ink); font-size: 17px; font-weight: 600; text-align: left; }
+.tp-group h2 em { flex: 1; color: var(--workspace-muted); font-size: 15px; font-style: normal; font-weight: 400; font-variant-numeric: tabular-nums; }
+.tp-group h2 svg { color: var(--workspace-muted); transition: transform 180ms ease; }
+.tp-group h2 [aria-expanded="true"] svg { transform: rotate(90deg); }
+.tp-group.is-overdue h2 span { color: var(--workspace-danger); }
+.tp-group ul { overflow: hidden; border-radius: 12px; background: var(--ios-row); }
+.tp-item { position: relative; overflow: hidden; }
+.tp-item + .tp-item .tp-body { box-shadow: inset 0 .5px var(--ios-sep); }
+.tp-finish { position: absolute; inset: 0; display: flex; align-items: center; padding-left: 22px; background: var(--ios-sep); color: #fff; visibility: hidden; transition: background-color 120ms ease; }
+.tp-item.is-right .tp-finish { visibility: visible; }
+.tp-item.is-ready .tp-finish { background: #248a3d; }
+.tp-actions { position: absolute; inset: 0 0 0 auto; display: flex; width: 168px; }
+.tp-actions button { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; color: #fff; font-size: 13px; font-weight: 500; }
+.tp-actions .is-move { background: #0066cc; }
+.tp-actions .is-delete { background: #d70015; }
+.tp-row { position: relative; display: flex; align-items: stretch; min-height: 60px; background: var(--ios-row); touch-action: pan-y; transition: transform 220ms var(--ios-spring); }
+.tp-check { display: grid; place-items: center; flex-shrink: 0; width: 52px; border: 0; background: none; }
+.tp-check > span { display: grid; place-items: center; width: 24px; height: 24px; border: 1.75px solid var(--workspace-muted); border-radius: 50%; color: var(--ios-row); }
+.tp-check:active > span { background: var(--ios-press); }
+.tp-check.is-urgent > span { border-color: #e5484d; }
+.tp-check.is-high > span { border-color: #d9822b; }
+.tp-check.is-progress > span { background: linear-gradient(90deg, var(--workspace-muted) 50%, transparent 50%); }
+.tp-item.is-done .tp-check > span { border-color: transparent; background: var(--workspace-muted); }
+html.is-phone .tp-row button { touch-action: pan-y; }
+.tp-body { display: flex; flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; padding: 10px 14px 10px 0; border: 0; background: none; color: var(--workspace-ink); text-align: left; }
+.tp-title { font-size: 17px; line-height: 1.3; overflow-wrap: anywhere; }
+.tp-item.is-done .tp-title { color: var(--workspace-muted); text-decoration: line-through; }
+.tp-meta { display: flex; flex-wrap: wrap; column-gap: 10px; color: var(--workspace-muted); font-size: 14px; }
+.tp-group.is-overdue .tp-due { color: var(--workspace-danger); }
+.tp-priority.is-urgent { color: var(--workspace-danger); }
+.tp-priority.is-high { color: #b4600f; }
+.dark .tp-priority.is-high { color: #f0a45b; }
+.tp-toast { position: fixed; right: 16px; bottom: calc(var(--tabbar-h) + 10px); left: 16px; z-index: 50; display: flex; align-items: center; justify-content: space-between; padding: 2px 6px 2px 18px; border-radius: 14px; background: var(--workspace-ink); color: var(--workspace-canvas); font-size: 15px; box-shadow: 0 8px 28px rgb(0 0 0 / .28); }
+.tp-toast button { min-width: 60px; min-height: 44px; border: 0; background: none; color: inherit; font-weight: 600; }
+/* All tasks: editing a task has Delete, so a trash can on every row only invites a mis-tap. */
+html.is-phone :is(.tl-row .tl-row-actions, .tc-agenda-del) { display: none; }
 
 /* ---------------------------------------------------------------- Chat */
 html.is-phone .chat-composer-dock,
@@ -378,6 +469,23 @@ html.is-phone .workspace-dialog :is(button[type="submit"], .workspace-primary, .
 .msheet-row:active { background: var(--ios-press); }
 .msheet-row[aria-current="page"] .msheet-label { font-weight: 600; }
 .msheet-icon { display: grid; place-items: center; width: 30px; height: 30px; flex-shrink: 0; border-radius: 7px; color: #fff; }
+/* Rows in a page's own sheet: a plain icon, and controls drawn on the right. */
+.msheet-row.is-plain > svg:first-child { flex-shrink: 0; color: var(--workspace-secondary); }
+.msheet-row.is-plain + .msheet-row.is-plain::before { left: 48px; }
+.msheet-row.is-danger, .msheet-row.is-danger > svg:first-child { color: var(--workspace-danger); }
+.msheet-row:disabled { opacity: .4; }
+.msheet-detail { flex-shrink: 0; max-width: 55%; overflow: hidden; color: var(--workspace-muted); font-size: 16px; text-overflow: ellipsis; white-space: nowrap; }
+.msheet-row > select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; }
+.msheet-row > input { min-width: 0; border: 0; background: none; color: inherit; font-size: 17px; outline: none; }
+.msheet-row > input[type="text"] { flex: 1; height: 46px; }
+.msheet-row > input[type="date"] { color: var(--workspace-muted); font-size: 16px; }
+.dark .msheet-row > input[type="date"] { color-scheme: dark; }
+.msheet-add { display: grid; place-items: center; min-width: 44px; height: 44px; margin-right: -10px; border: 0; background: none; color: inherit; font-weight: 600; }
+.msheet-sizes { display: flex; margin-right: -8px; }
+.msheet-sizes button { width: 40px; height: 40px; border: 0; border-radius: 9px; background: none; color: var(--workspace-muted); font-size: 15px; }
+.msheet-sizes button[aria-pressed="true"] { background: var(--ios-press); color: var(--workspace-ink); font-weight: 600; }
+.msheet-note { margin: 7px 16px 22px; color: var(--workspace-muted); font-size: 13px; line-height: 1.4; }
+.msheet:focus { outline: none; }
 .msheet-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msheet-chevron { flex-shrink: 0; color: var(--workspace-muted); opacity: .7; }
 .msheet-switch { position: relative; width: 51px; height: 31px; flex-shrink: 0; border-radius: 999px; background: var(--ios-sep); transition: background-color 200ms ease; }

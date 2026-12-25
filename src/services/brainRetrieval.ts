@@ -234,7 +234,7 @@ function noteForAssistant(item: BrainState["knowledgeItems"][number]) {
   if (!item.cards?.length) return base;
   const cached = cardNotes.get(item);
   // Whiteboards make a fresh `base` each time, so compare what the passages are built from.
-  if (cached && (cached.base as typeof item).content === base.content && (cached.base as typeof item).cards === item.cards && (cached.base as typeof item).title === base.title && (cached.base as typeof item).transcript === base.transcript) return cached.note as typeof item;
+  if (cached && (cached.base as typeof item).content === base.content && (cached.base as typeof item).cards === item.cards && (cached.base as typeof item).explanations === item.explanations && (cached.base as typeof item).title === base.title && (cached.base as typeof item).transcript === base.transcript) return cached.note as typeof item;
   const note = { ...base, cards: noteCards(item).map((c, i) => ({ number: i + 1, front: c.front, back: c.back, due: c.due })) as unknown as typeof item.cards };
   cardNotes.set(item, { base, note });
   return note;

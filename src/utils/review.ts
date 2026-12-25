@@ -1,6 +1,7 @@
 import type { BrainState, Flashcard, KnowledgeItem, TrackerItem } from "../types";
 import { getLocalDateString } from "./habitStreaks";
 import { courseLabel, normalizeCards, reviewCard, studyOf, withStudy, type Grade } from "./study";
+import { isWeakCard, weakSpots } from "./weakSpots";
 import { CAREER_WORKSPACE_ID, field, logSolve } from "./workspaces";
 
 /**
@@ -64,9 +65,30 @@ export function dueReviews(state: BrainState, today = getLocalDateString()): Rev
   return [...cards, ...problems];
 }
 
-/** One sitting's worth of what's due. */
+/** One sitting's worth of what's due. When not everything fits, questions the user has been missing get a place first. */
 export function sessionOf(items: ReviewItem[]): ReviewItem[] {
-  return [...items.filter((i) => i.kind !== "problem").slice(0, SESSION_CARDS), ...items.filter((i) => i.kind === "problem")];
+  const cards = items.filter((i) => i.kind !== "problem");
+  const weak = (i: ReviewItem) => (i.kind !== "problem" && isWeakCard(i.card) ? 1 : 0);
+  const chosen = new Set([...cards].sort((a, b) => weak(b) - weak(a)).slice(0, SESSION_CARDS));
+  return [...cards.filter((i) => chosen.has(i)), ...items.filter((i) => i.kind === "problem")];
+}
+
+/** Extra practice: the questions behind the weak spots (or just one), due or not, worst first. */
+export function weakItems(state: BrainState, today = getLocalDateString(), spotKey?: string): ReviewItem[] {
+  return weakSpots(state, today).filter((s) => !spotKey || s.key === spotKey).flatMap((spot): ReviewItem[] => {
+    if (spot.kind !== "note" && spot.kind !== "deck") return [];
+    const kind = spot.kind, note = kind === "note" ? state.knowledgeItems.find((n) => n.id === spot.sourceId) : undefined;
+    const cards = note ? noteCards(note) : studyOf(state).decks.find((d) => d.id === spot.sourceId)?.cards || [];
+    return cards.filter((c) => spot.cardIds.includes(c.id)).sort((a, b) => b.lapses - a.lapses)
+      .map((card) => ({ key: `${kind}:${spot.sourceId}:${card.id}`, kind, sourceId: spot.sourceId, sourceTitle: spot.title, card }));
+  }).slice(0, SESSION_CARDS);
+}
+
+/** Swaps one question for simpler ones, in its place. */
+export function replaceCard(state: BrainState, source: CardSource, cardId: string, cards: Flashcard[]): BrainState {
+  const swap = (list: Flashcard[]) => list.flatMap((c) => (c.id === cardId ? cards : [c]));
+  if (source.kind === "note") return { ...state, knowledgeItems: state.knowledgeItems.map((n) => (n.id === source.id ? withNoteCards(n, swap(noteCards(n))) : n)) };
+  return withStudy(state, (s) => ({ decks: s.decks.map((d) => (d.id === source.id ? { ...d, cards: swap(d.cards), updatedAt: new Date().toISOString() } : d)) }));
 }
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;

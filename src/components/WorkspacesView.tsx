@@ -69,6 +69,7 @@ import type { PreparedImage } from "../utils/imageInput";
 import "../workspaces.css";
 import "../career.css";
 import type { HealthViewId } from "../utils/splitScreen";
+import { useActiveTabInView } from "../hooks/useActiveTabInView";
 import { PageLoading } from "./AppSkeleton";
 
 const NotesWorkspace = lazy(() => import("./NotesWorkspace").then(module => ({ default: module.NotesWorkspace })));
@@ -200,6 +201,7 @@ export function WorkspacesView({
   const workspaces = state.workspaces || [];
   const workspace = workspaces.find((item) => item.id === workspaceId);
   const [panel, setPanel] = useState<Panel>(initialPanel || "overview");
+  const tabRow = useActiveTabInView<HTMLDivElement>(`${workspaceId}:${panel}`);
   useEffect(() => {
     if (initialPanel) setPanel(initialPanel);
   }, [initialPanel]);
@@ -519,6 +521,7 @@ export function WorkspacesView({
             </div>
           </div>
           <div
+            ref={tabRow}
             className="ws-tabs"
             role="tablist"
             aria-label="Workspace pages"

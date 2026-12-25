@@ -20,6 +20,7 @@ import { fromLengthUnit, normalizeProgressPhotos, poseLabel, toLengthUnit, type 
 import type { PreparedImage } from "../../utils/imageInput";
 import { dailyNutritionSummary, normalizeCustomFoods, normalizeNutritionLogs } from "../../utils/nutrition";
 import "../../health.css";
+import { useActiveTabInView } from "../../hooks/useActiveTabInView";
 import { PageLoading } from "../AppSkeleton";
 
 const NutritionView = lazy(() => import("./nutrition/NutritionView").then(module => ({ default: module.NutritionView })));
@@ -60,6 +61,7 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk, initialView
   const stored = state.healthDays || [];
   const photos = state.progressPhotos || [];
   const [view, setView] = useState<View>(initialView || "today");
+  const tabRow = useActiveTabInView<HTMLDivElement>(view);
   useEffect(() => { if (initialView) setView(initialView); }, [initialView]);
   const changeView = (next: View) => { setView(next); onViewChange?.(next); };
   const [focusPhotoId, setFocusPhotoId] = useState<string | null>(null);
@@ -305,7 +307,7 @@ export function HealthWorkspace({ state, workspace, onChange, onAsk, initialView
     <div className="hl-root">
       <div className="hl-toolbar">
         <div className="hl-toolbar-left">
-          <div className="hl-views" role="tablist" aria-label="Health views">
+          <div ref={tabRow} className="hl-views" role="tablist" aria-label="Health views">
             {(["today", "nutrition", "body", "training", "sleep", "insights", "trends", "days"] as const).map(v => (
               <button
                 key={v}

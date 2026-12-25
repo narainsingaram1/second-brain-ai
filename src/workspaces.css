@@ -798,6 +798,7 @@
   gap: 4px;
 }
 .ws-record-title {
+  min-width: 150px;
   text-align: left;
   font-size: 14px;
   color: var(--workspace-ink);

@@ -63,6 +63,8 @@ const NOTE_FORMAT_HINT = `Besides Markdown, notes support ==highlight==, <mark d
 		color: "gray"
 	}
 ].map((c) => c.kind).join(", ")}; "[!kind]-" starts collapsed).`;
+/** Removes the markers above, leaving the words, for previews, counts and search. */
+const stripNoteFormatting = (text) => text.replace(/<\/?(?:mark|span|u|sub|sup)(?:\s[^>]*)?>/gi, "").replace(/==(?=\S)([^=\n]*[^=\s])==/g, "$1").replace(/^((?:\s*>)+\s?)\[!\w+\][-+]? ?/gm, "$1");
 // src/utils/habitStreaks.ts
 /**
 * Returns today's date formatted as YYYY-MM-DD in the user's local timezone.
@@ -398,15 +400,15 @@ const emptyStudy = () => ({
 });
 const studyOf = (state) => state.study || emptyStudy();
 const ACADEMIC_SECTION = "Academic";
-const str$1 = (value, max = 2e3) => typeof value === "string" ? value.trim().slice(0, max) : "";
+const str$2 = (value, max = 2e3) => typeof value === "string" ? value.trim().slice(0, max) : "";
 const num$1 = (value, fallback) => Number.isFinite(value) ? Number(value) : fallback;
 /** Valid flashcards only, with every scheduling field in range. */
 function normalizeCards(value, today = getLocalDateString()) {
 	const seen = /* @__PURE__ */ new Set();
-	return (Array.isArray(value) ? value : []).filter((c) => c && typeof c.id === "string" && str$1(c.front) && str$1(c.back) && !seen.has(c.id) && !!seen.add(c.id)).map((c) => ({
+	return (Array.isArray(value) ? value : []).filter((c) => c && typeof c.id === "string" && str$2(c.front) && str$2(c.back) && !seen.has(c.id) && !!seen.add(c.id)).map((c) => ({
 		id: c.id,
-		front: str$1(c.front),
-		back: str$1(c.back),
+		front: str$2(c.front),
+		back: str$2(c.back),
 		...typeof c.sourceDocId === "string" ? { sourceDocId: c.sourceDocId } : {},
 		due: /^\d{4}-\d{2}-\d{2}$/.test(c.due) ? c.due : today,
 		interval: Math.max(0, num$1(c.interval, 0)),
@@ -431,19 +433,19 @@ function normalizeExhibit(value) {
 	return !table && codeLike >= Math.max(1, Math.ceil(lines.length / 3)) ? `\`\`\`\n${text}\n\`\`\`` : text.trim();
 }
 function normalizeQuestion(q) {
-	if (!q || typeof q !== "object" || !str$1(q.prompt)) return null;
+	if (!q || typeof q !== "object" || !str$2(q.prompt)) return null;
 	const id = typeof q.id === "string" && q.id ? q.id : crypto.randomUUID();
 	const exhibit = normalizeExhibit(q.exhibit).slice(0, 6e3);
 	const base = {
 		id,
-		prompt: str$1(q.prompt),
+		prompt: str$2(q.prompt),
 		...exhibit ? { exhibit } : {},
-		...str$1(q.explanation) ? { explanation: str$1(q.explanation) } : {},
+		...str$2(q.explanation) ? { explanation: str$2(q.explanation) } : {},
 		...typeof q.sourceDocId === "string" ? { sourceDocId: q.sourceDocId } : {}
 	};
-	const choices = Array.isArray(q.choices) ? q.choices.map((c) => str$1(c, 500)).filter(Boolean).slice(0, 6) : [];
+	const choices = Array.isArray(q.choices) ? q.choices.map((c) => str$2(c, 500)).filter(Boolean).slice(0, 6) : [];
 	if (q.type !== "short" && choices.length >= 2) {
-		const index = Number.isInteger(q.answerIndex) && q.answerIndex >= 0 && q.answerIndex < choices.length ? q.answerIndex : choices.findIndex((c) => c === str$1(q.answer, 500));
+		const index = Number.isInteger(q.answerIndex) && q.answerIndex >= 0 && q.answerIndex < choices.length ? q.answerIndex : choices.findIndex((c) => c === str$2(q.answer, 500));
 		if (index < 0) return null;
 		return {
 			...base,
@@ -453,11 +455,11 @@ function normalizeQuestion(q) {
 			answer: choices[index]
 		};
 	}
-	const accept = Array.isArray(q.accept) ? [...new Set(q.accept.map((a) => str$1(a, 200)).filter(Boolean))].slice(0, 10) : [];
-	return str$1(q.answer) ? {
+	const accept = Array.isArray(q.accept) ? [...new Set(q.accept.map((a) => str$2(a, 200)).filter(Boolean))].slice(0, 10) : [];
+	return str$2(q.answer) ? {
 		...base,
 		type: "short",
-		answer: str$1(q.answer),
+		answer: str$2(q.answer),
 		...accept.length ? { accept } : {}
 	} : null;
 }
@@ -498,6 +500,9 @@ function reviewCard(card, grade, now = /* @__PURE__ */ new Date()) {
 		ease,
 		due: addDays$1(now, interval)
 	};
+}
+function courseLabel(course) {
+	return course.code ? `${course.code} · ${course.name}` : course.name;
 }
 /** Updates the study collections immutably. */
 function withStudy(state, change) {
@@ -1894,6 +1899,39 @@ function safeEventLink(value) {
 		return;
 	}
 }
+// src/utils/explain.ts
+const VERDICTS = [
+	"solid",
+	"partial",
+	"shaky"
+];
+const str$1 = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
+/** A well-formed explanation from anything the model or a sync returned, or null. */
+function normalizeExplanation(value, today = /* @__PURE__ */ new Date()) {
+	const text = str$1(value?.text, 6e3);
+	if (!text) return null;
+	const gaps = (Array.isArray(value.gaps) ? value.gaps : []).map((g) => ({
+		missed: str$1(g?.missed, 400),
+		correct: str$1(g?.correct, 800),
+		question: str$1(g?.question, 400)
+	})).filter((g) => g.missed && g.correct).slice(0, 6);
+	const given = VERDICTS.includes(value.verdict) ? value.verdict : gaps.length ? "partial" : "solid";
+	return {
+		id: str$1(value.id, 80) || crypto.randomUUID(),
+		at: str$1(value.at, 40) || today.toISOString(),
+		text,
+		verdict: given === "solid" && gaps.length ? "partial" : given,
+		solid: (Array.isArray(value.solid) ? value.solid : []).map((s) => str$1(s, 300)).filter(Boolean).slice(0, 6),
+		gaps
+	};
+}
+const noteExplanations = (note) => (Array.isArray(note.explanations) ? note.explanations : []).map((e) => normalizeExplanation(e)).filter((e) => !!e);
+const lastExplanation = (note) => noteExplanations(note).at(-1);
+/** The note with one more attempt. Its "last edited" date is left alone: the note itself didn't change. */
+const withExplanation = (note, explanation) => ({
+	...note,
+	explanations: [...noteExplanations(note).filter((e) => e.id !== explanation.id), explanation].slice(-5)
+});
 // src/utils/noteFolders.ts
 /**
 * Note folders form a tree (parentId). Every workspace owns one top-level folder, linked by workspaceId,
@@ -2188,6 +2226,10 @@ function removeWorkspace(state, id) {
 		trackerItems: (state.trackerItems || []).filter((item) => (item.workspaceId || "workspace-career") !== id)
 	};
 }
+function field(item, key) {
+	const value = item.fields[key];
+	return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
 function safeTrackerUrl(value) {
 	if (!value) return void 0;
 	try {
@@ -2222,6 +2264,101 @@ function logSolve(item, date = /* @__PURE__ */ new Date(), options) {
 		},
 		fields
 	};
+}
+// src/utils/weakSpots.ts
+init_habitStreaks();
+const EXPLAIN_DAYS = 45;
+const QUIZ_DAYS = 45;
+const TOPIC_DAYS = 30;
+/** Missed and not yet recovered. After a few right answers in a row the interval grows and it stops counting. */
+const isWeakCard = (c) => c.lapses > 0 && (c.reps === 0 || c.interval < 4 + 3 * Math.min(c.lapses, 5));
+const cardWeight = (c) => Math.min(c.lapses, 4) * (c.reps === 0 ? 1.5 : 1);
+const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const daysAgo = (today, days) => {
+	const d = /* @__PURE__ */ new Date(`${today}T12:00:00`);
+	d.setDate(d.getDate() - days);
+	return getLocalDateString(d);
+};
+const daysBetween = (a, b) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 864e5);
+function weakSpots(state, today = getLocalDateString()) {
+	const spots = [];
+	for (const note of state.knowledgeItems || []) {
+		if (!note.cards?.length && !note.explanations?.length) continue;
+		const cards = normalizeCards(note.cards), weak = cards.filter(isWeakCard);
+		const last = lastExplanation(note);
+		const asked = new Set(cards.map((c) => c.front.toLocaleLowerCase()));
+		const gaps = last && getLocalDateString(new Date(last.at)) >= daysAgo(today, EXPLAIN_DAYS) ? last.gaps.filter((g) => !asked.has(g.question.toLocaleLowerCase())) : [];
+		if (!weak.length && !gaps.length) continue;
+		spots.push({
+			key: `note:${note.id}`,
+			kind: "note",
+			sourceId: note.id,
+			title: note.title || note.subject,
+			cardIds: weak.map((c) => c.id),
+			reason: [weak.length && `missed ${weak.length} of ${plural(cards.length, "question")}`, gaps.length && `${plural(gaps.length, "gap")} when you explained it`].filter(Boolean).join(", "),
+			points: [...weak.map((c) => c.front), ...gaps.map((g) => g.missed)],
+			weight: weak.reduce((n, c) => n + cardWeight(c), 0) + gaps.length * 1.5
+		});
+	}
+	const study = studyOf(state);
+	const course = (id) => {
+		const c = study.courses.find((x) => x.id === id);
+		return c ? c.code || courseLabel(c) : "";
+	};
+	for (const deck of study.decks) {
+		const weak = deck.cards.filter(isWeakCard);
+		if (weak.length) spots.push({
+			key: `deck:${deck.id}`,
+			kind: "deck",
+			sourceId: deck.id,
+			title: [course(deck.courseId), deck.title].filter(Boolean).join(" · "),
+			cardIds: weak.map((c) => c.id),
+			reason: `missed ${weak.length} of ${plural(deck.cards.length, "card")}`,
+			points: weak.map((c) => c.front),
+			weight: weak.reduce((n, c) => n + cardWeight(c), 0)
+		});
+	}
+	for (const quiz of study.quizzes) {
+		const last = quiz.attempts.at(-1);
+		if (!last?.missed.length || getLocalDateString(new Date(last.at)) < daysAgo(today, QUIZ_DAYS)) continue;
+		const missed = quiz.questions.filter((q) => last.missed.includes(q.id));
+		if (missed.length) spots.push({
+			key: `quiz:${quiz.id}`,
+			kind: "quiz",
+			sourceId: quiz.id,
+			title: [course(quiz.courseId), quiz.title].filter(Boolean).join(" · "),
+			cardIds: [],
+			reason: `missed ${missed.length} of ${last.total} last time`,
+			points: missed.map((q) => q.prompt),
+			weight: missed.length
+		});
+	}
+	const topics = /* @__PURE__ */ new Map();
+	for (const t of state.trackerItems || []) {
+		const practiced = field(t, "lastPractice"), next = field(t, "nextReview");
+		if (t.kind !== "leetcode" || !practiced || !next || practiced < daysAgo(today, TOPIC_DAYS)) continue;
+		const settings = state.workspaces?.find((w) => w.id === (t.workspaceId || "workspace-career"))?.reviewSettings;
+		if (daysBetween(practiced, next) > reviewDaysForConfidence("hard", settings)) continue;
+		for (const name of new Set(field(t, "topic").split(/[,;/]/).map((s) => s.trim()).filter(Boolean))) {
+			const entry = topics.get(name.toLocaleLowerCase()) || {
+				name,
+				items: []
+			};
+			entry.items.push(t);
+			topics.set(name.toLocaleLowerCase(), entry);
+		}
+	}
+	for (const [key, { name, items }] of topics) if (items.length >= 2) spots.push({
+		key: `topic:${key}`,
+		kind: "topic",
+		sourceId: items[0].id,
+		title: name,
+		cardIds: [],
+		reason: `${items.length} LeetCode problems were hard`,
+		points: items.map((i) => i.title),
+		weight: items.length * 1.5
+	});
+	return spots.sort((a, b) => b.weight - a.weight || a.title.localeCompare(b.title));
 }
 // src/utils/review.ts
 const noteCards = (note) => note.cards?.length ? normalizeCards(note.cards) : [];
@@ -2273,6 +2410,12 @@ function getSupabase() {
 const DATA_IMAGE = /data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+/gi;
 const TOKEN = /note-image:(\d+)/g;
 const hasInlineImages = (text) => text.includes("data:image/");
+/** Replaces each inline image's data with `note-image:N` (1-based, in document order). */
+function hideNoteImages(text) {
+	if (!text || !hasInlineImages(text)) return text;
+	let n = 0;
+	return text.replace(DATA_IMAGE, () => `note-image:${++n}`);
+}
 /** Puts back the image data that `hideNoteImages(original)` replaced. Unknown tokens are left as written. */
 function restoreNoteImages(text, original) {
 	if (!text || !text.includes("note-image:") || !hasInlineImages(original)) return text;
@@ -2281,7 +2424,42 @@ function restoreNoteImages(text, original) {
 }
 /** Note text without image Markdown, for summaries and previews. */
 const stripNoteImages = (text) => text.replace(/!\[[^\]]*\]\((?:data:image\/[^)\s]+|[^)\s]+)(?:\s+"[^"]*")?\)/g, " ").replace(/<img\b[^>]*>/gi, " ");
-new Set("a an and are as at be been but by can could did do does for from had has have how i if in into is it its me my of on or our so than that the their them then there these they this to too was we were what when where which who why will with you your about after again all also am any because before being both each few more most other over same should some such through under until up very just".split(" "));
+// src/services/brainRetrieval.ts
+const STOP_WORDS = new Set("a an and are as at be been but by can could did do does for from had has have how i if in into is it its me my of on or our so than that the their them then there these they this to too was we were what when where which who why will with you your about after again all also am any because before being both each few more most other over same should some such through under until up very just".split(" "));
+/** Lowercase words without stop words; a light plural fold lets "deadlines" match "deadline". */
+function tokenize$1(text) {
+	return (text.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter((t) => !STOP_WORDS.has(t) && (t.length > 1 || /\d/.test(t))).map((t) => t.length > 4 && t.endsWith("s") && !t.endsWith("ss") ? t.slice(0, -1) : t);
+}
+function termCounts(tokens) {
+	const tf = /* @__PURE__ */ new Map();
+	for (const t of tokens) tf.set(t, (tf.get(t) || 0) + 1);
+	return {
+		length: tokens.length,
+		terms: [...tf.keys()],
+		counts: [...tf.values()],
+		lookup: tf
+	};
+}
+const termCount = (d, t) => {
+	if (d.lookup) return d.lookup.get(t) || 0;
+	const at = d.terms.indexOf(t);
+	return at < 0 ? 0 : d.counts[at];
+};
+/** Okapi BM25: rare terms count more than common ones, and long passages do not win by size. */
+function bm25(docs, query, k1 = 1.2, b = .75) {
+	return bm25Counts(docs.map(termCounts), query, k1, b);
+}
+function bm25Counts(docs, query, k1 = 1.2, b = .75) {
+	const terms = [...new Set(query)];
+	if (!terms.length || !docs.length) return docs.map(() => 0);
+	const avg = docs.reduce((n, d) => n + d.length, 0) / docs.length || 1;
+	const freq = docs.map((d) => terms.map((t) => termCount(d, t)));
+	const idf = terms.map((_, j) => {
+		const df = freq.reduce((n, f) => n + (f[j] ? 1 : 0), 0);
+		return Math.log(1 + (docs.length - df + .5) / (df + .5));
+	});
+	return freq.map((f, i) => f.reduce((score, n, j) => score + (n ? idf[j] * (n * (k1 + 1)) / (n + k1 * (1 - b + b * docs[i].length / avg)) : 0), 0));
+}
 // src/services/memoryTools.ts
 const string = { type: "string" };
 const recordLinks = {
@@ -23142,6 +23320,149 @@ function routineFields(base, args) {
 	if (r.frequency !== "monthly") delete r.dayOfMonth;
 	return r;
 }
+// src/utils/synthesis.ts
+init_habitStreaks();
+const MIN_WORDS = 15;
+const MAX_WEEK_NOTES = 25;
+const MAX_OLDER = 6;
+const BUDGET = 7e4;
+const OLDER_CHARS = 1500;
+const TRANSCRIPT_BELOW = 200;
+const shift = (date, days) => {
+	const d = /* @__PURE__ */ new Date(`${date}T12:00:00`);
+	d.setDate(d.getDate() + days);
+	return getLocalDateString(d);
+};
+const localDay = (iso) => iso && !Number.isNaN(Date.parse(iso)) ? getLocalDateString(new Date(iso)) : "";
+const wordCount = (text) => text.split(/\s+/).filter(Boolean).length;
+function plainText(note) {
+	const content = hideNoteImages(note.content || "").replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+	const text = stripNoteFormatting(/^\s*<[a-z]/i.test(content) ? content.replace(/<[^>]+>/g, " ") : content).trim();
+	return wordCount(text) < TRANSCRIPT_BELOW && note.transcript ? `${text}\n\n${note.transcript}`.trim() : text;
+}
+const titleOf = (note) => note.title || note.subject || "Untitled";
+/** Notes written or changed in the seven days up to today, newest first. */
+function weekNotes(state, from, to) {
+	const day = (n) => localDay(n.updatedAt) || localDay(n.createdAt) || n.startDate || "";
+	return state.knowledgeItems.filter((n) => !n.synthesis && day(n) >= from && day(n) <= to).sort((a, b) => day(b).localeCompare(day(a)));
+}
+function weekMaterial(state, today = getLocalDateString(), leaveOut = /* @__PURE__ */ new Set()) {
+	const from = shift(today, -6);
+	const view = (n, max) => {
+		const text = plainText(n);
+		return {
+			id: n.id,
+			title: titleOf(n),
+			date: localDay(n.updatedAt) || n.startDate,
+			text: text.length > max ? `${text.slice(0, max)}…` : text
+		};
+	};
+	const week = weekNotes(state, from, today).filter((n) => !leaveOut.has(n.id) && wordCount(plainText(n)) >= MIN_WORDS).slice(0, MAX_WEEK_NOTES);
+	const each = Math.max(1200, Math.floor(BUDGET / Math.max(1, week.length)));
+	const notes = week.map((n) => view(n, each));
+	const ids = new Set(weekNotes(state, from, today).map((n) => n.id));
+	const earlier = state.knowledgeItems.filter((n) => !ids.has(n.id) && !n.synthesis && wordCount(plainText(n)) >= MIN_WORDS);
+	const query = notes.flatMap((n) => [
+		...tokenize$1(n.title),
+		...tokenize$1(n.title),
+		...tokenize$1(n.text.slice(0, 600))
+	]);
+	const scores = notes.length && earlier.length ? bm25(earlier.map((n) => tokenize$1(`${titleOf(n)} ${plainText(n).slice(0, 3e3)}`)), query) : [];
+	const best = Math.max(0, ...scores);
+	return {
+		from,
+		to: today,
+		notes,
+		older: earlier.map((n, i) => ({
+			n,
+			score: scores[i] || 0
+		})).filter((x) => x.score > 0 && x.score >= best * .35).sort((a, b) => b.score - a.score).slice(0, MAX_OLDER).map((x) => view(x.n, OLDER_CHARS)),
+		journal: state.journalEntries.filter((j) => j.date >= from && j.date <= today && j.content?.trim()).slice(0, 7).map((j) => ({
+			date: j.date,
+			title: j.title,
+			text: j.content.slice(0, 1500)
+		})),
+		struggles: [.../* @__PURE__ */ new Set([...weakSpots(state, today).flatMap((s) => s.points.slice(0, 3)), ...week.flatMap((n) => lastExplanation(n)?.gaps.map((g) => g.missed) || [])])].slice(0, 12)
+	};
+}
+const dayName = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00`)).toLocaleDateString("en-US", {
+	month: "short",
+	day: "numeric"
+});
+const synthesisTitle = (from, to) => `Week of ${dayName(from)} to ${dayName(to)}`;
+function synthesisNote(content, range, options) {
+	const now = options.now || /* @__PURE__ */ new Date(), at = now.toISOString(), today = getLocalDateString(now), title = options.title?.trim() || synthesisTitle(range.from, range.to);
+	return {
+		id: options.id,
+		title,
+		subject: title,
+		content,
+		summary: content.replace(/^#+ .*$/gm, "").replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/[#>*`]/g, "").replace(/\s+/g, " ").trim().slice(0, 180),
+		folderId: null,
+		tags: ["weekly-synthesis"],
+		status: "Synthesized",
+		startDate: today,
+		endDate: today,
+		createdAt: at,
+		updatedAt: at,
+		synthesis: {
+			from: range.from,
+			to: range.to
+		}
+	};
+}
+// src/utils/captureText.ts
+init_habitStreaks();
+/**
+* Turns what was read from a page, PDF or file into a note. Pure, so the app, the assistant and the tests share it.
+*/
+/** The most text one captured note keeps (about 35,000 words). */
+const MAX_CAPTURE = 2e5;
+const siteOf = (url) => {
+	try {
+		return new URL(url).hostname.replace(/^www\./, "");
+	} catch {
+		return "";
+	}
+};
+/** The note for something captured: the user's own words first, then where it came from, then what it says. */
+function captureNote(captured, options) {
+	const now = options.now || /* @__PURE__ */ new Date(), today = getLocalDateString(now), at = now.toISOString();
+	const site = captured.url ? siteOf(captured.url) : "";
+	const title = (options.title || captured.title || captured.file || site || "Saved page").replace(/\s+/g, " ").trim().slice(0, 200);
+	const cut = captured.text.length > MAX_CAPTURE;
+	const text = cut ? `${captured.text.slice(0, MAX_CAPTURE).replace(/\s+\S*$/, "")}…` : captured.text;
+	const from = captured.url ? `[${site || "Original"}](${captured.url.replace(/\(/g, "%28").replace(/\)/g, "%29")})` : captured.file || "";
+	const body = captured.kind === "selection" ? text.split("\n").map((l) => `> ${l}`.trimEnd()).join("\n") : text;
+	const comment = options.comment?.trim();
+	const content = [
+		comment,
+		from && `Saved from ${from}`,
+		body
+	].filter(Boolean).join("\n\n");
+	return {
+		id: options.id,
+		title,
+		subject: title,
+		content,
+		summary: (comment || text).replace(/[#>*`|\\]/g, "").replace(/\s+/g, " ").trim().slice(0, 180),
+		folderId: options.folderId || null,
+		tags: options.tags || [],
+		status: "Draft",
+		startDate: today,
+		endDate: today,
+		...options.domain ? { domain: options.domain } : {},
+		createdAt: at,
+		updatedAt: at,
+		source: {
+			kind: captured.kind,
+			...captured.url ? { url: captured.url } : {},
+			...captured.file ? { file: captured.file } : {},
+			capturedAt: at,
+			...cut || captured.truncated ? { truncated: true } : {}
+		}
+	};
+}
 // src/utils/taskState.ts
 /**
 * Normalizes a Task to ensure a single, consistent source of truth.
@@ -23263,6 +23584,17 @@ const EDIT_TOOLS = [
 	}, ["eventId"]),
 	fn$4("delete_event", "Remove a calendar event. Use ONLY when the user explicitly asks to delete or cancel that specific event. The user can undo it from the app.", { eventId: d_("ID of the existing event.") }, ["eventId"]),
 	fn$4("delete_task", "Permanently remove a task. Use ONLY when the user explicitly asks to delete or remove that specific task (not when it is done: use update_task status completed). The user can undo it from the app.", { taskId: d_("ID of the existing task.") }, ["taskId"]),
+	fn$4("create_note_from_link", "Save a web page or PDF link as a note: the app reads the page and stores its full text with the link, so don't retype it. Use when the user wants to save, clip or keep an article or link. For your own summary, use create_note instead.", {
+		url: d_("Full http(s) address."),
+		title: d_("Only to override the page's own title."),
+		comment: d_("The user's own words about it, if they gave any; goes above the page's text."),
+		folderId: s_,
+		workspaceId: d_("Puts the note in this workspace's notes folder."),
+		tags: {
+			type: "array",
+			items: s_
+		}
+	}, ["url"]),
 	fn$4("update_note", "Edit an existing note: rename it, append text to the end, replace its whole body, move it to a folder, set its tags, or correct or delete the transcript of a recording made into it. Prefer appendContent for additions so existing text is preserved.", {
 		noteId: d_("ID of the existing note (knowledge record)."),
 		newTitle: s_,
@@ -23582,6 +23914,51 @@ const STUDY_TOOLS = [
 			}
 		}
 	}, ["grades"]),
+	fn$4("create_note_explanation", "Record that the user explained a note back from memory in chat, after you compared their explanation with the note. Read the note first. Judge understanding, not wording. The gaps show up in their weak spots until they get them right.", {
+		noteId: s_,
+		explanation: d_("What the user said, in their own words."),
+		verdict: {
+			type: "string",
+			enum: [
+				"solid",
+				"partial",
+				"shaky"
+			],
+			description: "solid: the central ideas are all right, no gaps. partial: main idea with gaps. shaky: main idea missing or wrong."
+		},
+		solid: {
+			type: "array",
+			maxItems: 6,
+			items: s_,
+			description: "Ideas they explained correctly."
+		},
+		gaps: {
+			type: "array",
+			maxItems: 4,
+			items: {
+				type: "object",
+				properties: {
+					missed: d_("What was missing or wrong."),
+					correct: d_("What the note says."),
+					question: d_("One question that would check it later.")
+				},
+				required: [
+					"missed",
+					"correct",
+					"question"
+				],
+				additionalProperties: false
+			}
+		}
+	}, [
+		"noteId",
+		"explanation",
+		"verdict"
+	]),
+	fn$4("create_weekly_synthesis", "Save the synthesis of the user's last seven days of notes as a note. Call week_digest first and write it from that: what the week was about, how the notes connect (including older ones), what is still unclear, what to do next. Under 450 words, no outside facts. It says what the pieces mean together, not a summary of each.", {
+		content: d_("Markdown with ## headings. Link every note you mention as [[knowledge:ID|Title]] using IDs from week_digest."),
+		title: d_("Only if the user wants a particular title.")
+	}, ["content"]),
 	fn$4("create_quiz", "Create a practice quiz for a course from its materials. Read the relevant course documents first; multiple choice questions have 4 choices with one correct answerIndex; short answer questions have a model answer. Test the subject (apply, trace, predict output, compare), never course logistics like due dates or office hours. Write new scenarios rather than copying the material's own practice problems, and put code, tables or diagrams a question is about in its exhibit. Use when the user asks for a quiz, practice test or exam prep questions.", {
 		courseId: d_("ID of the course."),
 		title: s_,
@@ -24890,6 +25267,8 @@ const READ_TOOLS = [
 		description: "Optional YYYY-MM-DD to evaluate as 'today'."
 	} }),
 	tool("review_queue", "Everything due for review today, in one list: questions made from notes, course flashcards, and LeetCode problems to revisit. Each has its answer and number. Use to quiz the user or to tell them what is due; never show an answer before they reply. Record results with review_cards (log_practice for problems).", { offset: cursorSchema }),
+	tool("weak_spots", "What the user keeps getting wrong, worst first: review questions they miss, gaps from explaining notes back, quiz questions missed, LeetCode topics that were hard. Use for what to study or practice next, or before quizzing them.", {}),
+	tool("week_digest", "The user's last seven days of notes with their text, older notes on the same subjects, their journal, and what they struggled with. Use to write a weekly synthesis or say what they learned this week.", {}),
 	tool("nutrition_summary", "The user's daily and 7-day nutrition summary from the Health workspace's Nutrition tracker: calorie and macro totals vs targets (protein, carbs, net carbs, fat, fiber, sugar, sodium, water), meal-by-meal breakdown, key vitamins and minerals, and logging streak. Raw logs: query_records type nutrition_log.", { date: {
 		type: "string",
 		description: "Optional YYYY-MM-DD to evaluate (defaults to today)."
@@ -25529,6 +25908,25 @@ function prepareMutation(name, args, state) {
 				}
 			};
 		}
+		case "create_note_from_link":
+			if (typeof args.pageText !== "string" || !args.pageText.trim()) throw new Error("The page's text hasn't been read. Call create_note_from_link on its own, not inside a batch.");
+			return {
+				type: "knowledge",
+				action: name,
+				record: captureNote({
+					title: args.pageTitle || "",
+					text: args.pageText,
+					url: args.url,
+					kind: "web",
+					truncated: !!args.pageTruncated
+				}, {
+					id,
+					title: args.title,
+					comment: args.comment,
+					folderId: noteFolderArg(state, args.folderId, args.workspaceId),
+					tags: args.tags
+				})
+			};
 		case "create_event": {
 			const kind = args.kind || "event";
 			if (!EVENT_KINDS.some((k) => k.id === kind)) throw new Error("Unknown event kind.");
@@ -26031,6 +26429,40 @@ function prepareMutation(name, args, state) {
 				action: name,
 				expected: before,
 				record: find(gradeCards(state, source, grades))
+			};
+		}
+		case "create_note_explanation": {
+			const note = findIn(state.knowledgeItems, args.noteId, "Note");
+			const explanation = normalizeExplanation({
+				text: args.explanation,
+				verdict: args.verdict,
+				solid: args.solid,
+				gaps: args.gaps
+			});
+			if (!explanation) throw new Error("Give the user's explanation in their own words.");
+			return {
+				type: "knowledge",
+				action: name,
+				expected: note,
+				record: withExplanation(note, explanation)
+			};
+		}
+		case "create_weekly_synthesis": {
+			const { from, to } = weekMaterial(state);
+			if (!args.content.trim()) throw new Error("Write the synthesis first.");
+			const known = new Set(state.knowledgeItems.map((n) => n.id));
+			const bad = [...args.content.matchAll(/\[\[knowledge:([^|\]\s]+)\|/g)].map((m) => m[1]).filter((noteId) => !known.has(noteId));
+			if (bad.length) throw new Error(`No note has the ID ${bad[0]}. Use the IDs from week_digest.`);
+			return {
+				type: "knowledge",
+				action: name,
+				record: synthesisNote(args.content.trim(), {
+					from,
+					to
+				}, {
+					id,
+					title: args.title
+				})
 			};
 		}
 		case "create_quiz": {
@@ -27157,6 +27589,8 @@ const READ = /* @__PURE__ */ new Set([
 	"search_foods",
 	"search_exercises",
 	"review_queue",
+	"weak_spots",
+	"week_digest",
 	"query_records",
 	"read_record",
 	"read_records",
@@ -27187,6 +27621,7 @@ const INTERNAL = /* @__PURE__ */ new Set([
 	"create_habit",
 	"log_journal",
 	"create_note",
+	"create_note_from_link",
 	"update_note",
 	"create_event",
 	"update_event",
@@ -27201,6 +27636,8 @@ const INTERNAL = /* @__PURE__ */ new Set([
 	"update_note_cards",
 	"delete_note_cards",
 	"review_cards",
+	"create_note_explanation",
+	"create_weekly_synthesis",
 	"create_quiz",
 	"delete_tracker_item",
 	"log_practice",
@@ -27273,7 +27710,7 @@ function toolTier(name, args = {}) {
 * undo point, and when it needs the user's approval it asks once for the whole batch.
 */
 const BATCH_TOOL_NAME = "apply_changes";
-const CHANGE_TOOLS = new Map(MUTATION_TOOLS.map((t) => [t.function.name, t]));
+const CHANGE_TOOLS = new Map(MUTATION_TOOLS.filter((t) => t.function.name !== "create_note_from_link").map((t) => [t.function.name, t]));
 [...CHANGE_TOOLS.keys()];
 /** Thrown when a batch cannot run; lists every failing change by its position. */
 var BatchError = class extends Error {
@@ -29078,7 +29515,11 @@ const TOOL_AREAS = {
 		"create_note_cards",
 		"update_note_cards",
 		"delete_note_cards",
-		"review_cards"
+		"review_cards",
+		"weak_spots",
+		"create_note_explanation",
+		"week_digest",
+		"create_weekly_synthesis"
 	],
 	health: [
 		"health_summary",

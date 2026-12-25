@@ -14,7 +14,7 @@ import { approvalReason, describeMutation, type TurnContext } from "./actionPoli
  */
 export const BATCH_TOOL_NAME = "apply_changes";
 export const MAX_BATCH = 50;
-const CHANGE_TOOLS = new Map(MUTATION_TOOLS.map(t => [t.function.name, t]));
+const CHANGE_TOOLS = new Map(MUTATION_TOOLS.filter(t => t.function.name !== "create_note_from_link" /* It has to read the page first. */).map(t => [t.function.name, t]));
 
 export const APPLY_CHANGES_TOOL: OpenRouterTool = { type: "function", function: { name: BATCH_TOOL_NAME,
   description: `Make several changes in one step, all or nothing: use it instead of calling change tools one at a time whenever a request needs two or more changes (up to ${MAX_BATCH}). Each change names a change tool (create_task, update_task, delete_task, create_event, …) and the exact arguments that tool takes. The changes run in order, so a later change sees the earlier ones (create a section, then put tasks in it), but a change cannot use the ID of a record created in the same batch: create it first, then change it in a later call. If any change is invalid nothing is saved, and the error says which one to fix.`,

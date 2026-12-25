@@ -358,7 +358,7 @@
 
 /* Hide redundant empty global header when a note editor is open on desktop. */
 @media (min-width: 768px) {
-  .synapse-app:has(.note-page) .synapse-header.is-page-header {
+  .synapse-app:has(.note-page):not(:has(.split-stage)) .synapse-header.is-page-header {
     display: none;
   }
   .workspace-page.page-knowledge:has(.note-page) {

@@ -74,6 +74,9 @@ interface Props {
   };
   whiteboards?: Record<string, WhiteboardScene>;
   onSaveWhiteboard?: (boardId: string, scene: WhiteboardScene) => void;
+  phone?: boolean;
+  /** On a phone, the note's text has the cursor. */
+  typing?: boolean;
   onOpenRecordLink?: (link: { type: LinkTargetType; id: string | null; label: string; syntax: "wiki" | "mention" }) => void;
 }
 
@@ -86,7 +89,7 @@ export interface NoteRichTextHandle {
 export type NoteAutocompleteStatus = "idle" | "loading" | "ready" | "empty" | NoteCompletionFailure;
 
 export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function NoteRichText(
-  { content, onChange, readOnly = false, brainState, noteId, autocomplete, whiteboards, onSaveWhiteboard, onOpenRecordLink },
+  { content, onChange, readOnly = false, brainState, noteId, autocomplete, whiteboards, onSaveWhiteboard, onOpenRecordLink, phone = false, typing = false },
   ref,
 ) {
   const autocompleteRef = useRef({ autocomplete, brainState, noteId, readOnly });
@@ -201,6 +204,8 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
     shouldRerenderOnTransaction: false,
     editable: !readOnly,
     editorProps: {
+      // Keep the line being typed clear of the phone's typing bar.
+      ...(phone ? { scrollThreshold: { top: 60, right: 0, bottom: 64, left: 0 }, scrollMargin: { top: 64, right: 0, bottom: 72, left: 0 } } : {}),
       attributes: { class: "note-prose", role: "textbox", "aria-label": "Note content", "aria-multiline": "true" },
       handlePaste: (view, event) => {
         if (!view.editable) return false;
@@ -355,7 +360,7 @@ export const NoteRichText = memo(forwardRef<NoteRichTextHandle, Props>(function 
   return <div className="note-rich-text">
     {!readOnly && <>
       <div className="note-format-shell">
-        <NoteToolbar editor={editor} hostRef={hostRef} onPickImage={pickImage} onAddWhiteboard={insertWhiteboardStable} />
+        <NoteToolbar phone={phone} typing={typing} editor={editor} hostRef={hostRef} onPickImage={pickImage} onAddWhiteboard={insertWhiteboardStable} />
       </div>
       <input ref={fileInput} type="file" accept="image/*" multiple hidden onChange={e => {
         const files = Array.from(e.target.files || []);

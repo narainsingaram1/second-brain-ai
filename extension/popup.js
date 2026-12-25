@@ -67,3 +67,28 @@ document.getElementById("desktop").addEventListener("change", async event => {
 });
 renderLink();
 render();
+
+// ---- Save to Synapse ----
+async function save(what) {
+  const buttons = [document.getElementById("save-page"), document.getElementById("save-selection")];
+  const state = document.getElementById("save-state"), open = document.getElementById("open-app");
+  const tab = await activeTab();
+  if (tab?.id === undefined) return;
+  buttons.forEach(b => { b.disabled = true; });
+  state.textContent = "Saving…";
+  const res = await send({ type: "save-page", tabId: tab.id, what });
+  buttons.forEach(b => { b.disabled = false; });
+  if (!res?.ok) { state.textContent = res?.error || "Couldn't save this page."; return; }
+  state.textContent = res.value.open ? "Saved. Synapse is adding it to your notes." : "Saved. It goes into your notes the next time Synapse is open.";
+  open.hidden = res.value.open || !res.value.origin;
+  open.onclick = () => chrome.tabs.create({ url: res.value.origin });
+}
+document.getElementById("save-page").addEventListener("click", () => save("page"));
+document.getElementById("save-selection").addEventListener("click", () => save("selection"));
+void (async () => {
+  try {
+    const tab = await activeTab();
+    const [picked] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => !!getSelection()?.toString().trim() });
+    document.getElementById("save-selection").hidden = !picked?.result;
+  } catch { /* A page that can't be read has no selection to offer. */ }
+})();

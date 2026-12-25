@@ -48,6 +48,18 @@ export async function readUrlOnServer(url: string, offset: number, signal: Abort
   return null;
 }
 
+/** Asks the app's server for the bytes of a PDF behind a link. Null when there is no server, or it can't send this one. */
+export async function readPdfOnServer(url: string, signal: AbortSignal): Promise<Uint8Array | null> {
+  if (canRelay === false) return null;
+  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  if (managedAuthEnabled) { try { headers.Authorization = `Bearer ${await accessToken()}`; } catch { return null; } }
+  try {
+    const response = await fetch("/api/read", { method: "POST", headers, body: JSON.stringify({ url, pdf: true }), signal });
+    if (!response.ok || !(response.headers.get("content-type") || "").includes("application/pdf")) return null;
+    return new Uint8Array(await response.arrayBuffer());
+  } catch (error) { if (signal.aborted) throw error; return null; }
+}
+
 export interface ServerFeatures { secrets: boolean; agent: boolean; approvals: boolean; google: boolean; telegram: boolean }
 const NONE: ServerFeatures = { secrets: false, agent: false, approvals: false, google: false, telegram: false };
 let features: Promise<ServerFeatures> | undefined;

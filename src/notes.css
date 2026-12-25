@@ -1750,29 +1750,6 @@
   }
   .nx-scrim { display: block; position: absolute; inset: 0; z-index: 30; background: rgb(0 0 0 / .45); }
 }
-@container pane (max-width: 960px) {
-  .nx.is-reading,
-  .nx.is-reading.is-side-collapsed { position: relative; grid-template-columns: minmax(0, 1fr) !important; gap: 0 !important; }
-  .nx.is-reading > .note-page { grid-area: 1 / 1; }
-  .nx.is-reading > .nx-side { display: none; }
-  .nx.is-reading > .nx-side.is-open {
-    grid-area: 1 / 1;
-    display: flex;
-    visibility: visible;
-    position: sticky !important;
-    top: 0;
-    z-index: 31;
-    width: min(300px, 86%);
-    height: calc(100dvh - 96px);
-    max-height: none !important;
-    overflow-y: auto;
-    padding: 14px 12px 24px !important;
-    border-width: 0 1px 0 0 !important;
-    border-radius: 0 !important;
-    background: var(--workspace-canvas) !important;
-  }
-  .nx-scrim { display: block; position: absolute; inset: 0; z-index: 30; background: rgb(0 0 0 / .45); }
-}
 /* Note names stay as quiet as folder names until hovered or open. */
 .nx :is(.nx-nav-row, .nx-tree-note):not(.is-active, :hover) { color: var(--workspace-secondary); }
 .nx :is(.nx-card footer, .nx-row-meta) time { font-family: inherit; }

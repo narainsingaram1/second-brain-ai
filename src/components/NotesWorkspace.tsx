@@ -152,7 +152,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   useEffect(() => { if (!inSplitPane) store.set(`${prefix}sideCollapsed`, sideCollapsed); }, [sideCollapsed, prefix, inSplitPane]);
   /** Too narrow for a docked sidebar (it opens over or above the page instead). */
   const isNarrow = () => inSplitPane
-    ? (rootRef.current?.clientWidth || 0) <= 960
+    ? (rootRef.current?.closest(".split-pane-body")?.clientWidth || 0) <= 767
     : typeof window !== "undefined" && window.matchMedia("(max-width: 960px)").matches;
   const toggleSidebar = () => {
     if (isNarrow()) setSideOpen(v => !v);

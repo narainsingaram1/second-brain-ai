@@ -224,8 +224,8 @@ function htmlToText(html, withEmbedded = true) {
 		text
 	};
 }
-async function readCapped(response) {
-	if (!response.body) return "";
+async function readBytes(response, max) {
+	if (!response.body) return /* @__PURE__ */ new Uint8Array();
 	const reader = response.body.getReader();
 	const chunks = [];
 	let size = 0;
@@ -233,19 +233,23 @@ async function readCapped(response) {
 		const { value, done } = await reader.read();
 		if (done) break;
 		size += value.byteLength;
-		if (size > MAX_BYTES) {
+		chunks.push(value);
+		if (size > max) {
 			await reader.cancel();
 			break;
 		}
-		chunks.push(value);
 	}
-	const all = new Uint8Array(Math.min(size, MAX_BYTES));
+	const all = new Uint8Array(Math.min(size, max));
 	let at = 0;
 	for (const c of chunks) {
 		all.set(c.subarray(0, all.length - at), at);
 		at += c.byteLength;
 		if (at >= all.length) break;
 	}
+	return all;
+}
+async function readCapped(response) {
+	const all = await readBytes(response, MAX_BYTES);
 	const charset = (response.headers.get("content-type") || "").match(/charset=([\w-]+)/i)?.[1];
 	try {
 		return new TextDecoder(charset || "utf-8").decode(all);
@@ -333,12 +337,10 @@ async function readUrl(raw, offset, access, signal, limit = CHUNK) {
 	if (first) return first;
 	throw failure;
 }
-/** Downloads a page (checking every redirect) and returns up to `limit` characters of its readable text from `offset`. */
-async function readDirect(url, offset, access, signal, limit) {
-	if (access.relay) {
-		const relayed = await access.relay(url.toString(), offset, signal, limit === CHUNK ? void 0 : limit);
-		if (relayed) return relayed;
-	}
+/** Where a response came from after redirects followed by hand. */
+const finalAddress = /* @__PURE__ */ new WeakMap();
+/** Requests a link, checking the address again at every redirect. */
+async function openUrl(url, access, signal) {
 	let response;
 	const timeout = AbortSignal.any([signal, AbortSignal.timeout(2e4)]);
 	for (let hop = 0;; hop++) {
@@ -366,11 +368,31 @@ async function readDirect(url, offset, access, signal, limit) {
 		if (!location || hop >= MAX_REDIRECTS) throw new Error("The link redirected too many times.");
 		url = checkUrl(new URL(location, url).toString());
 	}
+	finalAddress.set(response, response.url || url.toString());
+	return response;
+}
+/** The bytes of a PDF behind a link, checked like any page (every redirect, private addresses refused), or an error when it isn't one. */
+async function readPdfBytes(raw, access, signal, max) {
+	const response = await openUrl(checkUrl(raw), access, signal);
+	if (!response.ok) throw new Error(`The page returned HTTP ${response.status}.`);
+	if (Number(response.headers.get("content-length")) > max) throw new Error("This PDF is too large to read from a link.");
+	const bytes = await readBytes(response, max + 1);
+	if (bytes.length > max) throw new Error("This PDF is too large to read from a link.");
+	if (new TextDecoder("latin1").decode(bytes.subarray(0, 1024)).indexOf("%PDF-") < 0) throw new Error("This link isn't a PDF.");
+	return bytes;
+}
+/** Downloads a page (checking every redirect) and returns up to `limit` characters of its readable text from `offset`. */
+async function readDirect(url, offset, access, signal, limit) {
+	if (access.relay) {
+		const relayed = await access.relay(url.toString(), offset, signal, limit === CHUNK ? void 0 : limit);
+		if (relayed) return relayed;
+	}
+	const response = await openUrl(url, access, signal);
 	if (response.status === 401 || response.status === 403) throw new Error(`The site refused access (HTTP ${response.status}). It may need a sign-in or block automated readers.`);
 	if (!response.ok) throw new Error(`The page returned HTTP ${response.status}.`);
 	const type = (response.headers.get("content-type") || "").toLowerCase();
-	const finalUrl = response.url || url.toString();
-	if (type.includes("pdf")) throw new Error("This link is a PDF, which can't be read from a link yet. The user can upload it to a course's Materials instead.");
+	const finalUrl = finalAddress.get(response) || response.url || url.toString();
+	if (type.includes("pdf")) throw new Error("This link is a PDF, which can't be read from a link yet. The user can drop the file into quick capture or a course's Materials instead.");
 	if (type && !/(text\/|html|xml|json|javascript)/.test(type)) throw new Error(`This link is a file (${type.split(";")[0]}), not a readable page.`);
 	const raw_ = await readCapped(response);
 	const page = /html|xml/.test(type) || /^\s*</.test(raw_) ? htmlToText(raw_) : {
@@ -1179,6 +1201,8 @@ const productionDeps = {
 	cronSecret: () => serverEnv().cronSecret
 };
 // server/routes/read.ts
+/** The hosted server can send back about 4.5 MB, so larger PDFs are read another way. */
+const MAX_PDF_BYTES = 4e6;
 const LOOPBACK = /* @__PURE__ */ new Set([
 	"localhost",
 	"127.0.0.1",
@@ -1209,6 +1233,12 @@ function readHandlers(deps = productionDeps) {
 		const body = await readJson(request, 1e4);
 		const limit = Math.min(Math.max(Number(body.limit) || 0, 0), 1e5) || void 0;
 		try {
+			if (body.pdf === true) return new Response(await readPdfBytes(String(body.url || ""), web, request.signal, MAX_PDF_BYTES), { headers: {
+				"Content-Type": "application/pdf",
+				"Cache-Control": "no-store",
+				"X-Content-Type-Options": "nosniff",
+				"Content-Disposition": "attachment"
+			} });
 			return json(await readUrl(String(body.url || ""), Number(body.offset) || 0, web, request.signal, limit));
 		} catch (error) {
 			if (request.signal.aborted) throw error;

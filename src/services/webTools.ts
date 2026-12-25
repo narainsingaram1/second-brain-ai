@@ -187,8 +187,8 @@ export function htmlToText(html: string, withEmbedded = true): { title: string; 
   return { title, description, text };
 }
 
-async function readCapped(response: Response): Promise<string> {
-  if (!response.body) return "";
+async function readBytes(response: Response, max: number): Promise<Uint8Array> {
+  if (!response.body) return new Uint8Array();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -196,12 +196,16 @@ async function readCapped(response: Response): Promise<string> {
     const { value, done } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > MAX_BYTES) { await reader.cancel(); break; }
     chunks.push(value);
+    if (size > max) { await reader.cancel(); break; }
   }
-  const all = new Uint8Array(Math.min(size, MAX_BYTES));
+  const all = new Uint8Array(Math.min(size, max));
   let at = 0;
   for (const c of chunks) { all.set(c.subarray(0, all.length - at), at); at += c.byteLength; if (at >= all.length) break; }
+  return all;
+}
+async function readCapped(response: Response): Promise<string> {
+  const all = await readBytes(response, MAX_BYTES);
   const charset = (response.headers.get("content-type") || "").match(/charset=([\w-]+)/i)?.[1];
   try { return new TextDecoder(charset || "utf-8").decode(all); } catch { return new TextDecoder().decode(all); }
 }
@@ -294,12 +298,10 @@ export async function readUrl(raw: string, offset: number, access: WebAccess, si
   throw failure;
 }
 
-/** Downloads a page (checking every redirect) and returns up to `limit` characters of its readable text from `offset`. */
-async function readDirect(url: URL, offset: number, access: WebAccess, signal: AbortSignal, limit: number): Promise<Record<string, unknown>> {
-  if (access.relay) {
-    const relayed = await access.relay(url.toString(), offset, signal, limit === CHUNK ? undefined : limit);
-    if (relayed) return relayed;
-  }
+/** Where a response came from after redirects followed by hand. */
+const finalAddress = new WeakMap<Response, string>();
+/** Requests a link, checking the address again at every redirect. */
+async function openUrl(url: URL, access: WebAccess, signal: AbortSignal): Promise<Response> {
   let response: Response | undefined;
   const timeout = AbortSignal.any([signal, AbortSignal.timeout(20_000)]);
   for (let hop = 0; ; hop++) {
@@ -322,11 +324,46 @@ async function readDirect(url: URL, offset: number, access: WebAccess, signal: A
     if (!location || hop >= MAX_REDIRECTS) throw new Error("The link redirected too many times.");
     url = checkUrl(new URL(location, url).toString());
   }
+  finalAddress.set(response, response.url || url.toString());
+  return response;
+}
+
+/** A whole page's text, read in as many pieces as it takes up to `max` characters. */
+export async function readWholePage(raw: string, access: WebAccess, signal: AbortSignal, max: number): Promise<{ title: string; text: string; url: string; truncated: boolean }> {
+  let title = "", text = "", url = raw, offset = 0;
+  for (;;) {
+    const part = await readUrl(raw, offset, access, signal, Math.min(MAX_LIMIT, max - text.length));
+    if (!offset) { title = String(part.title || ""); url = String(part.url || raw); }
+    text += String(part.text || "");
+    const next = Number(part.nextOffset) || 0;
+    if (next <= offset || text.length >= max) return { title, text, url, truncated: next > offset };
+    offset = next;
+  }
+}
+
+/** The bytes of a PDF behind a link, checked like any page (every redirect, private addresses refused), or an error when it isn't one. */
+export async function readPdfBytes(raw: string, access: WebAccess, signal: AbortSignal, max: number): Promise<Uint8Array> {
+  const response = await openUrl(checkUrl(raw), access, signal);
+  if (!response.ok) throw new Error(`The page returned HTTP ${response.status}.`);
+  if (Number(response.headers.get("content-length")) > max) throw new Error("This PDF is too large to read from a link.");
+  const bytes = await readBytes(response, max + 1);
+  if (bytes.length > max) throw new Error("This PDF is too large to read from a link.");
+  if (new TextDecoder("latin1").decode(bytes.subarray(0, 1024)).indexOf("%PDF-") < 0) throw new Error("This link isn't a PDF.");
+  return bytes;
+}
+
+/** Downloads a page (checking every redirect) and returns up to `limit` characters of its readable text from `offset`. */
+async function readDirect(url: URL, offset: number, access: WebAccess, signal: AbortSignal, limit: number): Promise<Record<string, unknown>> {
+  if (access.relay) {
+    const relayed = await access.relay(url.toString(), offset, signal, limit === CHUNK ? undefined : limit);
+    if (relayed) return relayed;
+  }
+  const response = await openUrl(url, access, signal);
   if (response.status === 401 || response.status === 403) throw new Error(`The site refused access (HTTP ${response.status}). It may need a sign-in or block automated readers.`);
   if (!response.ok) throw new Error(`The page returned HTTP ${response.status}.`);
   const type = (response.headers.get("content-type") || "").toLowerCase();
-  const finalUrl = response.url || url.toString();
-  if (type.includes("pdf")) throw new Error("This link is a PDF, which can't be read from a link yet. The user can upload it to a course's Materials instead.");
+  const finalUrl = finalAddress.get(response) || response.url || url.toString();
+  if (type.includes("pdf")) throw new Error("This link is a PDF, which can't be read from a link yet. The user can drop the file into quick capture or a course's Materials instead.");
   if (type && !/(text\/|html|xml|json|javascript)/.test(type)) throw new Error(`This link is a file (${type.split(";")[0]}), not a readable page.`);
   const raw_ = await readCapped(response);
   const page = /html|xml/.test(type) || /^\s*</.test(raw_) ? htmlToText(raw_) : { title: "", description: "", text: raw_.trim() };
@@ -652,6 +689,7 @@ export function webToolset(access: WebAccess, key: string, model: string, base?:
   return {
     definitions: WEB_TOOLS,
     instructions: WEB_INSTRUCTIONS,
+    readPage: (url, signal, max) => readWholePage(url, access, signal, max),
     async execute(name, args, signal) {
       if (name === "read_url") return { output: await readUrl(String(args.url || ""), Number(args.offset) || 0, access, signal) };
       if (name === "web_search") {
@@ -680,6 +718,7 @@ export function combineToolsets(...sets: Array<ExternalToolset | undefined>): Ex
     instructions: present.map(s => s.instructions).filter(Boolean).join("\n\n"),
     prepare: (name, args, signal) => owner(name).prepare?.(name, args, signal) ?? Promise.resolve(undefined),
     context: async signal => (await Promise.all(present.map(s => s.context?.(signal).catch(() => "") ?? ""))).filter(Boolean).join("\n\n"),
+    ...(present.some(s => s.readPage) ? { readPage: present.find(s => s.readPage)!.readPage } : {}),
     execute: (name, args, signal, context) => owner(name).execute(name, args, signal, context),
   };
 }

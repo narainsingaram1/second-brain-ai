@@ -75,14 +75,35 @@ chrome.tabs.onActivated.addListener(({ tabId }) => { void agent.tabActivated(tab
 // Right-click a page → lend it to the assistant, or take it back. The user's own click: no approval needed.
 const MENU_SHARE = "synapse-share-tab";
 const MENU_UNSHARE = "synapse-unshare-tab";
+// Save to Synapse, also the user's own click: the page, what they selected, or a link.
+const SAVE_MENUS = { "synapse-save-page": "page", "synapse-save-selection": "selection", "synapse-save-link": "link" };
 chrome.runtime.onInstalled.addListener(() => {
   chrome.contextMenus?.removeAll(() => {
+    const web = ["http://*/*", "https://*/*"];
+    chrome.contextMenus.create({ id: "synapse-save-page", title: "Save page to Synapse", contexts: ["page"], documentUrlPatterns: web });
+    chrome.contextMenus.create({ id: "synapse-save-selection", title: "Save selection to Synapse", contexts: ["selection"], documentUrlPatterns: web });
+    chrome.contextMenus.create({ id: "synapse-save-link", title: "Save link to Synapse", contexts: ["link"], targetUrlPatterns: web });
     chrome.contextMenus.create({ id: MENU_SHARE, title: "Let Synapse use this tab", contexts: ["page"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
     chrome.contextMenus.create({ id: MENU_UNSHARE, title: "Take this tab back from Synapse", contexts: ["page"], documentUrlPatterns: ["http://*/*", "https://*/*"] });
   });
 });
+/** Shows how a menu save went on the toolbar button for a few seconds, then puts its usual badge back. */
+async function flash(tabId, text, color, title) {
+  try {
+    const before = await chrome.action.getBadgeText({ tabId }), beforeColor = await chrome.action.getBadgeBackgroundColor({ tabId });
+    await chrome.action.setBadgeText({ tabId, text }); await chrome.action.setBadgeBackgroundColor({ tabId, color }); await chrome.action.setTitle({ tabId, title });
+    setTimeout(async () => {
+      try { await chrome.action.setBadgeText({ tabId, text: /^[✓!]$/.test(before) ? "" : before }); await chrome.action.setBadgeBackgroundColor({ tabId, color: beforeColor }); await chrome.action.setTitle({ tabId, title: "Synapse Browser Agent" }); } catch { /* Tab closed. */ }
+    }, 4000);
+  } catch { /* The badge is a convenience. */ }
+}
 chrome.contextMenus?.onClicked.addListener((info, tab) => {
   if (!tab?.id) return;
+  if (SAVE_MENUS[info.menuItemId]) {
+    agent.fromExtension({ type: "save-page", tabId: tab.id, what: SAVE_MENUS[info.menuItemId], linkUrl: info.linkUrl, linkText: info.selectionText })
+      .then(() => flash(tab.id, "✓", "#2f8a57", "Saved to Synapse"), error => flash(tab.id, "!", "#b3261e", error?.message || "Couldn't save"));
+    return;
+  }
   if (info.menuItemId === MENU_SHARE) void agent.fromExtension({ type: "share", tabId: tab.id }).catch(() => {});
   if (info.menuItemId === MENU_UNSHARE) void agent.fromExtension({ type: "unshare", tabId: tab.id }).catch(() => {});
 });

@@ -17,5 +17,7 @@
       post({ id: data.id, ok: false, error: "The Synapse extension was updated or reloaded. Reload this page." });
     }
   });
+  // The user saved a page with the extension's button: tell the app to pick it up.
+  chrome.runtime.onMessage.addListener(message => { if (message?.type === "captures-waiting") post({ type: "captures" }); });
   post({ type: "ready", version: chrome.runtime.getManifest().version });
 })();

@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { useEditorState, type Editor } from "@tiptap/react";
 import { BubbleMenu } from "@tiptap/react/menus";
 import { CellSelection } from "@tiptap/pm/tables";
-import { Ban, Check, ChevronDown, ExternalLink, Highlighter, ListTree, MoreHorizontal, Pencil, Plus, Table as TableIcon, Trash2, Unlink, X } from "lucide-react";
+import { ALargeSmall, Ban, Check, ChevronDown, ExternalLink, Highlighter, ListTree, MoreHorizontal, Pencil, Plus, Table as TableIcon, Trash2, Unlink, X } from "lucide-react";
 import { CALLOUTS, HIGHLIGHT_COLORS, TEXT_COLORS, normalizeLinkUrl } from "../utils/noteFormat";
 import { normalizeMathMarkdown } from "../utils/math";
 import { CALLOUT_MENU_EVENT, type CalloutMenuDetail } from "./noteFormats";
@@ -11,12 +11,20 @@ import { NOTE_ACTIONS, applyColor, findInsertActions, noteAction, slashQuery, ty
 import { Keys, holdKey, keyCaps, keyText } from "./noteKeys";
 
 type Rect = { top: number; bottom: number; left: number; right: number };
-type PopKind = "style" | "highlight" | "textColor" | "more" | "insert" | "table" | "tableTools" | "outline" | "link" | "math" | "callout";
+type PopKind = "style" | "highlight" | "textColor" | "more" | "insert" | "table" | "tableTools" | "outline" | "link" | "math" | "callout" | "format";
 interface Pop { kind: PopKind; anchor: () => Rect; from?: Element; pos?: number }
 
 const keep = (e: React.MouseEvent) => e.preventDefault(); // Buttons never take the cursor out of the note.
 const saved = (key: string, fallback: string) => { try { return localStorage.getItem(`synapse.notes.${key}`) || fallback; } catch { return fallback; } };
 const save = (key: string, value: string) => { try { localStorage.setItem(`synapse.notes.${key}`, value); } catch { /* storage unavailable */ } };
+
+/** The part of the screen menus can use. On a phone that ends at the typing bar, which sits on top of the keyboard. */
+const menuArea = () => {
+  const view = window.visualViewport;
+  if (!view || !document.documentElement.classList.contains("is-phone")) return { top: 0, bottom: innerHeight, phone: false };
+  const bar = document.querySelector(".note-typing-bar")?.getBoundingClientRect();
+  return { top: view.offsetTop, bottom: bar ? bar.top : view.offsetTop + view.height, phone: true };
+};
 
 /** A menu or small form beside its button, drawn above everything so nothing can cut it off. */
 function Popover({ pop, onClose, label, className = "", children }: { pop: Pop; onClose: () => void; label: string; className?: string; children: React.ReactNode }) {
@@ -28,9 +36,11 @@ function Popover({ pop, onClose, label, className = "", children }: { pop: Pop; 
       const el = ref.current;
       if (!el) return;
       const at = pop.anchor();
+      const area = menuArea();
+      if (area.phone) el.style.maxHeight = `${area.bottom - area.top - 16}px`;
       const { offsetWidth: w, offsetHeight: h } = el;
       const below = at.bottom + 6;
-      const top = below + h <= innerHeight - 8 ? below : at.top - h - 6 >= 8 ? at.top - h - 6 : Math.max(8, innerHeight - h - 8);
+      const top = below + h <= area.bottom - 8 ? below : at.top - h - 6 >= area.top + 8 ? at.top - h - 6 : Math.max(area.top + 8, area.bottom - h - 8);
       el.style.top = `${top}px`;
       el.style.left = `${Math.max(8, Math.min(at.left, innerWidth - w - 8))}px`;
     };
@@ -39,7 +49,8 @@ function Popover({ pop, onClose, label, className = "", children }: { pop: Pop; 
     if (ref.current) resized.observe(ref.current);
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
-    return () => { resized.disconnect(); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
+    window.visualViewport?.addEventListener("resize", place);
+    return () => { resized.disconnect(); window.visualViewport?.removeEventListener("resize", place); window.removeEventListener("resize", place); window.removeEventListener("scroll", place, true); };
   }, [pop]);
   useEffect(() => {
     const onDown = (e: PointerEvent) => {
@@ -116,9 +127,12 @@ interface Props {
   hostRef: React.MutableRefObject<NoteActionHost>;
   onPickImage: () => void;
   onAddWhiteboard: () => void;
+  /** Phone layout: one row of tools on top of the keyboard, there only while typing. */
+  phone?: boolean;
+  typing?: boolean;
 }
 
-export const NoteToolbar = memo(function NoteToolbar({ editor, hostRef, onPickImage, onAddWhiteboard }: Props) {
+export const NoteToolbar = memo(function NoteToolbar({ editor, hostRef, onPickImage, onAddWhiteboard, phone = false, typing = false }: Props) {
   const state = useEditorState({ editor, selector: readState, equalityFn: sameState });
   const [pop, setPop] = useState<Pop | null>(null);
   const [highlight, setHighlight] = useState(() => saved("highlight", "yellow"));
@@ -129,6 +143,7 @@ export const NoteToolbar = memo(function NoteToolbar({ editor, hostRef, onPickIm
   const touch = useMemo(() => typeof matchMedia !== "undefined" && matchMedia("(hover: none)").matches, []);
 
   const close = useCallback(() => setPop(null), []);
+  useEffect(() => { if (phone && !typing) setPop(null); }, [phone, typing]);
   const openFrom = (kind: PopKind) => (e: React.MouseEvent<HTMLElement>) => {
     const button = e.currentTarget;
     setPop(p => (p?.kind === kind && p.from === button ? null : { kind, from: button, anchor: () => button.getBoundingClientRect() }));
@@ -235,7 +250,17 @@ export const NoteToolbar = memo(function NoteToolbar({ editor, hostRef, onPickIm
   const rows = (ids: string[]) => ids.map(id => <MenuRow key={id} action={noteAction(id)} on={on[id]} onRun={run} />);
 
   return <>
-    <div className={`note-format-bar ${showKeys ? "is-showing-keys" : ""}`} role="toolbar" aria-label="Text formatting">
+    {phone ? typing && createPortal(
+      <div className="note-typing-bar" role="toolbar" aria-label="Text formatting">
+        {opener("format", "Text style", <ALargeSmall size={22} />)}
+        {tool("bold", state.bold)}
+        {state.table ? opener("tableTools", "Table rows and columns", <TableIcon size={20} />) : tool("task", state.task)}
+        {tool("bullet", state.bullet)}
+        {tool("highlight", !!state.highlight)}
+        {opener("insert", "Insert", <Plus size={22} />)}
+        {tool("undo", false, !state.undo)}{tool("redo", false, !state.redo)}
+      </div>, document.body)
+    : <div className={`note-format-bar ${showKeys ? "is-showing-keys" : ""}`} role="toolbar" aria-label="Text formatting">
       {opener("style", "Paragraph style", <><span className="note-style-name">{state.block}</span><ChevronDown size={12} /></>, "is-wide note-style")}
       {divider}
       {marks}
@@ -251,7 +276,7 @@ export const NoteToolbar = memo(function NoteToolbar({ editor, hostRef, onPickIm
       {opener("outline", "Outline", <ListTree size={15} />)}
       {tool("shortcuts", sheet)}
       <span className="note-history">{tool("undo", false, !state.undo)}{tool("redo", false, !state.redo)}</span>
-    </div>
+    </div>}
 
     {!touch && <BubbleMenu editor={editor} pluginKey="noteSelection" className="note-bubble" options={UNDER} updateDelay={120} shouldShow={showOnSelection} role="toolbar" aria-label="Format selection">
       {marks}{tool("hidden", state.hidden)}{opener("style", "Turn into", <><span className="note-style-name">{state.block}</span><ChevronDown size={12} /></>, "is-wide")}
@@ -263,6 +288,17 @@ export const NoteToolbar = memo(function NoteToolbar({ editor, hostRef, onPickIm
     </BubbleMenu>
 
     {pop?.kind === "style" && <Popover pop={pop} onClose={close} label="Paragraph style">{rows(["text", "h1", "h2", "h3", "h4"])}<hr />{rows(["bullet", "ordered", "task", "quote", "codeBlock"])}</Popover>}
+    {pop?.kind === "format" && <Popover pop={pop} onClose={close} label="Text style" className="is-format">
+      <div className="note-format-marks">{tool("bold", state.bold)}{tool("italic", state.italic)}{tool("underline", state.underline)}{tool("strike", state.strike)}{tool("code", state.code)}{tool("link", state.link !== null)}</div>
+      <h4>Highlight</h4>
+      <Swatches type="highlight" current={state.highlight} onPick={c => pick("highlight", c)} />
+      <h4>Text color</h4>
+      <Swatches type="textColor" current={state.textColor} onPick={c => pick("textColor", c)} />
+      <hr />
+      {rows(["text", "h1", "h2", "h3", "h4", "bullet", "ordered", "task", "quote", "codeBlock"])}<hr />
+      {rows(["indent", "outdent", "moveUp", "moveDown", "duplicate", "hidden", "superscript", "subscript", "clear"])}<hr />
+      <button type="button" className="note-pop-row" onMouseDown={keep} onClick={() => setPop({ ...pop, kind: "outline" })}><ListTree size={15} /><span>Jump to a heading</span></button>
+    </Popover>}
     {pop?.kind === "more" && <Popover pop={pop} onClose={close} label="More text styles">{rows(["strike", "code", "hidden", "superscript", "subscript"])}<hr />{rows(["indent", "outdent", "moveUp", "moveDown", "duplicate"])}<hr />{rows(["clear"])}</Popover>}
     {(pop?.kind === "highlight" || pop?.kind === "textColor") && <Popover pop={pop} onClose={close} label={pop.kind === "highlight" ? "Highlight colors" : "Text colors"} className="is-colors">
       <Swatches type={pop.kind} current={pop.kind === "highlight" ? state.highlight : state.textColor} onPick={c => pick(pop.kind as "highlight" | "textColor", c)} />

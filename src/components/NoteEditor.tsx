@@ -27,8 +27,13 @@ import {
 } from "../utils/noteLinks";
 import { navigateToRecord } from "../utils/recordNavigation";
 import { mergeNoteCards, noteCards, withNoteCards } from "../utils/review";
+import { lastExplanation, withExplanation } from "../utils/explain";
+import { strugglesOf } from "../utils/weakSpots";
 import { noteMaterial } from "../services/studyAI";
 const LearnDialog = lazy(() => import("./review/LearnDialog").then(module => ({ default: module.LearnDialog })));
+import { useIsPhone } from "../hooks/useIsPhone";
+import { useNoteTyping } from "../hooks/useNoteTyping";
+import { NotePhoneMenu } from "./notes/NotePhoneMenu";
 const NoteRichText = lazy(() => import("./NoteRichText").then(module => ({ default: module.NoteRichText })));
 import {
   ArrowLeft,
@@ -37,6 +42,7 @@ import {
   Pin,
   Star,
   Trash2,
+  ChevronLeft,
   Copy,
   Download,
   PenLine,
@@ -198,6 +204,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [textSize, setTextSize] = useState(18);
   const editorRootRef = useRef<HTMLDivElement>(null);
   const richEditorRef = useRef<NoteRichTextHandle>(null);
+  const phone = useIsPhone() && !inSplitPane;
+  const typing = useNoteTyping(editorRootRef, phone);
+  const [phoneMenuOpen, setPhoneMenuOpen] = useState(false);
   const contentRef = useRef(content);
   const autoSaveContentRef = useRef<(value: string) => void>(() => {});
   const currentContent = () => richEditorRef.current?.flush() ?? contentRef.current;
@@ -663,6 +672,33 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     />
   ), [contextOpen, settledState, settledTitle, settledContent, note.id, tags, isFullscreen, handleInsertLinkFromSidebar, onOpenNoteById, onOpenFullGraph]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const deleteNote = () => {
+    if (!confirm(`Delete note "${title || "Untitled"}"?`)) return;
+    deletedRef.current = true;
+    pendingSaveRef.current = null;
+    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+    onDelete(note.id);
+    onBack();
+  };
+
+  /** Phone: just Back, Done while typing, and one menu with everything else. */
+  const phoneBar = (
+    <div className="note-toolbar is-phone-bar">
+      <button type="button" className="note-phone-back" onClick={() => { flushSave(); onBack(); }} aria-label={`Back to ${backLabel}`}>
+        <ChevronLeft size={26} strokeWidth={1.9} aria-hidden="true" /><span>{backLabel}</span>
+      </button>
+      <span className="note-phone-end">
+        {session?.status === "recording" && <Mic size={18} className="note-phone-live" aria-label="Recording" />}
+        {isAILoading && <Loader2 size={18} className="animate-spin" aria-label="AI is writing" />}
+        {mode !== "write" && !typing && <button type="button" className="note-phone-done" onClick={() => { currentContent(); setMode("write"); }}>Formatted</button>}
+        {typing && <button type="button" className="note-phone-done" onClick={() => { (document.activeElement as HTMLElement | null)?.blur(); flushSave(); }}>Done</button>}
+        <button type="button" className="note-phone-more" aria-label="Note options" aria-haspopup="dialog" onClick={() => { (document.activeElement as HTMLElement | null)?.blur(); setPhoneMenuOpen(true); }}>
+          <MoreHorizontal size={24} aria-hidden="true" />
+        </button>
+      </span>
+    </div>
+  );
+
   const editorView = (
     <div
       ref={editorRootRef}
@@ -675,7 +711,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       className={`note-editor w-full flex flex-col ${isFullscreen ? "note-editor-fullscreen" : "note-editor-docked"}`}
     >
       {/* Top bar: back and folder on the left; view, tools and a More menu on the right. */}
-      <div className="note-toolbar">
+      {phone ? phoneBar : <div className="note-toolbar">
         <div className="note-bar-start">
           {onToggleSidebar && !isFullscreen && (
             <button type="button" className="note-bar-btn" onClick={onToggleSidebar} aria-label="Toggle notes sidebar" title="Show or hide the notes sidebar">
@@ -810,13 +846,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 <div className="note-menu-sep" />
                 <button type="button" role="menuitem" className="is-danger" onClick={() => {
                   setMathMenuOpen(false);
-                  if (confirm(`Delete note "${title || "Untitled"}"?`)) {
-                    deletedRef.current = true;
-                    pendingSaveRef.current = null;
-                    if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
-                    onDelete(note.id);
-                    onBack();
-                  }
+                  deleteNote();
                 }}>
                   <Trash2 size={14} /><span>Delete note</span>
                 </button>
@@ -847,7 +877,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             {isFullscreen ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}
           </button>
         </div>
-      </div>
+      </div>}
 
       {/* AI Notice Banner */}
       {aiNotice && (
@@ -904,7 +934,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             </div>
 
             {/* Tags Chips & Add Tag */}
-            <div className="note-tags">
+            {(!phone || tags.length > 0) && <div className="note-tags">
               <Tag className="w-3.5 h-3.5" aria-hidden="true" />
               {tags.map((t) => (
                 <span
@@ -921,7 +951,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                   </button>
                 </span>
               ))}
-              <div className="flex items-center">
+              {!phone && <div className="flex items-center">
                 <input
                   type="text"
                   placeholder="Add tag"
@@ -936,8 +966,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                   aria-label="Add tag"
                   className="note-tag-input"
                 />
-              </div>
-            </div>
+              </div>}
+            </div>}
           </div>
 
           {hasTranscript && (
@@ -991,6 +1021,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 key={`${note.id}:${editorRevision}`}
                 content={content}
                 onChange={handleRichChange}
+                phone={phone}
+                typing={typing === "body"}
                 readOnly={mode === "preview" || generating}
                 brainState={brainState}
                 noteId={note.id}
@@ -1028,12 +1060,40 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   return <>
     <div ref={inlineHostRef} />
     {portalHost ? createPortal(editorView, portalHost) : editorView}
+    {phone && phoneMenuOpen && (
+      <NotePhoneMenu
+        onClose={() => setPhoneMenuOpen(false)}
+        pinned={pinned} onPin={handleTogglePin}
+        favorite={favorite} onFavorite={handleToggleFavorite}
+        folderId={folderId} folders={folderOptions} onFolder={handleFolderChange}
+        newTag={newTagInput} onNewTag={setNewTagInput} onAddTag={handleAddTag}
+        recording={!!session} onRecord={() => { setRecorderOpen(true); editorRootRef.current?.closest(".workspace-main")?.scrollTo({ top: 0 }); }}
+        learnCount={learnCards.length} learnDisabled={generating} onLearn={() => { flushSave(); setLearnOpen(true); }}
+        related={contextOpen} relatedCount={connectionCount} onRelated={() => {
+          if (!contextOpen) requestAnimationFrame(() => requestAnimationFrame(() => editorRootRef.current?.querySelector(".nx-context-panel")?.scrollIntoView({ block: "start", behavior: "smooth" })));
+          toggleContextRail();
+        }}
+        aiBusy={isAILoading || generating} onAI={runAIAssistant}
+        autocomplete={autocompleteEnabled} autocompleteReady={!!autocompleteKey} onAutocomplete={toggleAutocomplete}
+        textSize={textSize} onTextSize={setTextSize}
+        markdown={mode === "source"} onMarkdown={() => { currentContent(); setMode(mode === "source" ? "write" : "source"); }}
+        onCopy={() => void handleCopy()} onExport={handleExport}
+        onConvertMath={convertNoteMathStyle} onCopyMath={copyNoteWithMathStyle}
+        onDelete={deleteNote}
+      />
+    )}
     {learnOpen && (
       <Suspense fallback={null}>
         <LearnDialog
           title={title || "Untitled"}
           material={() => noteMaterial(currentContent(), noteRef.current.transcript)}
           cards={learnCards}
+          struggles={strugglesOf(note)}
+          lastExplanation={lastExplanation(note)}
+          onExplained={(explanation) => {
+            flushSave();
+            onSave(withExplanation({ ...noteRef.current, title: title.trim() || "Untitled", subject: title.trim() || "Untitled", content: currentContent() }, explanation));
+          }}
           apiKey={openRouterKey}
           model={selectedModel}
           onSave={(opened, edited) => {

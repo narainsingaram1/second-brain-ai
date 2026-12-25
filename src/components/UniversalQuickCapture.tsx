@@ -4,6 +4,11 @@ import { Task, JournalEntry, KnowledgeItem, Habit, BrainState } from "../types";
 import { normalizeTask } from "../utils/taskState";
 import { autoClassifyWithAI } from "../services/openrouter";
 import { getLocalDateString } from "../utils/habitStreaks";
+import { readFile, readLink } from "../services/capture";
+import { ACCEPTED_CHAT_FILES } from "../utils/chatFiles";
+import { captureNote, linkIn, noteFromSource, type Captured } from "../utils/captureText";
+import { navigateToRecord } from "../utils/recordNavigation";
+import "../capture.css";
 import {
   PenLine,
   Mic,
@@ -16,6 +21,8 @@ import {
   X,
   Calendar,
   Zap,
+  Paperclip,
+  Loader2,
 } from "lucide-react";
 
 interface UniversalQuickCaptureProps {
@@ -60,6 +67,20 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
   // AI Classification loading state
   const [isAiClassifying, setIsAiClassifying] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  // Links and files: what they say is read and saved, not just their address.
+  const [files, setFiles] = useState<File[]>([]);
+  const [readPage, setReadPage] = useState(true);
+  const [reading, setReading] = useState<string | null>(null);
+  const [readError, setReadError] = useState<{ message: string; canKeepLink: boolean } | null>(null);
+  const [saved, setSaved] = useState<{ id: string; title: string; detail: string }[]>([]);
+  const [duplicate, setDuplicate] = useState<KnowledgeItem | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const link = linkIn(input);
+  const capturing = files.length > 0 || (activeType === "knowledge" && !!link && readPage);
+  useEffect(() => () => request.current?.abort(), []);
 
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
@@ -227,8 +248,52 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
     }
   };
 
+  const folderFor = () => brainState.noteFolders?.find((f) => f.name.toLowerCase() === section.toLowerCase())?.id || null;
+  const addFiles = (list: FileList | null) => {
+    if (!list?.length) return;
+    setFiles((prev) => [...prev, ...Array.from(list)].slice(0, 5));
+    setActiveType("knowledge"); setIsManualOverride(true); setReadError(null);
+  };
+  /** Reads the link or files and saves each as a note. Nothing is saved for one that can't be read. */
+  const saveCaptured = async (again = false) => {
+    if (reading) return;
+    const comment = link && !files.length ? link.comment : input.trim();
+    if (!files.length && link && !again) {
+      const existing = noteFromSource(brainState.knowledgeItems, link.url);
+      if (existing) { setDuplicate(existing); return; }
+    }
+    const controller = request.current = new AbortController();
+    setReadError(null); setDuplicate(null); setReading(files.length ? `Reading ${files[0].name}…` : "Reading the page…");
+    const progress = (message: string) => { if (!controller.signal.aborted) setReading(message); };
+    const keep = (captured: Captured) => {
+      const note = captureNote(captured, { id: `note-${crypto.randomUUID()}`, comment, folderId: folderFor(), domain: section });
+      onAddKnowledge(note);
+      const words = captured.text.split(/\s+/).filter(Boolean).length;
+      setSaved((prev) => [...prev, { id: note.id, title: note.title || note.subject,
+        detail: note.source?.truncated ? "It's very long, so only the first part was saved" : words < 60 ? `Only ${words} words could be read from it` : `${words.toLocaleString()} words saved` }]);
+    };
+    let left = files;
+    try {
+      if (!files.length) { const page = await readLink(link!.url, controller.signal, progress); if (!controller.signal.aborted) keep(page); }
+      for (const file of files) {
+        progress(`Reading ${file.name}…`);
+        const read = await readFile(file, progress);
+        if (controller.signal.aborted) return;
+        keep(read);
+        left = left.filter((f) => f !== file);
+      }
+      if (!controller.signal.aborted) { setInput(""); setFiles([]); }
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setFiles(left);
+      setReadError({ message: error instanceof Error ? error.message : "It couldn't be read.", canKeepLink: !files.length });
+    } finally { if (request.current === controller) setReading(null); }
+  };
+
   // Instant Save Handler
-  const handleSave = async () => {
+  const handleSave = async (linkOnly = false) => {
+    if (reading) return;
+    if (capturing && !linkOnly) return saveCaptured();
     if (!input.trim()) return;
 
     const rawText = input.trim();
@@ -271,7 +336,7 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
         (f) => f.name.toLowerCase() === section.toLowerCase()
       );
 
-      const newKnowledge: KnowledgeItem = {
+      const newKnowledge: KnowledgeItem = isUrl && link ? captureNote({ title, text: "", kind: "web", url: link.url }, { id: `note-${Date.now()}`, comment: link.comment, folderId: matchingFolder?.id, domain: section }) : {
         id: `note-${Date.now()}`,
         title,
         subject: title,
@@ -327,7 +392,10 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
       {/* Floating HUD Card */}
       <div
         onKeyDown={handleKeyDown}
-        className="workspace-dialog bg-panel backdrop-blur-2xl rounded-3xl border border-line shadow-2xl w-full max-w-xl max-h-[calc(100dvh-24px)] overflow-hidden flex flex-col transition-all duration-200 ring-1 ring-slate-900/5 dark:ring-white/10"
+        onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDragging(true); } }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false); }}
+        onDrop={(e) => { if (!e.dataTransfer.files.length) return; e.preventDefault(); setDragging(false); addFiles(e.dataTransfer.files); }}
+        className={`${dragging ? "capture-drop " : ""}workspace-dialog bg-panel backdrop-blur-2xl rounded-3xl border border-line shadow-2xl w-full max-w-xl max-h-[calc(100dvh-24px)] overflow-hidden flex flex-col transition-all duration-200 ring-1 ring-slate-900/5 dark:ring-white/10`}
       >
         {/* Top Header Row with Classification Badges */}
         <div className="px-4 sm:px-5 pt-4 pb-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800/60 shrink-0">
@@ -387,8 +455,9 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
               ref={inputRef}
               rows={3}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
-              placeholder="Capture anything... 'CS 1332 lab due Friday', 'Felt energized after morning run', 'Read article on transformers', or drop a URL"
+              onChange={(e) => { setInput(e.target.value); setReadError(null); setDuplicate(null); }}
+              readOnly={!!reading}
+              placeholder="Capture anything... 'CS 1332 lab due Friday', 'Felt energized after morning run', 'Read article on transformers', paste a link or drop a PDF to save what it says"
               className="w-full bg-transparent text-sm font-medium text-ink placeholder-slate-400 focus:outline-none resize-none leading-relaxed"
             />
 
@@ -400,6 +469,22 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
               </div>
             )}
           </div>
+
+          {files.length > 0 && <div className="capture-files">{files.map((f, i) => (
+            <div key={`${f.name}-${i}`} className="capture-file"><FileText size={14} aria-hidden="true" /><span>{f.name}</span>
+              {!reading && <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles((prev) => prev.filter((x) => x !== f))}><X size={14} /></button>}</div>
+          ))}</div>}
+          {activeType === "knowledge" && link && !files.length && !reading && (
+            <label className="capture-option"><input type="checkbox" checked={readPage} onChange={(e) => setReadPage(e.target.checked)} />Save what the page says, not just the link</label>
+          )}
+          {reading && <p className="capture-status" role="status"><Loader2 size={15} className="animate-spin" />{reading}</p>}
+          {duplicate && <div className="capture-result" role="status"><span>You already saved this page<small>{duplicate.title || duplicate.subject}</small></span>
+            <button type="button" onClick={() => { onClose(); navigateToRecord("knowledge", duplicate.id, duplicate.title); }}>Open it</button>
+            <button type="button" onClick={() => void saveCaptured(true)}>Save again</button></div>}
+          {readError && <p className="capture-error" role="alert">{readError.message}{" "}
+            {readError.canKeepLink && <button type="button" className="capture-link-button" onClick={() => void handleSave(true)}>Save just the link</button>}</p>}
+          {saved.map((s) => <div key={s.id} className="capture-result" role="status"><CheckCircle2 size={16} aria-hidden="true" /><span>{s.title}<small>{s.detail}</small></span>
+            <button type="button" onClick={() => { onClose(); navigateToRecord("knowledge", s.id, s.title); }}>Open note</button></div>)}
 
           {/* Auto-detected confidence badge & AI Refine button */}
           <div className="flex items-center justify-between pt-1">
@@ -416,6 +501,17 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
             </div>
 
             <div className="flex items-center gap-2">
+              <input ref={fileInput} type="file" multiple hidden accept={ACCEPTED_CHAT_FILES} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+              <button
+                type="button"
+                onClick={() => fileInput.current?.click()}
+                disabled={!!reading}
+                title="Save what a PDF or document says as a note"
+                className="flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all bg-raised text-slate-600 dark:text-slate-300 hover:bg-slate-200"
+              >
+                <Paperclip className="w-3.5 h-3.5" />
+                <span>File</span>
+              </button>
               {/* Voice Input Button */}
               <button
                 onClick={toggleVoice}
@@ -593,8 +689,8 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
             )}
 
             <button
-              onClick={handleSave}
-              disabled={!input.trim()}
+              onClick={() => void handleSave()}
+              disabled={!!reading || (!input.trim() && !files.length)}
               className="flex items-center gap-1.5 px-5 py-2 rounded-2xl bg-slate-950 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-950 text-xs font-bold shadow-md active:scale-98 transition-all disabled:opacity-40"
             >
               <span>Capture</span>

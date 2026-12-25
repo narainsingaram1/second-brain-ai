@@ -1,0 +1,45 @@
+/* Code colors: VS Code's own Light+ and Dark+ palettes. Shared by notes, chat and study material. */
+.code-surface {
+  --code-bg: #fafafa; --code-ink: #1f1f1f; --code-line: #e4e4e7;
+  --tok-comment: #357a38; --tok-string: #a31515; --tok-number: #08764f; --tok-keyword: #0000ff; --tok-control: #af00db;
+  --tok-function: #795e26; --tok-type: #1f7389; --tok-variable: #001080; --tok-constant: #0060a8; --tok-meta: #795e26;
+  --tok-tag: #800000; --tok-attr: #c4262e; --tok-regex: #811f3f; --tok-register: #0060a8;
+  --tok-b0: #0431fa; --tok-b1: #2b7a34; --tok-b2: #7b3814;
+}
+.dark .code-surface {
+  --code-bg: #1a1a1a; --code-ink: #d4d4d4; --code-line: #2c2c2c;
+  --tok-comment: #6a9955; --tok-string: #ce9178; --tok-number: #b5cea8; --tok-keyword: #569cd6; --tok-control: #c586c0;
+  --tok-function: #dcdcaa; --tok-type: #4ec9b0; --tok-variable: #9cdcfe; --tok-constant: #4fc1ff; --tok-meta: #dcdcaa;
+  --tok-tag: #569cd6; --tok-attr: #9cdcfe; --tok-regex: #d16969; --tok-register: #4fc1ff;
+  --tok-b0: #ffd700; --tok-b1: #da70d6; --tok-b2: #179fff;
+}
+.tok-comment { color: var(--tok-comment); }
+.tok-string { color: var(--tok-string); }
+.tok-number { color: var(--tok-number); }
+.tok-keyword { color: var(--tok-keyword); }
+.tok-control { color: var(--tok-control); }
+.tok-function { color: var(--tok-function); }
+.tok-type { color: var(--tok-type); }
+.tok-variable { color: var(--tok-variable); }
+.tok-constant { color: var(--tok-constant); }
+.tok-meta { color: var(--tok-meta); }
+.tok-tag { color: var(--tok-tag); }
+.tok-attr { color: var(--tok-attr); }
+.tok-regex { color: var(--tok-regex); }
+.tok-register { color: var(--tok-register); }
+.tok-b0 { color: var(--tok-b0); }
+.tok-b1 { color: var(--tok-b1); }
+.tok-b2 { color: var(--tok-b2); }
+
+/* Code block in a note: a slim header with its language and a copy button, then the code. */
+.note-prose .note-code { margin: 1.1em 0; border: 1px solid var(--code-line); border-radius: 12px; overflow: hidden; background: var(--code-bg); }
+.note-code-head { display: flex; align-items: center; justify-content: space-between; height: 34px; padding: 0 6px 0 8px; user-select: none; -webkit-user-select: none; }
+.note-code-head :is(select, button) { height: 24px; border: 0; border-radius: 6px; background-color: transparent; color: var(--workspace-muted); font: 500 12px/1 var(--font-sans, inherit); cursor: pointer; }
+.note-code-head select { max-width: 60%; padding: 0 8px; appearance: none; -webkit-appearance: none; text-overflow: ellipsis; }
+.note-code-head select:disabled { opacity: 1; cursor: default; }
+.note-code-head button { padding: 0 9px; }
+.note-code-head :is(select:not(:disabled), button):hover { background-color: var(--workspace-hover); color: var(--workspace-ink); }
+.note-code-head :is(select, button):focus-visible { outline: 2px solid var(--workspace-accent); outline-offset: -1px; }
+.note-code-head option { background: var(--workspace-panel); color: var(--workspace-ink); }
+.note-prose .note-code pre { margin: 0; padding: 2px 16px 16px; border: 0; border-radius: 0; background: none; color: var(--code-ink); line-height: 1.6; tab-size: 4; }
+.note-prose .note-code pre code { display: block; min-width: max-content; white-space: pre; font-size: 13.5px; font-variant-ligatures: none; }

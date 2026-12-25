@@ -347,6 +347,8 @@
   background: var(--workspace-accent);
 }
 
+.settings-save-bar button { flex-shrink: 0; white-space: nowrap; }
+
 .settings-save-bar {
   position: sticky;
   bottom: 16px;

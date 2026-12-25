@@ -35,12 +35,15 @@ export class BrowserBridge implements BrowserLink {
   private pending = new Map<string, Pending>();
   private version: string | null = null;
   private readyWaiters: Array<() => void> = [];
+  /** Called when the user saved something with the extension, or the extension just became available. */
+  onCaptures: (() => void) | null = null;
 
   constructor(private win: Window = window) {
     win.addEventListener("message", event => {
       const data = event.data;
       if (event.source !== win || event.origin !== win.location.origin || !data || data.channel !== CHANNEL || data.direction !== "from-extension") return;
-      if (data.type === "ready") { this.version = String(data.version || "1"); this.readyWaiters.splice(0).forEach(w => w()); return; }
+      if (data.type === "ready") { this.version = String(data.version || "1"); this.readyWaiters.splice(0).forEach(w => w()); this.onCaptures?.(); return; }
+      if (data.type === "captures") { this.onCaptures?.(); return; }
       const waiter = typeof data.id === "string" ? this.pending.get(data.id) : undefined;
       if (!waiter) return;
       this.pending.delete(data.id);

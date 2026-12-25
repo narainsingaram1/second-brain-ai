@@ -1,7 +1,9 @@
-import { MAX_LIMIT, readUrl } from "../../src/services/webTools";
+import { MAX_LIMIT, readPdfBytes, readUrl } from "../../src/services/webTools";
 import { productionDeps, type Deps } from "../lib/context";
 import { HttpError, json, readJson, route } from "../lib/http";
 
+/** The hosted server can send back about 4.5 MB, so larger PDFs are read another way. */
+const MAX_PDF_BYTES = 4_000_000;
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
 /**
@@ -28,9 +30,10 @@ export function readHandlers(deps: Deps = productionDeps) {
       await allowed(request, deps);
       const web = deps.web?.();
       if (!web) throw new HttpError(503, "Opening links isn't available on this server.");
-      const body = await readJson<{ url?: unknown; offset?: unknown; limit?: unknown }>(request, 10_000);
+      const body = await readJson<{ url?: unknown; offset?: unknown; limit?: unknown; pdf?: unknown }>(request, 10_000);
       const limit = Math.min(Math.max(Number(body.limit) || 0, 0), MAX_LIMIT) || undefined;
       try {
+        if (body.pdf === true) return new Response(await readPdfBytes(String(body.url || ""), web, request.signal, MAX_PDF_BYTES) as BodyInit, { headers: { "Content-Type": "application/pdf", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Content-Disposition": "attachment" } });
         return json(await readUrl(String(body.url || ""), Number(body.offset) || 0, web, request.signal, limit));
       } catch (error) {
         if (request.signal.aborted) throw error;

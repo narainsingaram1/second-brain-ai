@@ -14,7 +14,7 @@
 
 import { createCdp } from "./cdp.js";
 
-export const VERSION = "1.7.0";
+export const VERSION = "1.8.0";
 /** The Synapse desktop app, connected through Chrome native messaging (see background.js). */
 export const NATIVE_ORIGIN = "native:desktop";
 export const STATIC_APP_ORIGINS = ["https://synapse-narain-brain.coolfiregoon.chatgpt.site", "https://second-brain-ai-src-tauri.vercel.app"];
@@ -27,6 +27,10 @@ const MAX_STEPS = 25;
 const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_FILE_PARTS = 64;
 const FILE_TTL_MS = 10 * 60_000;
+/** Pages the user saved that wait for the app, how long one is set aside for the window that took it, and PDF piece size. */
+const MAX_CAPTURES = 40;
+const CAPTURE_LEASE_MS = 60_000;
+const CAPTURE_PART = 512 * 1024;
 /**
  * Cross-origin frames (an embedded Greenhouse or Lever application, a sign-up or booking widget) are read and
  * driven separately. Each gets a block of refs: frame slot k numbers its elements from k * FRAME_SPAN + 1, so a
@@ -90,7 +94,7 @@ const untimed = { time: (_phase, work) => work() };
 /**
  * @param options.settle the least time (ms) to let a page react after an action, before watching it settle
  */
-export function createAgent(chrome, { openPairing, now = () => Date.now(), random = () => crypto.randomUUID(), settle = 60, cdp = createCdp(chrome) } = {}) {
+export function createAgent(chrome, { openPairing, now = () => Date.now(), random = () => crypto.randomUUID(), settle = 60, fetchFile = url => fetch(url, { credentials: "include" }), cdp = createCdp(chrome) } = {}) {
   const pendingPairs = new Map(); // requestId -> resolve
   const tokens = new Map(); // token -> { tabId, url, step, expires }
   const files = new Map(); // fileId -> { name, mime, parts, total, expires }
@@ -882,6 +886,9 @@ export function createAgent(chrome, { openPairing, now = () => Date.now(), rando
       case "stage_file": return stageFile(message);
       case "find": return findOnPage(message);
       case "read": return timed(async sw => run((await sw.time("checks", () => requireOwnTab(message.tabId))).id, { op: "read", offset: message.offset || 0 }, sw));
+      case "captures": return takeCaptures();
+      case "captures_done": return dropCaptures(message.ids);
+      case "capture_file": return captureFile(message);
       case "tabs": return tabs();
       case "user_tabs": return userTabs();
       case "borrow": return borrow(message);
@@ -890,6 +897,110 @@ export function createAgent(chrome, { openPairing, now = () => Date.now(), rando
       case "stop": return stopAll();
       default: throw new Error(`Unknown request ${message.type}`);
     }
+  }
+
+  // ---- Save to Synapse: pages the user saves themselves, kept here until the app picks them up ----
+
+  const captures = async () => (await local("captures")) || [];
+  /** One change to the saved list at a time, so two saves (or a save and a pick-up) can't undo each other. */
+  let captureWork = Promise.resolve();
+  const withCaptures = change => {
+    const work = captureWork.then(async () => {
+      const [next, value] = change(await captures());
+      if (next) {
+        try { await chrome.storage.local.set({ captures: next }); }
+        catch { throw new Error("Too much is waiting to be saved. Open Synapse so it can pick up what you saved, then try again."); }
+      }
+      return value;
+    });
+    captureWork = work.catch(() => {});
+    return work;
+  };
+
+  /** The user's own click: saves the page, the selected text, or a link's address. Only on pages they ask for. */
+  async function savePage({ tabId, what = "page", linkUrl, linkText }) {
+    const { paired, extraOrigins } = await settings();
+    if (!paired.length) throw Object.assign(new Error("Connect Synapse first: in Synapse, open Settings → Browser agent."), { code: "not_paired" });
+    const tab = await chrome.tabs.get(Number(tabId));
+    const address = new URL(what === "link" ? linkUrl : tab.url || "about:blank");
+    if (!/^https?:$/.test(address.protocol)) throw new Error(address.protocol === "file:" ? "Files on your computer can't be saved from here. Drop the file into quick capture in Synapse." : "Only web pages can be saved.");
+    if (isAppOrigin(address.origin, extraOrigins)) throw new Error("This is Synapse itself.");
+    let item;
+    if (what === "link") item = { kind: "link", url: address.href, title: String(linkText || "").trim().slice(0, 300) };
+    else {
+      let read = null;
+      try {
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["capture-page.js"] });
+        [read] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: w => globalThis.__synapseCapture(w), args: [what] });
+      } catch { /* The PDF viewer and a few pages don't allow scripts. */ }
+      const page = read?.result;
+      if (page?.pdf || (!page && /\.pdf$/i.test(address.pathname))) item = { kind: "pdf", url: address.href, title: String(tab.title || "").slice(0, 300) };
+      else if (!page) throw new Error("The browser doesn't allow this page to be read.");
+      else if (!page.text) throw new Error(what === "selection" ? "Select some text first." : "There's no text to save on this page.");
+      else item = { kind: what, url: page.url || address.href, title: page.title || tab.title || "", text: page.text, ...(page.truncated ? { truncated: true } : {}) };
+    }
+    const saved = { ...item, id: random(), at: now() };
+    await withCaptures(list => {
+      if (list.length >= MAX_CAPTURES) throw new Error(`${MAX_CAPTURES} saves are waiting. Open Synapse so it can pick them up.`);
+      return [[...list, saved], null];
+    });
+    return { saved: true, kind: item.kind, title: item.title, open: await tellApps(paired), origin: paired.find(o => o !== NATIVE_ORIGIN) || null };
+  }
+
+  /** Tells open Synapse pages that something is waiting. True when at least one is open. */
+  async function tellApps(paired) {
+    let open = false;
+    try {
+      for (const t of await chrome.tabs.query({})) {
+        let origin = "";
+        try { origin = new URL(t.url || "").origin; } catch { continue; }
+        if (!paired.includes(origin)) continue;
+        try { await chrome.tabs.sendMessage(t.id, { type: "captures-waiting" }); open = true; } catch { /* Its bridge isn't loaded. */ }
+      }
+    } catch { /* The app also asks on its own. */ }
+    return open;
+  }
+
+  /** Hands waiting saves to the app. Each is set aside for a minute, so a second Synapse window doesn't also take it. */
+  const takeCaptures = () => withCaptures(list => {
+    const take = [];
+    let size = 0;
+    const next = list.map(c => {
+      if (take.length >= 5 || (c.takenUntil || 0) > now() || (take.length && size + (c.text?.length || 0) > 400_000)) return c;
+      size += c.text?.length || 0;
+      const { takenUntil: _t, at: _a, ...item } = c;
+      take.push(item);
+      return { ...c, takenUntil: now() + CAPTURE_LEASE_MS };
+    });
+    return [take.length ? next : null, { items: take, more: next.some(c => (c.takenUntil || 0) <= now()) }];
+  });
+  /** The app has the note: forget these. */
+  const dropCaptures = ids => withCaptures(list => [list.filter(c => !(ids || []).includes(c.id)), { ok: true }]);
+
+  /** A saved PDF's bytes, in pieces: fetched here because the browser is signed in where the app isn't. */
+  const pdfs = new Map(); // capture id -> { bytes, expires }
+  async function captureFile({ id, part = 0 }) {
+    const item = (await captures()).find(c => c.id === id && c.kind === "pdf");
+    if (!item) throw new Error("That file isn't waiting any more.");
+    for (const [key, f] of pdfs) if (f.expires < now()) pdfs.delete(key);
+    let file = pdfs.get(id);
+    if (!file) {
+      const response = await fetchFile(item.url);
+      if (!response.ok) throw new Error(`The PDF couldn't be downloaded (HTTP ${response.status}).`);
+      if (Number(response.headers.get("content-length")) > MAX_FILE_BYTES) throw new Error("That PDF is too large to save (25 MB at most).");
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (bytes.length > MAX_FILE_BYTES) throw new Error("That PDF is too large to save (25 MB at most).");
+      if (!String.fromCharCode(...bytes.subarray(0, 1024)).includes("%PDF-")) throw new Error("That link didn't return a PDF.");
+      file = { bytes, expires: now() + FILE_TTL_MS };
+      pdfs.set(id, file);
+    }
+    const parts = Math.ceil(file.bytes.length / CAPTURE_PART), at = Number(part);
+    if (!Number.isInteger(at) || at < 0 || at >= parts) throw new Error("Bad file piece.");
+    const piece = file.bytes.subarray(at * CAPTURE_PART, (at + 1) * CAPTURE_PART);
+    let binary = "";
+    for (let i = 0; i < piece.length; i += 0x8000) binary += String.fromCharCode(...piece.subarray(i, i + 0x8000));
+    if (at === parts - 1) pdfs.delete(id);
+    return { data: btoa(binary), parts };
   }
 
   /** A message from the extension's own pages (pairing prompt, popup). */
@@ -907,6 +1018,7 @@ export function createAgent(chrome, { openPairing, now = () => Date.now(), rando
     // The user lends or takes back one of their tabs themselves (popup or right-click menu): no token needed.
     if (message.type === "share") { const tab = await lendable(message.tabId); await lend(tab.id); return { lent: true, tabId: tab.id }; }
     if (message.type === "unshare") return release(message.tabId);
+    if (message.type === "save-page") return savePage(message);
     if (message.type === "tab-state") {
       const id = Number(message.tabId);
       let shareable = true;

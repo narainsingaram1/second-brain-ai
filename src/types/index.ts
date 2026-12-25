@@ -558,6 +558,28 @@ export interface NoteFolder {
   updatedAt?: string;
 }
 
+/** One "explain it back": what the user wrote from memory about a note, and how it compared. */
+export interface NoteExplanation {
+  id: string;
+  at: string;
+  text: string;
+  verdict: 'solid' | 'partial' | 'shaky';
+  /** Ideas they explained well. */
+  solid: string[];
+  /** What was missing or wrong, what the note says instead, and a question that would check it. */
+  gaps: { missed: string; correct: string; question: string }[];
+}
+
+/** Where a captured note came from. */
+export interface NoteSource {
+  kind: 'web' | 'pdf' | 'file' | 'selection';
+  url?: string;
+  file?: string;
+  capturedAt: string;
+  /** Only part of it was saved: it was longer than a note keeps. */
+  truncated?: boolean;
+}
+
 export interface KnowledgeItem {
   id: string;
   subject: string;
@@ -583,6 +605,12 @@ export interface KnowledgeItem {
   whiteboards?: Record<string, WhiteboardScene>;
   /** Review questions made from this note ("Learn this"). They come back in the daily review when due. */
   cards?: Flashcard[];
+  /** The page, PDF or file this note was captured from. */
+  source?: NoteSource;
+  /** Times the user explained this note back from memory, oldest first. */
+  explanations?: NoteExplanation[];
+  /** Set on a weekly synthesis: the days it covers (YYYY-MM-DD). */
+  synthesis?: { from: string; to: string };
 }
 
 export type WhiteboardBackground = 'blank' | 'dots' | 'grid' | 'lined';

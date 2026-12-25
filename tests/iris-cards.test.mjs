@@ -38,7 +38,7 @@ test('a block still streaming shows a placeholder instead of partial JSON', () =
 test('an invalid card is reported quietly and ordinary code blocks are untouched', () => {
   assert.match(render('```iris-ui\n{nope}\n```'), /couldn’t be displayed/);
   const code = render('```js\nconst a = 1;\n```');
-  assert.match(code, /const a = 1/); assert.doesNotMatch(code, /iris-/);
+  assert.match(code.replace(/<[^>]+>/g, ''), /const a = 1;/); assert.doesNotMatch(code, /iris-/);
 });
 test('copy, notes and Telegram get readable text', () => {
   const plain = readableMessage({ content: `Plan:\n\n${fenced(checklist)}\n\nGood luck.` });

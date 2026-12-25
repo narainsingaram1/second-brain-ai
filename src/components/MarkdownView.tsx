@@ -3,6 +3,7 @@ import { Check, Copy } from "lucide-react";
 import { REFERENCE_TYPES } from "../utils/chatPresentation";
 import { LINKABLE_TYPES, resolveWikiTarget, type LinkTargetType } from "../utils/noteLinks";
 import { extractSelectionTextWithMath, isEscaped, matchBlockMathAtStart, splitInlineMathAndCode } from "../utils/math";
+import { HighlightedCode } from "./HighlightedCode";
 import { MathFormula } from "./MathFormula";
 import type { BrainState } from "../types";
 
@@ -457,7 +458,7 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
         const custom = renderFence?.(block.language, block.code, block.complete, block.fenceIndex);
         if (custom !== undefined) return <React.Fragment key={block.key}>{custom}</React.Fragment>;
         return (
-          <div key={block.key} className="markdown-code-block relative my-4 rounded-2xl bg-slate-900 border border-slate-800 dark:border-slate-800 shadow-md overflow-hidden text-xs">
+          <div key={block.key} className="markdown-code-block code-surface relative my-4 rounded-2xl bg-slate-900 border border-slate-800 dark:border-slate-800 shadow-md overflow-hidden text-xs">
             <div className="markdown-code-header flex items-center justify-between px-4 py-2 bg-slate-950/80 border-b border-slate-800/80 text-[11px] text-slate-400 font-mono">
               <span>{block.language || "code"}</span>
               {block.complete && <button type="button" onClick={() => handleCopyCode(block.code, block.blockId)} className="flex items-center gap-1 hover:text-white transition-colors">
@@ -475,7 +476,7 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
               </button>}
             </div>
             <pre className="p-4 text-slate-200 overflow-x-auto font-mono text-[11px] leading-relaxed">
-              <code>{block.code}</code>
+              <HighlightedCode code={block.code} language={block.language} />
             </pre>
           </div>
         );

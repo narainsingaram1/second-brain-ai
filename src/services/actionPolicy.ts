@@ -6,7 +6,7 @@ import type { Mutation } from "./brainTools";
  */
 export type ToolTier = "read" | "internal" | "external_reversible" | "external_irreversible" | "browser";
 
-const READ = new Set(["list_resume_versions", "health_summary", "body_summary", "training_summary", "nutrition_summary", "search_foods", "search_exercises", "review_queue", "query_records", "read_record", "read_records", "search_records", "search_conversations", "recall_conversation", "search_memories",
+const READ = new Set(["list_resume_versions", "health_summary", "body_summary", "training_summary", "nutrition_summary", "search_foods", "search_exercises", "review_queue", "weak_spots", "week_digest", "query_records", "read_record", "read_records", "search_records", "search_conversations", "recall_conversation", "search_memories",
   "list_calendar_events", "search_email", "read_email", "read_url", "web_search",
   // Saved logins: sites and partly hidden usernames only.
   "vault_list"]);
@@ -14,8 +14,8 @@ const READ = new Set(["list_resume_versions", "health_summary", "body_summary", 
 const EXTERNAL_REVERSIBLE = new Set(["create_email_draft", "create_calendar_event"]);
 const MEMORY = new Set(["remember_memory", "update_memory", "forget_memory", "organize_memory"]);
 const INTERNAL = new Set(["create_task", "update_task", "delete_task", "complete_habit", "create_habit", "log_journal",
-  "create_note", "update_note", "create_event", "update_event", "delete_event", "create_tracker_item", "update_tracker_item", "create_course",
-  "set_course_grading", "record_grade", "create_flashcard_deck", "create_note_cards", "update_note_cards", "delete_note_cards", "review_cards", "create_quiz", "delete_tracker_item", "log_practice",
+  "create_note", "create_note_from_link", "update_note", "create_event", "update_event", "delete_event", "create_tracker_item", "update_tracker_item", "create_course",
+  "set_course_grading", "record_grade", "create_flashcard_deck", "create_note_cards", "update_note_cards", "delete_note_cards", "review_cards", "create_note_explanation", "create_weekly_synthesis", "create_quiz", "delete_tracker_item", "log_practice",
   "create_workspace", "update_workspace", "delete_workspace", "create_section", "rename_section", "delete_section", "rename_subsection", "delete_subsection",
   "update_habit", "delete_habit", "update_journal_entry", "delete_journal_entry", "delete_note", "create_note_folder", "update_note_folder",
   "delete_note_folder", "update_course", "delete_course", "update_flashcard_deck", "delete_flashcard_deck", "update_quiz", "delete_quiz",
@@ -114,6 +114,10 @@ export function describeMutation(tool: string, m: Mutation): { summary: string; 
       : tool === "delete_subsection" ? [`Removes "${before.subsections.find(s => !after.subsections.includes(s))}"; its tasks move to "${after.subsections[0]}".`]
       : tool === "rename_subsection" ? before.subsections.map((s, i) => s !== after.subsections[i] ? `"${s}" → "${after.subsections[i]}"` : "").filter(Boolean) : [];
     return { summary: SECTION_SUMMARIES[tool]?.(before.name, after.name) || `Change section "${before.name}"`, details };
+  }
+  if (tool === "create_note_explanation") {
+    const last = (m.record as { explanations?: { gaps: { missed: string }[] }[] }).explanations?.at(-1);
+    return { summary: `Record your explanation of "${recordName(m)}"`, details: (last?.gaps || []).map(g => `To work on: ${show(g.missed)}`) };
   }
   if (CARD_CHANGES[tool]) return describeCards(tool, m);
   if (m.remove && m.type === "workspace") return { summary: `Delete workspace "${recordName(m)}"`, details: ["Removes the workspace with all of its tracker entries, or its courses with their decks, quizzes and grades."] };

@@ -256,6 +256,7 @@ button.events-title:hover { color: var(--workspace-accent); }
 .tally-cell.is-done { border: 0; background: var(--workspace-accent-strong); }
 .dark .tally-cell.is-done { color: var(--workspace-accent-text); background: var(--workspace-accent-strong); }
 @media (max-width: 767px) {
+  /* pane */
   .stat-strip.is-three { grid-template-columns: minmax(0, 1fr); }
   .stat-strip.is-three > * { border-left: 0; border-top: 1px solid var(--workspace-line); }
   .stat-strip.is-three > :first-child { border-top: 0; }

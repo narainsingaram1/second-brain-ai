@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useActiveTabInView } from "../../hooks/useActiveTabInView";
 import { ArrowLeft, CalendarClock, CheckSquare, FileText, GraduationCap, Layers, ListChecks, MessageCircle, Settings2, Trash2 } from "lucide-react";
 import type { Course } from "../../types";
 import { getLocalDateString } from "../../utils/habitStreaks";
@@ -25,6 +26,7 @@ export function CourseView({ state, course, onChange, onAsk, taskActions, onBack
 }) {
   const study = studyOf(state);
   const [tab, setTab] = useState<Tab>("materials");
+  const tabRow = useActiveTabInView<HTMLDivElement>(tab);
   const jobs = useStudyJobs(state.userId || "guest").filter((j) => j.courseId === course.id);
   const runningKinds = new Set<string>(jobs.filter(isRunning).map((j) => (j.kind === "quiz" ? "quizzes" : "flashcards")));
   useEffect(() => {
@@ -71,7 +73,7 @@ export function CourseView({ state, course, onChange, onAsk, taskActions, onBack
           </div>
         )}
       </div>
-      <div className="ws-tabs" role="tablist" aria-label="Course pages">
+      <div ref={tabRow} className="ws-tabs" role="tablist" aria-label="Course pages">
         {([
           { id: "materials", label: "Materials", icon: FileText, count: docs.length },
           { id: "tasks", label: "Tasks", icon: CheckSquare, count: openTasks.length },

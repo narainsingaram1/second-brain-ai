@@ -8,6 +8,7 @@ import { NoteRecordLink } from "./noteRecordLink";
 import { NoteBlockMath, NoteInlineMath } from "./noteMath";
 import { NoteBulletList, NoteHeading, NoteIndent, NoteOrderedList, NoteParagraph, NoteTaskItem, NoteTaskList } from "./noteIndent";
 import { NoteTypography } from "./noteTypography";
+import { NoteCodeBlock } from "./noteCode";
 import { NoteCallout, NoteHidden, NoteHighlight, NoteSubscript, NoteSuperscript, NoteTextColor } from "./noteFormats";
 // Keep the same schema in edit/read modes so switching views never drops formatting.
 export const noteExtensions = () => [
@@ -17,9 +18,10 @@ export const noteExtensions = () => [
     heading: false,
     bulletList: false,
     orderedList: false,
+    codeBlock: false,
   }),
   NoteParagraph, NoteHeading, NoteBulletList, NoteOrderedList, NoteIndent, NoteTypography,
-  Markdown, NoteHighlight, NoteTextColor, NoteHidden, NoteSubscript, NoteSuperscript, NoteCallout, NoteTaskList, NoteTaskItem.configure({ nested: true }),
+  Markdown, NoteHighlight, NoteTextColor, NoteHidden, NoteSubscript, NoteSuperscript, NoteCallout, NoteCodeBlock, NoteTaskList, NoteTaskItem.configure({ nested: true }),
   TableKit, NoteImage, NoteWhiteboard, NoteRecordLink, NoteBlockMath, NoteInlineMath,
   Placeholder.configure({ placeholder: "Start writing, or type / for headings, lists, callouts and more" }),
 ];

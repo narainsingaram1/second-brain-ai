@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { GraduationCap, Loader2, PenLine, Plus, Trash2, X } from "lucide-react";
-import type { Flashcard } from "../../types";
+import type { Flashcard, NoteExplanation } from "../../types";
 import { draftNoteCards } from "../../services/studyAI";
 import { getLocalDateString } from "../../utils/habitStreaks";
 import { newCard } from "../../utils/study";
+import { ExplainPanel } from "./ExplainPanel";
 import { DialogBackdrop } from "../workspace/DialogBackdrop";
 import "../../review.css";
 
@@ -11,17 +12,23 @@ const dueLabel = (due: string) => due <= getLocalDateString() ? "Due now"
   : `Next ${new Date(`${due}T12:00:00`).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
 
 /** "Learn this": drafts questions from a note, which the user edits before they join the daily review. */
-export function LearnDialog({ title, material, cards, apiKey, model, onSave, onClose }: {
+export function LearnDialog({ title, material, cards, struggles, lastExplanation, apiKey, model, onSave, onExplained, onClose }: {
   title: string;
   /** The note's text, read when drafting starts so the newest words are included. */
   material: () => string;
   cards: Flashcard[];
+  /** What they keep missing in this note, so new questions come at it from another angle. */
+  struggles?: string[];
+  lastExplanation?: NoteExplanation;
   apiKey?: string;
   model?: string;
   /** Receives the questions as they were when this opened and as they are now. */
   onSave: (opened: Flashcard[], edited: Flashcard[]) => void;
+  /** Saves an explanation as soon as it has been checked. */
+  onExplained: (explanation: NoteExplanation) => void;
   onClose: () => void;
 }) {
+  const [tab, setTab] = useState<"questions" | "explain">("questions");
   const [opened] = useState(cards);
   const saved = new Set(opened.map((c) => c.id));
   const [rows, setRows] = useState(cards);
@@ -39,7 +46,7 @@ export function LearnDialog({ title, material, cards, apiKey, model, onSave, onC
     const controller = request.current = new AbortController();
     setError(""); setDrafting(true);
     try {
-      const drafted = await draftNoteCards({ title, material: material(), existing: rows.map((c) => c.front).filter(Boolean) }, apiKey, model || "", controller.signal);
+      const drafted = await draftNoteCards({ title, material: material(), existing: rows.map((c) => c.front).filter(Boolean), struggles }, apiKey, model || "", controller.signal);
       if (!controller.signal.aborted) setRows((prev) => [...prev, ...drafted]);
     } catch (err) {
       if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Couldn't draft questions. Try again.");
@@ -57,6 +64,14 @@ export function LearnDialog({ title, material, cards, apiKey, model, onSave, onC
     setRows((prev) => [...prev, newCard("", "")]);
     requestAnimationFrame(() => [...(list.current?.querySelectorAll<HTMLTextAreaElement>("textarea[data-front]") || [])].at(-1)?.focus());
   };
+  /** Gaps from an explanation, as questions to look over and save. */
+  const addGaps = (gaps: NoteExplanation["gaps"]) => {
+    setRows((prev) => {
+      const known = new Set(prev.map((c) => c.front.trim().toLocaleLowerCase()));
+      return [...prev, ...gaps.filter((g) => g.question && !known.has(g.question.toLocaleLowerCase())).map((g) => newCard(g.question, g.correct))];
+    });
+    setTab("questions");
+  };
   const close = () => { if (!changed || confirm("Close without saving these questions?")) onClose(); };
 
   return (
@@ -65,11 +80,19 @@ export function LearnDialog({ title, material, cards, apiKey, model, onSave, onC
         <div className="ws-dialog-heading">
           <div>
             <h2>Learn this note</h2>
-            <p>Keep the questions worth remembering. They come back in your daily review, further apart each time you get them right.</p>
+            <p>{tab === "questions" ? "Keep the questions worth remembering. They come back in your daily review, further apart each time you get them right."
+              : "Explain it from memory, as if to a friend who hasn't read it. You'll see what you have and what's missing."}</p>
           </div>
           <button className="ws-icon-button" type="button" aria-label="Close" onClick={close}><X size={19} /></button>
         </div>
-        <div className="ws-form-body" ref={list}>
+        <div className="learn-tabs" role="tablist" aria-label="Ways to learn this note">
+          <button type="button" role="tab" aria-selected={tab === "questions"} onClick={() => setTab("questions")}>Questions</button>
+          <button type="button" role="tab" aria-selected={tab === "explain"} onClick={() => setTab("explain")}>Explain it back</button>
+        </div>
+        <div hidden={tab !== "explain"}>
+          <ExplainPanel title={title} material={material} last={lastExplanation} apiKey={apiKey} model={model} onChecked={onExplained} onAddGaps={addGaps} />
+        </div>
+        <div className="ws-form-body" ref={list} hidden={tab !== "questions"}>
           {rows.map((card, i) => (
             <div key={card.id} className="learn-row">
               <div className="learn-row-head">
@@ -89,7 +112,7 @@ export function LearnDialog({ title, material, cards, apiKey, model, onSave, onC
             <button type="button" className="ws-button ws-secondary" onClick={addOwn}><Plus size={14} />Write my own</button>
           </div>
         </div>
-        <div className="ws-dialog-actions">
+        <div className="ws-dialog-actions" hidden={tab !== "questions"}>
           {incomplete && <span className="learn-hint">Each question needs an answer.</span>}
           <button type="button" className="ws-button ws-secondary" onClick={close}>Cancel</button>
           <button type="submit" className="ws-button ws-primary" disabled={!changed || incomplete || drafting}><GraduationCap size={15} />

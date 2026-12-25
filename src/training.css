@@ -184,8 +184,6 @@
 .tr-day-edit > header input, .tr-logger-head input[type="text"] { min-width: 0; }
 .tr-template b { display: inline-flex; align-items: center; gap: 6px; }
 .tr-filters select, .ws-form-body .tr-filters select { width: auto; flex: 1 1 140px; min-width: 0; }
-.hl-toolbar .hl-views, .tr-subnav .hl-views { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-.hl-toolbar .hl-views button, .tr-subnav .hl-views button { flex-shrink: 0; white-space: nowrap; }
 @media (max-width: 700px) { .tr-sets input { min-width: 0; padding: 0 4px; } .tr-sets td { padding: 3px 2px; } .tr-ex { padding: 12px; } }
 @media (max-width: 700px) { .tr-logger-head input[type="text"] { flex-basis: 100%; } }
 .tr-rest {

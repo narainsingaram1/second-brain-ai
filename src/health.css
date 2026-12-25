@@ -114,7 +114,9 @@
 .hl-progress small { color: var(--workspace-muted); }
 
 /* Day navigation & date picker */
-.hl-toolbar-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hl-toolbar .hl-views, .tr-subnav .hl-views { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.hl-toolbar .hl-views button, .tr-subnav .hl-views button { flex-shrink: 0; white-space: nowrap; }
+.hl-toolbar-left { min-width: 0; max-width: 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .hl-date-nav { display: inline-flex; align-items: center; gap: 3px; background: var(--workspace-raised); border: 1px solid var(--workspace-line); border-radius: 10px; padding: 2px 4px; }
 .hl-date-nav .ws-icon-button { width: 28px; height: 28px; border-radius: 6px; color: var(--workspace-secondary); display: inline-flex; align-items: center; justify-content: center; }
 .hl-date-nav .ws-icon-button:hover:not(:disabled) { background: var(--workspace-hover); color: var(--workspace-ink); }
@@ -127,7 +129,7 @@
 .hl-nav-today-btn { font-size: 12px; padding: 3px 8px; height: 26px; border-radius: 6px; line-height: 1; }
 .hl-notice-stale-day { background: color-mix(in srgb, var(--hl-warn) 8%, var(--workspace-panel)); border-color: color-mix(in srgb, var(--hl-warn) 30%, transparent); }
 .hl-day-cell { display: inline-flex; align-items: center; gap: 6px; }
-.hl-day-name { font-weight: 500; color: var(--workspace-ink); }
+.hl-day-name { white-space: nowrap; font-weight: 500; color: var(--workspace-ink); }
 .hl-row-selected { background: color-mix(in srgb, var(--workspace-accent, #3b82f6) 8%, transparent); }
 .hl-tag-cell { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .hl-day-edit-btn { opacity: 0; transition: opacity .15s ease; margin-left: auto; width: 24px; height: 24px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; }

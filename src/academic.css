@@ -434,11 +434,7 @@ button.ac-folder-name.ac-folder { padding-left: 10px; }
 
 /* Code blocks in study content */
 .ac-codeblock {
-  --tok-keyword: #7c3aed; --tok-string: #0f7b4f; --tok-number: #b45309; --tok-comment: #8a8f98; --tok-preprocessor: #be185d; --tok-register: #1d4ed8;
   margin: 0; width: 100%; border: 1px solid var(--workspace-line); border-radius: 10px; overflow: hidden; background: var(--workspace-raised); text-align: left;
-}
-.dark .ac-codeblock {
-  --tok-keyword: #c4a5ff; --tok-string: #8fd6a8; --tok-number: #f6b26b; --tok-comment: #7d8590; --tok-preprocessor: #f38ba8; --tok-register: #89b4fa;
 }
 .ac-codeblock figcaption {
   padding: 6px 12px; font-size: 11px; font-weight: 500; color: var(--workspace-muted); border-bottom: 1px solid var(--workspace-line); background: var(--workspace-panel);
@@ -450,12 +446,6 @@ button.ac-folder-name.ac-folder { padding-left: 10px; }
 }
 .ac-code-line { display: flex; padding: 0 14px; }
 .ac-line-no { width: 2.4em; flex-shrink: 0; padding-right: 12px; text-align: right; color: var(--workspace-muted); opacity: 0.6; user-select: none; }
-.ac-tok-keyword { color: var(--tok-keyword); font-weight: 500; }
-.ac-tok-string { color: var(--tok-string); }
-.ac-tok-number { color: var(--tok-number); }
-.ac-tok-comment { color: var(--tok-comment); font-style: italic; }
-.ac-tok-preprocessor { color: var(--tok-preprocessor); }
-.ac-tok-register { color: var(--tok-register); }
 .ac-flashcard .ac-codeblock { font-size: 13px; }
 
 .ac-toasts {

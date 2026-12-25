@@ -86,6 +86,7 @@ const HabitModal = lazy(() => import("./components/HabitModal").then(m => ({ def
 const KnowledgeModal = lazy(() => import("./components/KnowledgeModal").then(m => ({ default: m.KnowledgeModal })));
 const ManagedAccountModal = lazy(() => import("./components/ManagedAccountModal").then(m => ({ default: m.ManagedAccountModal })));
 const AuthModal = lazy(() => import("./components/AuthModal").then(m => ({ default: m.AuthModal })));
+const BrowserCaptures = lazy(() => import("./components/BrowserCaptures").then(m => ({ default: m.BrowserCaptures })));
 const UniversalQuickCapture = lazy(() => import("./components/UniversalQuickCapture").then(m => ({ default: m.UniversalQuickCapture })));
 const SemanticMemoryVaultModal = lazy(() => import("./components/SemanticMemoryVaultModal").then(m => ({ default: m.SemanticMemoryVaultModal })));
 const AuditLogModal = lazy(() => import("./components/AuditLogModal").then(m => ({ default: m.AuditLogModal })));
@@ -1658,6 +1659,7 @@ export const App: React.FC = () => {
               onDeleteSubsection={handleDeleteSubsection}
               onRenameSubsection={handleRenameSubsection}
               onMoveTask={handleMoveTask}
+              focusTaskId={navToast?.tab === "tasks" ? navToast.id : undefined}
             />
           )}
           {tab === "habits" && (
@@ -1974,6 +1976,8 @@ export const App: React.FC = () => {
           </button>
         </div>
       )}
+
+      {!hydrating && <Suspense fallback={null}><BrowserCaptures notes={state.knowledgeItems} onSave={handleSaveKnowledge} /></Suspense>}
 
       {/* Modals */}
       {isQuickCaptureOpen && (

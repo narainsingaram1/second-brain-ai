@@ -16,7 +16,14 @@ import {
   ChevronDown,
   ChevronRight,
   MoreHorizontal,
+  SlidersHorizontal,
+  ArrowUpDown,
+  ListFilter,
+  Sun,
 } from "lucide-react";
+import { useIsPhone } from "../hooks/useIsPhone";
+import { PhoneSheet, SheetRow, SheetSelect } from "./PhoneSheet";
+import { TaskPhoneView } from "./TaskPhoneView";
 import { TaskAppearanceEditor, TaskIcon } from "./TaskAppearanceEditor";
 import {
   TASK_ACCENTS,
@@ -65,8 +72,11 @@ interface TaskMatrixViewProps {
     targetSection: string,
     targetSubsection?: string,
   ) => void;
+  /** A task a link just jumped to, so the phone list can open its group. */
+  focusTaskId?: string;
 }
 
+type PhoneViewMode = "today" | "main" | "calendar";
 type FilterTab = "all" | "upcoming" | "in_progress" | "completed";
 type SortOption = "dueDate" | "priority" | "status" | "title";
 
@@ -136,7 +146,23 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
   onDeleteSubsection,
   onRenameSubsection,
   onMoveTask: _onMoveTask,
+  focusTaskId,
 }) => {
+  // The phone opens on Today and remembers its own view, so a phone never inherits a big screen's choice.
+  const phone = useIsPhone();
+  const [phoneView, setPhoneView] = useState<PhoneViewMode>(() => {
+    const saved = localStorage.getItem("synapse_task_phone_view");
+    return saved === "main" || saved === "calendar" ? saved : "today";
+  });
+  const [phoneSection, setPhoneSection] = useState("");
+  const [phoneOptions, setPhoneOptions] = useState(false);
+  useEffect(() => { if (phoneSection && !sections.includes(phoneSection)) setPhoneSection(""); }, [phoneSection, sections]);
+  const choosePhoneView = (next: PhoneViewMode) => {
+    setPhoneView(next);
+    localStorage.setItem("synapse_task_phone_view", next);
+  };
+  // Links jump to a task in the Today list, which can always show it.
+  useEffect(() => { if (focusTaskId) { setPhoneView("today"); setPhoneSection(""); } }, [focusTaskId]);
   const [viewMode, setViewMode] = useState<"main" | "calendar" | "simple">(
     () => {
       const saved = localStorage.getItem("synapse_task_active_view");
@@ -333,11 +359,12 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
     return { rawBySub: raw, displayedBySub: groupedDisplayed };
   }, [tasks, activeFilter, showCompleted, sortBy, todayStr]);
 
+  const view = phone ? phoneView : viewMode;
   const allTabCount = showCompleted ? tasks.length : openCount;
 
   return (
     <div
-      className={`task-workspace tl-root animate-fade-in ${viewMode === "calendar" ? "is-calendar" : ""}`}
+      className={`task-workspace tl-root animate-fade-in ${view === "calendar" ? "is-calendar" : ""}`}
       style={
         {
           "--task-accent-light": accent.light,
@@ -349,6 +376,15 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
       {/* ========================================================= */}
       {/* PAGE HEADER: Title, Live Summary & Calm Action Controls   */}
       {/* ========================================================= */}
+      {phone ? (
+        <header className="tp-head">
+          <div>
+            <h1 className="page-title">{view === "today" ? "Today" : view === "calendar" ? "Calendar" : "All tasks"}</h1>
+            <p>{view === "today" ? today.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" }) : `${openCount} open`}{phoneSection && view === "today" ? ` in ${phoneSection}` : ""}</p>
+          </div>
+          <button type="button" aria-label="Views and filters" aria-haspopup="dialog" onClick={() => setPhoneOptions(true)}><SlidersHorizontal size={22} strokeWidth={1.8} /></button>
+        </header>
+      ) : <>
       <header className="tl-page-head">
         <div className="tl-page-title-wrap">
           <h1 className="page-title">Tasks</h1>
@@ -430,7 +466,7 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
                 { id: "simple", label: "Checklist", Icon: CheckSquare },
               ] as const
             ).map(({ id, label, Icon }) => {
-              const isActive = viewMode === id;
+              const isActive = view === id;
               return (
                 <button
                   key={id}
@@ -445,7 +481,7 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
             })}
           </div>
 
-          {viewMode === "main" && (
+          {view === "main" && (
             <>
               <span className="tl-topbar-divider" aria-hidden="true" />
               <div className="tl-filters" role="group" aria-label="Filter tasks">
@@ -471,7 +507,7 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
           )}
         </div>
 
-        {viewMode === "main" && (
+        {view === "main" && (
           <div className="tl-toolbar-end">
             <label className="tl-sort">
               <span className="tl-muted">Sort</span>
@@ -500,8 +536,39 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
         )}
       </div>
 
+      </>}
+      {phone && phoneOptions && (
+        <PhoneSheet title="Tasks" onClose={() => setPhoneOptions(false)}>
+          <div className="msheet-group" role="group" aria-label="Task view">
+            {([["today", "Today", Sun], ["main", "All tasks by section", Layers], ["calendar", "Calendar", Calendar]] as const).map(([id, label, Icon]) => (
+              <SheetRow key={id} icon={Icon} label={label} detail={view === id ? <Check size={20} aria-label="Showing now" /> : undefined}
+                onClick={() => { choosePhoneView(id); setPhoneOptions(false); }} />
+            ))}
+          </div>
+          {view === "today" && <div className="msheet-group">
+            <SheetSelect icon={ListFilter} label="Section" value={phoneSection} onChange={setPhoneSection}
+              options={[{ id: "", label: "All" }, ...sections.map(name => ({ id: name, label: name }))]} />
+          </div>}
+          {view === "main" && <div className="msheet-group">
+            <SheetSelect icon={ListFilter} label="Show" value={activeFilter} onChange={id => setActiveFilter(id as FilterTab)}
+              options={[{ id: "all", label: "All" }, { id: "upcoming", label: "Upcoming" }, { id: "in_progress", label: "In progress" }, { id: "completed", label: "Completed" }]} />
+            <SheetSelect icon={ArrowUpDown} label="Sort by" value={sortBy} onChange={id => setSortBy(id as SortOption)}
+              options={[{ id: "dueDate", label: "Due date" }, { id: "priority", label: "Priority" }, { id: "status", label: "Status" }, { id: "title", label: "Title" }]} />
+            <SheetRow icon={CheckSquare} label="Show completed" on={showCompleted} onClick={() => handleToggleShowCompleted(!showCompleted)} />
+          </div>}
+          <div className="msheet-group">
+            {onAddEvent && <SheetRow icon={CalendarPlus} label="New event" onClick={() => { setPhoneOptions(false); onAddEvent(); }} />}
+            <SheetRow icon={FolderPlus} label="New section" onClick={() => { setPhoneOptions(false); choosePhoneView("main"); setIsAddingSection(true); }} />
+            <SheetRow icon={Palette} label="Appearance" onClick={() => { setPhoneOptions(false); setEditor({}); }} />
+          </div>
+        </PhoneSheet>
+      )}
+
       {/* Main Sections View vs Calendar vs Checklist */}
-      {viewMode === "calendar" ? (
+      {view === "today" ? (
+        <TaskPhoneView tasks={tasks} section={phoneSection} focusId={focusTaskId}
+          onEditTask={onEditTask} onSaveTask={onSaveTask || onEditTask} onStatusChange={handleTaskStatusChange} onDeleteTask={onDeleteTask} />
+      ) : view === "calendar" ? (
         <TaskCalendarView
           tasks={tasks}
           sections={sections}
@@ -516,7 +583,7 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
           onAddEvent={onAddEvent}
           onEditEvent={onEditEvent}
         />
-      ) : viewMode === "simple" ? (
+      ) : view === "simple" ? (
         <TaskSimpleView
           tasks={tasks}
           sections={sections}

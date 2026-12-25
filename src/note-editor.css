@@ -47,6 +47,7 @@
 .note-history { display: inline-flex; flex-shrink: 0; }
 .note-pen-on { display: inline-flex; align-items: center; gap: 5px; height: 24px; margin-right: 4px; padding: 0 8px; border-radius: 6px; background: var(--c-bg); color: var(--workspace-ink); font-size: 12px; font-weight: 500; white-space: nowrap; }
 @container notebar (max-width: 660px) {
+  .note-tool { width: 26px; }
   .note-history { display: none; }
   .note-style { min-width: 0; }
   .note-tool.is-wide { padding-inline: 6px; }
@@ -180,7 +181,6 @@
 @media (hover: none) { .note-shortcut-hint { display: none; } .note-callout-fold { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .note-prose [data-hide], .note-callout-fold svg, .note-callout-icon svg { transition: none !important; } .note-tool:active { transform: none !important; } }
 html.is-phone .note-callout-title { font-size: 16px; }
-html.is-phone .note-format-bar button.is-caret { min-width: 24px; }
 .note-editor .note-prose ::selection { background: #a9cbfb; color: inherit; }
 .dark .note-editor .note-prose ::selection { background: #2f5186; color: inherit; }
 .note-title-input { field-sizing: content; }

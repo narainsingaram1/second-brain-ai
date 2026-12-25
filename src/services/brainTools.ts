@@ -47,6 +47,14 @@ const EDIT_TOOLS: OpenRouterTool[] = [
   fn("delete_task", "Permanently remove a task. Use ONLY when the user explicitly asks to delete or remove that specific task (not when it is done: use update_task status completed). The user can undo it from the app.", {
     taskId: d_("ID of the existing task."),
   }, ["taskId"]),
+  fn("create_note_from_link", "Save a web page or PDF link as a note: the app reads the page and stores its full text with the link, so don't retype it. Use when the user wants to save, clip or keep an article or link. For your own summary, use create_note instead.", {
+    url: d_("Full http(s) address."),
+    title: d_("Only to override the page's own title."),
+    comment: d_("The user's own words about it, if they gave any; goes above the page's text."),
+    folderId: s_,
+    workspaceId: d_("Puts the note in this workspace's notes folder."),
+    tags: { type: "array", items: s_ },
+  }, ["url"]),
   fn("update_note", "Edit an existing note: rename it, append text to the end, replace its whole body, move it to a folder, set its tags, or correct or delete the transcript of a recording made into it. Prefer appendContent for additions so existing text is preserved.", {
     noteId: d_("ID of the existing note (knowledge record)."),
     newTitle: s_,
@@ -158,6 +166,17 @@ const STUDY_TOOLS: OpenRouterTool[] = [
     deckId: d_("The course flashcard deck the cards belong to."),
     grades: { type: "array", minItems: 1, maxItems: 60, items: { type: "object", properties: { number: { type: "integer", minimum: 1, description: "Card number as in review_queue or the record." }, grade: { type: "string", enum: ["again", "hard", "good", "easy"] } }, required: ["number", "grade"], additionalProperties: false } },
   }, ["grades"]),
+  fn("create_note_explanation", "Record that the user explained a note back from memory in chat, after you compared their explanation with the note. Read the note first. Judge understanding, not wording. The gaps show up in their weak spots until they get them right.", {
+    noteId: s_,
+    explanation: d_("What the user said, in their own words."),
+    verdict: { type: "string", enum: ["solid", "partial", "shaky"], description: "solid: the central ideas are all right, no gaps. partial: main idea with gaps. shaky: main idea missing or wrong." },
+    solid: { type: "array", maxItems: 6, items: s_, description: "Ideas they explained correctly." },
+    gaps: { type: "array", maxItems: 4, items: { type: "object", properties: { missed: d_("What was missing or wrong."), correct: d_("What the note says."), question: d_("One question that would check it later.") }, required: ["missed", "correct", "question"], additionalProperties: false } },
+  }, ["noteId", "explanation", "verdict"]),
+  fn("create_weekly_synthesis", "Save the synthesis of the user's last seven days of notes as a note. Call week_digest first and write it from that: what the week was about, how the notes connect (including older ones), what is still unclear, what to do next. Under 450 words, no outside facts. It says what the pieces mean together, not a summary of each.", {
+    content: d_("Markdown with ## headings. Link every note you mention as [[knowledge:ID|Title]] using IDs from week_digest."),
+    title: d_("Only if the user wants a particular title."),
+  }, ["content"]),
   fn("create_quiz", "Create a practice quiz for a course from its materials. Read the relevant course documents first; multiple choice questions have 4 choices with one correct answerIndex; short answer questions have a model answer. Test the subject (apply, trace, predict output, compare), never course logistics like due dates or office hours. Write new scenarios rather than copying the material's own practice problems, and put code, tables or diagrams a question is about in its exhibit. Use when the user asks for a quiz, practice test or exam prep questions.", {
     courseId: d_("ID of the course."),
     title: s_,
@@ -659,6 +678,10 @@ import { findLocalFood, searchLocalFoods } from "../utils/foodDatabase";
 import { defaultTimeZone, MAX_ROUTINES, routineFields } from "../utils/routines";
 export { routineFields };
 import { followSubsectionRename, linkCourseToTasks, newCard, normalizeQuestion, removeCourse, studyOf, type Grade } from "../utils/study";
+import { normalizeExplanation, withExplanation } from "../utils/explain";
+import { weakSpots } from "../utils/weakSpots";
+import { synthesisNote, weekMaterial, type WeekNote } from "../utils/synthesis";
+import { captureNote } from "../utils/captureText";
 import { dueReviews, gradeCards, noteCards, withNoteCards, type ReviewItem } from "../utils/review";
 import { applyCategories, findCategory, normalizeGrading } from "../utils/grades";
 import { EVENT_KINDS, isValidTime, safeEventLink } from "../utils/events";
@@ -690,6 +713,8 @@ export const READ_TOOLS = [
     date: { type: "string", description: "Optional YYYY-MM-DD to evaluate as 'today'." },
   }),
   tool("review_queue", "Everything due for review today, in one list: questions made from notes, course flashcards, and LeetCode problems to revisit. Each has its answer and number. Use to quiz the user or to tell them what is due; never show an answer before they reply. Record results with review_cards (log_practice for problems).", { offset: cursorSchema }),
+  tool("weak_spots", "What the user keeps getting wrong, worst first: review questions they miss, gaps from explaining notes back, quiz questions missed, LeetCode topics that were hard. Use for what to study or practice next, or before quizzing them.", {}),
+  tool("week_digest", "The user's last seven days of notes with their text, older notes on the same subjects, their journal, and what they struggled with. Use to write a weekly synthesis or say what they learned this week.", {}),
   tool("nutrition_summary", "The user's daily and 7-day nutrition summary from the Health workspace's Nutrition tracker: calorie and macro totals vs targets (protein, carbs, net carbs, fat, fiber, sugar, sodium, water), meal-by-meal breakdown, key vitamins and minerals, and logging streak. Raw logs: query_records type nutrition_log.", {
     date: { type: "string", description: "Optional YYYY-MM-DD to evaluate (defaults to today)." },
   }),
@@ -955,6 +980,19 @@ export async function executeRead(name: string, args: any, state: BrainState, ke
         : { ...(item.kind === "note" ? { noteId: item.sourceId } : { deckId: item.sourceId }), from: item.sourceTitle, number: numberOf(item), question: item.card.front, answer: item.card.back, due: item.card.due }) },
       sources: page.filter((item, i) => page.findIndex(p => p.kind === item.kind && p.sourceId === item.sourceId) === i)
         .map(item => ({ id: item.sourceId, type: typeOf(item), title: item.kind === "problem" ? item.problem.title : item.sourceTitle, snippet: "Due for review" })) };
+  }
+  if (name === "weak_spots") {
+    const spots = weakSpots(state).slice(0, 10);
+    const typeOf = { note: "knowledge", deck: "deck", quiz: "quiz", topic: "tracker" } as const;
+    return { output: { weakSpots: spots.map(s => ({ type: typeOf[s.kind], id: s.sourceId, title: s.title, reason: s.reason, points: s.points.slice(0, 8) })) },
+      sources: spots.map(s => ({ id: s.sourceId, type: typeOf[s.kind], title: s.title, snippet: s.reason })) };
+  }
+  if (name === "week_digest") {
+    const week = weekMaterial(state), clipped = (n: WeekNote, max: number) => ({ id: n.id, title: n.title, date: n.date, text: n.text.slice(0, max) });
+    const each = Math.max(700, Math.floor(30_000 / Math.max(1, week.notes.length)));
+    return { output: { from: week.from, to: week.to, notes: week.notes.map(n => clipped(n, each)), olderRelatedNotes: week.older.map(n => clipped(n, 800)), journal: week.journal, struggles: week.struggles,
+      alreadyWritten: state.knowledgeItems.filter(n => n.synthesis && n.synthesis.to >= week.from).map(n => ({ id: n.id, title: n.title || n.subject, to: n.synthesis!.to })) },
+      sources: [...week.notes, ...week.older].map(n => ({ id: n.id, type: "knowledge" as const, title: n.title, snippet: n.text.slice(0, 160) })) };
   }
   if (name === "search_memories") return { output: await readMemories(state, args, key, signal, ctx), sources: [] };
   if (name === "search_conversations") return { output: searchConversations(state,args.query,args.offset || 0), sources: [] };
@@ -1238,6 +1276,11 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       return { type: "knowledge", action: name, record: { id, title: args.title, subject: args.title, content: args.content, summary: args.content.slice(0, 180), folderId,
         tags: args.tags || [], status: "Synthesized", startDate: today, endDate: today, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() } };
     }
+    case "create_note_from_link": {
+      if (typeof args.pageText !== "string" || !args.pageText.trim()) throw new Error("The page's text hasn't been read. Call create_note_from_link on its own, not inside a batch.");
+      return { type: "knowledge", action: name, record: captureNote({ title: args.pageTitle || "", text: args.pageText, url: args.url, kind: "web", truncated: !!args.pageTruncated },
+        { id, title: args.title, comment: args.comment, folderId: noteFolderArg(state, args.folderId, args.workspaceId), tags: args.tags }) };
+    }
     case "create_event": {
       const kind = args.kind || "event";
       if (!EVENT_KINDS.some(k => k.id === kind)) throw new Error("Unknown event kind.");
@@ -1506,6 +1549,21 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       const cards = source.kind === "note" ? noteCards(before) : (before as FlashcardDeck).cards;
       const grades = new Map((args.grades as Array<{ number: number; grade: Grade }>).map(g => [cardNumbered(cards, g.number).id, g.grade]));
       return { type: source.kind === "note" ? "knowledge" : "deck", action: name, expected: before, record: find(gradeCards(state, source, grades)) };
+    }
+    case "create_note_explanation": {
+      const note = findIn(state.knowledgeItems, args.noteId, "Note");
+      const explanation = normalizeExplanation({ text: args.explanation, verdict: args.verdict, solid: args.solid, gaps: args.gaps });
+      if (!explanation) throw new Error("Give the user's explanation in their own words.");
+      return { type: "knowledge", action: name, expected: note, record: withExplanation(note, explanation) };
+    }
+    case "create_weekly_synthesis": {
+      const { from, to } = weekMaterial(state);
+      if (!args.content.trim()) throw new Error("Write the synthesis first.");
+      // Only links to notes that exist: a made-up one would look like something the user wrote.
+      const known = new Set(state.knowledgeItems.map(n => n.id));
+      const bad = [...args.content.matchAll(/\[\[knowledge:([^|\]\s]+)\|/g)].map((m: RegExpMatchArray) => m[1]).filter((noteId: string) => !known.has(noteId));
+      if (bad.length) throw new Error(`No note has the ID ${bad[0]}. Use the IDs from week_digest.`);
+      return { type: "knowledge", action: name, record: synthesisNote(args.content.trim(), { from, to }, { id, title: args.title }) };
     }
     case "create_quiz": {
       const study = studyOf(state);
