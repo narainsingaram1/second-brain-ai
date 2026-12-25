@@ -1,0 +1,61 @@
+/* "Learn this" on notes and the daily review on Home. Builds on workspaces.css dialogs and tokens. */
+.learn-overlay { z-index: 120; } /* Above a full-screen note. */
+.learn-dialog { max-width: 620px; }
+.learn-row { display: flex; flex-direction: column; gap: 6px; }
+.learn-row + .learn-row { padding-top: 16px; border-top: 1px solid var(--workspace-line); }
+.learn-row-head { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; }
+.learn-row-head small { flex: 1; font-size: 12px; font-weight: 400; color: var(--workspace-muted); }
+.learn-dialog .learn-row textarea { min-height: 44px; line-height: 1.5; field-sizing: content; max-height: 220px; }
+.learn-status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--workspace-muted); }
+.learn-error { font-size: 13px; line-height: 1.5; color: var(--workspace-danger); }
+.learn-add { display: flex; flex-wrap: wrap; gap: 8px; }
+.learn-hint { margin-right: auto; align-self: center; font-size: 12px; color: var(--workspace-muted); }
+
+.daily-review {
+  display: flex; align-items: center; gap: 12px; width: 100%; max-width: 480px; margin: 24px auto 0; padding: 12px 14px; text-align: left;
+  border: 1px solid var(--workspace-line); border-radius: 12px; background: var(--workspace-panel); color: var(--workspace-ink);
+}
+button.daily-review { transition: background 150ms; }
+button.daily-review:hover { background: var(--workspace-hover); }
+.daily-review > svg { flex-shrink: 0; color: var(--workspace-muted); }
+.daily-review > span:not(.daily-review-go) { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.daily-review strong { font-size: 14px; font-weight: 500; }
+.daily-review small { font-size: 13px; color: var(--workspace-muted); }
+.daily-review-go { display: flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 500; }
+.daily-review.is-clear { background: none; }
+
+/* The dialog is drawn outside .ws-root, where the --ws-* colors live. */
+.review-session { max-width: 640px; padding: 18px 22px 16px; gap: 14px; --again: #b54a6c; --hard: #a8701c; --good: #2f8a57; --easy: #2f55d4; }
+.dark .review-session { --again: #e58aa6; --hard: #e0a85a; --good: #4cc38a; --easy: #8fa8ef; }
+.review-top { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--workspace-muted); }
+.review-top strong { flex: 1; font-size: 14px; font-weight: 500; color: var(--workspace-ink); }
+.review-progress { height: 3px; flex-shrink: 0; border-radius: 3px; overflow: hidden; background: var(--workspace-raised); }
+.review-progress span { display: block; height: 100%; background: var(--workspace-accent-strong); transition: width 0.25s; }
+.review-stage { min-height: 240px; display: flex; overflow-y: auto; outline: none; }
+.review-question, .review-done { width: 100%; margin: auto 0; padding: 12px 0; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.review-question > small { font-size: 12px; color: var(--workspace-muted); }
+.review-question > strong { width: 100%; font-size: 19px; font-weight: 500; line-height: 1.45; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.ws-dialog .review-question > p, .ws-dialog .review-done p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--workspace-muted); }
+.review-answer { width: 100%; padding-top: 14px; border-top: 1px solid var(--workspace-line); font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
+.review-done { align-items: center; text-align: center; }
+.review-done h2 { font-size: 18px; font-weight: 500; }
+.review-actions { display: flex; justify-content: center; gap: 8px; }
+.review-grade {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 9px 6px; border-radius: 10px;
+  color: var(--grade); background: color-mix(in srgb, var(--grade) 12%, transparent);
+}
+.review-grade:hover { background: color-mix(in srgb, var(--grade) 20%, transparent); }
+.review-grade strong { font-size: 14px; font-weight: 500; }
+.review-grade small { font-size: 12px; opacity: 0.8; }
+.review-grade.is-again { --grade: var(--again); }
+.review-grade.is-hard { --grade: var(--hard); }
+.review-grade.is-good { --grade: var(--good); }
+.review-grade.is-easy { --grade: var(--easy); }
+.review-links { display: flex; justify-content: space-between; }
+.review-links button { padding: 4px 0; font-size: 13px; color: var(--workspace-muted); }
+.review-links button:hover { color: var(--workspace-ink); }
+@media (max-width: 640px) {
+  .review-session { padding: 14px 16px; }
+  .review-stage { min-height: 200px; }
+  .review-grade { min-height: 48px; }
+}

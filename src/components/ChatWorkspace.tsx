@@ -14,12 +14,15 @@ import { useConversationStarters } from "../hooks/useConversationStarters";
 import type { StarterKind } from "../services/chatSuggestions";
 import { ChatComposer, type ChatComposerHandle } from "./ChatComposer";
 import { IrisOrb } from "./IrisOrb";
+import { DailyReview } from "./review/DailyReview";
 
 interface ChatWorkspaceProps {
   conversation: BrainConversation;
   state?: BrainState | null;
   messages: AIMessage[];
   onSaveNote?: (note: KnowledgeItem) => void;
+  /** Saves reviews done from the welcome screen. Without it, the daily review is not shown. */
+  onChange?: (update: (state: BrainState) => BrainState) => void;
   onOpenSettings?: () => void;
   voiceOpen: boolean;
   onOpenVoice: () => void;
@@ -27,7 +30,7 @@ interface ChatWorkspaceProps {
 }
 const MESSAGE_PAGE_SIZE = 40;
 const STARTER_ICONS: Record<StarterKind, LucideIcon> = { task: CheckSquare, class: GraduationCap, career: Briefcase, habit: Flame, calendar: CalendarDays, email: Mail, idea: Lightbulb };
-export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, state, messages, onSaveNote, onOpenSettings, voiceOpen, onOpenVoice, externalError }: ChatWorkspaceProps) {
+export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, state, messages, onSaveNote, onChange, onOpenSettings, voiceOpen, onOpenVoice, externalError }: ChatWorkspaceProps) {
   const [error, setError] = useState("");
   useEffect(() => { setError(externalError || ""); }, [externalError]);
   const [showJump, setShowJump] = useState(false);
@@ -323,6 +326,7 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
               <IrisOrb phase="idle" level={0} paused={voiceOpen} onClick={onOpenVoice} label="Open Iris voice mode" />
             </div>
             <h1>How can I help?</h1>
+            {state && onChange && <DailyReview state={state} onChange={onChange} />}
             <section className="chat-starters" aria-label="Conversation starters">
               <div className="chat-suggestions" key={starters.map(s => s.title).join("|")}>{starters.map((starter, index) => {
                 const Icon = STARTER_ICONS[starter.kind];

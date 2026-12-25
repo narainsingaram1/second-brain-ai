@@ -12,7 +12,8 @@ import type { OpenRouterTool } from "./openrouter";
 export const TOOL_AREAS = {
   career: ["create_tracker_item", "update_tracker_item", "delete_tracker_item", "log_practice", "list_resume_versions"],
   study: ["create_course", "update_course", "delete_course", "set_course_grading", "record_grade", "create_flashcard_deck",
-    "update_flashcard_deck", "delete_flashcard_deck", "create_quiz", "update_quiz", "delete_quiz"],
+    "update_flashcard_deck", "delete_flashcard_deck", "create_quiz", "update_quiz", "delete_quiz",
+    "review_queue", "create_note_cards", "update_note_cards", "delete_note_cards", "review_cards"],
   health: ["health_summary", "body_summary", "nutrition_summary", "search_foods", "log_health_day", "update_health_day", "delete_health_day", "update_health_profile", "training_summary", "search_exercises",
     "log_workout", "update_workout", "delete_workout", "create_workout_plan", "update_workout_plan", "delete_workout_plan",
     "log_progress_photo", "update_progress_photo", "delete_progress_photo",
@@ -30,7 +31,7 @@ export const toolArea = (name: string): ToolArea | undefined => AREA_OF.get(name
 /** Words that mean a message is about an area. Generous on purpose: an extra area costs a little, a missing one a round. */
 const AREA_WORDS: Record<ToolArea, RegExp> = {
   career: /\b(appl(y|ied|ying|ication|ications)|jobs?|intern(s|ship|ships)?|recruit\w*|interview\w*|offers?|r[eé]sum[eé]s?|cv|cover letter|leetcode|neetcode|hackerrank|practice problems?|coding problems?|solved|career|tracker|onsite|online assessment|oa|referral|rejected|rejection|hiring|company|companies)\b/i,
-  study: /\b(courses?|class(es)?|lectures?|syllabus|exams?|midterms?|finals?|quiz(zes)?|flash ?cards?|decks?|study|studying|grades?|grading|gpa|homework|hw|professor|prof|semester|scored?|got \d+)\b/i,
+  study: /\b(courses?|class(es)?|lectures?|syllabus|exams?|midterms?|finals?|quiz(zes)?|flash ?cards?|decks?|study|studying|learn(ing|ed)?|memori[sz]e|remember|recall|test me|review(s|ing)?|grades?|grading|gpa|homework|hw|professor|prof|semester|scored?|got \d+)\b/i,
   health: /\b(sleep|slept|asleep|naps?|steps|workouts?|exercis\w*|running|ran|gym|lift\w*|heart rate|hrv|bench\w*|squat\w*|deadlift\w*|\d+ ?reps|\d+ ?x ?\d+|sets? of \d+|(push|pull|leg|arm|chest|back) day|ppl|(training|workout) (split|plan|log)|cardio|muscles?|bulk\w*|cut(ting)?|recomp\w*|plateau\w*|personal records?|1rm|one rep max|dumbbells?|barbells?|pull-?ups?|push-?ups?|resting hr|recovery|recovered|weigh\w*|health|tired|exhausted|vo2|calories|kcal|apple (watch|health)|training|strain|progress photos?|physique|body ?fat|measurements?|waist|chest|bicep|thigh|hip|lean mass|scale|weigh-?ins?|before and after|nutrition|macros?|protein|carbs?|carbohydrates?|fats?|fiber|sodium|sugar|vitamins?|minerals?|breakfast|lunch|dinner|snacks?|ate|eat(ing)?|foods?|meals?|diet|tdee)\b/i,
   organize: /\b(workspaces?|sections?|subsections?|folders?|rename|reorgani[sz]e|organi[sz]e|categor(y|ies))\b/i,
   routines: /\b(routines?|automat\w*|recurring|daily|weekly|monthly|every (day|morning|evening|night|week|month|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|each (day|morning|week)|on a schedule|schedule[ds]? (it|this)|remind me every)\b/i,
@@ -63,7 +64,7 @@ export function routeTools(catalog: OpenRouterTool[], areas: Set<ToolArea>): Ope
 
 const AREA_LABELS: Record<ToolArea, string> = {
   career: "career: job applications and coding practice in Career trackers, résumé versions",
-  study: "study: courses, grading and grades, flashcard decks, quizzes",
+  study: "study: courses, grading and grades, flashcard decks, quizzes, review questions on notes and the daily review",
   health: "health: the health summary, nutrition tracker (logging meals, calories, macros, micronutrients, custom foods, nutrition goals), body weight and progress photos, logging and correcting health days, health targets, workouts and training plans, the exercise library",
   organize: "organize: workspaces, task sections and subsections, note folders",
   routines: "routines: work you do on your own on a schedule (create, change, pause, delete)",

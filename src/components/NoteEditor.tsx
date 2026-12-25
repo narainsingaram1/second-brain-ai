@@ -26,6 +26,9 @@ import {
   type UnlinkedMentionHit,
 } from "../utils/noteLinks";
 import { navigateToRecord } from "../utils/recordNavigation";
+import { mergeNoteCards, noteCards, withNoteCards } from "../utils/review";
+import { noteMaterial } from "../services/studyAI";
+const LearnDialog = lazy(() => import("./review/LearnDialog").then(module => ({ default: module.LearnDialog })));
 const NoteRichText = lazy(() => import("./NoteRichText").then(module => ({ default: module.NoteRichText })));
 import {
   ArrowLeft,
@@ -53,6 +56,7 @@ import {
   Sparkles,
   ChevronDown,
   MoreHorizontal,
+  GraduationCap,
 } from "lucide-react";
 
 interface NoteEditorProps {
@@ -146,6 +150,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   const [isAILoading, setIsAILoading] = useState(false);
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [learnOpen, setLearnOpen] = useState(false);
+  const learnCards = useMemo(() => noteCards(note), [note.cards]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!aiMenuOpen && !mathMenuOpen) return;
     const close = (event: Event) => {
@@ -735,6 +741,13 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             <span>{session?.status === "recording" ? "Recording" : session ? "Paused" : "Record"}</span>
           </button>
 
+          <button type="button" onClick={() => { flushSave(); setLearnOpen(true); }} disabled={generating}
+            className="note-bar-btn has-label" title="Learn this: turn the note into questions for your daily review">
+            <GraduationCap size={15} />
+            <span>Learn</span>
+            {learnCards.length > 0 && <em>{learnCards.length}</em>}
+          </button>
+
           <div className="relative" data-note-menu>
             <button type="button" onClick={() => { setAiMenuOpen(!aiMenuOpen); setMathMenuOpen(false); }} disabled={isAILoading}
               aria-expanded={aiMenuOpen} className="note-bar-btn has-label is-ai" title="AI writing tools">
@@ -1012,5 +1025,26 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       </div>
     </div>
   );
-  return <><div ref={inlineHostRef} />{portalHost ? createPortal(editorView, portalHost) : editorView}</>;
+  return <>
+    <div ref={inlineHostRef} />
+    {portalHost ? createPortal(editorView, portalHost) : editorView}
+    {learnOpen && (
+      <Suspense fallback={null}>
+        <LearnDialog
+          title={title || "Untitled"}
+          material={() => noteMaterial(currentContent(), noteRef.current.transcript)}
+          cards={learnCards}
+          apiKey={openRouterKey}
+          model={selectedModel}
+          onSave={(opened, edited) => {
+            flushSave();
+            // The flushed text is on its way through app state, so carry the editor's own copy with the questions.
+            onSave(withNoteCards({ ...noteRef.current, title: title.trim() || "Untitled", subject: title.trim() || "Untitled", content: currentContent() },
+              mergeNoteCards(noteCards(noteRef.current), opened, edited)));
+          }}
+          onClose={() => setLearnOpen(false)}
+        />
+      </Suspense>
+    )}
+  </>;
 };

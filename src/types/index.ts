@@ -581,6 +581,8 @@ export interface KnowledgeItem {
   recording?: NoteRecordingInfo;
   /** Editable vector whiteboards embedded in this note, keyed by boardId (`wb-...`). */
   whiteboards?: Record<string, WhiteboardScene>;
+  /** Review questions made from this note ("Learn this"). They come back in the daily review when due. */
+  cards?: Flashcard[];
 }
 
 export type WhiteboardBackground = 'blank' | 'dots' | 'grid' | 'lined';

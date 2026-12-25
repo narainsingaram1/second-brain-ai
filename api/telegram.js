@@ -609,12 +609,12 @@ var init_providerTransport = __esmMin((() => {
 /** Reads an OpenAI-style `usage` object (OpenRouter adds `cost` in dollars). Undefined when there is nothing usable. */
 function readUsage(raw) {
 	if (!raw || typeof raw !== "object") return void 0;
-	const input = num$1(raw.prompt_tokens) ?? num$1(raw.input_tokens);
-	const output = num$1(raw.completion_tokens) ?? num$1(raw.output_tokens);
+	const input = num$2(raw.prompt_tokens) ?? num$2(raw.input_tokens);
+	const output = num$2(raw.completion_tokens) ?? num$2(raw.output_tokens);
 	if (input === void 0 && output === void 0) return void 0;
-	const cached = num$1(raw.prompt_tokens_details?.cached_tokens) ?? num$1(raw.input_tokens_details?.cached_tokens);
-	const reasoning = num$1(raw.completion_tokens_details?.reasoning_tokens) ?? num$1(raw.output_tokens_details?.reasoning_tokens);
-	const cost = num$1(raw.cost) ?? num$1(raw.total_cost);
+	const cached = num$2(raw.prompt_tokens_details?.cached_tokens) ?? num$2(raw.input_tokens_details?.cached_tokens);
+	const reasoning = num$2(raw.completion_tokens_details?.reasoning_tokens) ?? num$2(raw.output_tokens_details?.reasoning_tokens);
+	const cost = num$2(raw.cost) ?? num$2(raw.total_cost);
 	return {
 		inputTokens: input ?? 0,
 		outputTokens: output ?? 0,
@@ -623,9 +623,9 @@ function readUsage(raw) {
 		...cost !== void 0 ? { cost } : {}
 	};
 }
-var num$1, UsageMeter;
+var num$2, UsageMeter;
 var init_usage = __esmMin((() => {
-	num$1 = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : void 0;
+	num$2 = (v) => typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : void 0;
 	UsageMeter = class {
 		model;
 		started = Date.now();
@@ -2546,6 +2546,22 @@ const emptyStudy = () => ({
 const studyOf = (state) => state.study || emptyStudy();
 const ACADEMIC_SECTION = "Academic";
 const str$1 = (value, max = 2e3) => typeof value === "string" ? value.trim().slice(0, max) : "";
+const num$1 = (value, fallback) => Number.isFinite(value) ? Number(value) : fallback;
+/** Valid flashcards only, with every scheduling field in range. */
+function normalizeCards(value, today = getLocalDateString()) {
+	const seen = /* @__PURE__ */ new Set();
+	return (Array.isArray(value) ? value : []).filter((c) => c && typeof c.id === "string" && str$1(c.front) && str$1(c.back) && !seen.has(c.id) && !!seen.add(c.id)).map((c) => ({
+		id: c.id,
+		front: str$1(c.front),
+		back: str$1(c.back),
+		...typeof c.sourceDocId === "string" ? { sourceDocId: c.sourceDocId } : {},
+		due: /^\d{4}-\d{2}-\d{2}$/.test(c.due) ? c.due : today,
+		interval: Math.max(0, num$1(c.interval, 0)),
+		ease: Math.min(3, Math.max(1.3, num$1(c.ease, 2.5))),
+		reps: Math.max(0, num$1(c.reps, 0)),
+		lapses: Math.max(0, num$1(c.lapses, 0))
+	}));
+}
 const CODE_LANGS = /^(c|h|cpp|c\+\+|java|python|py|js|javascript|ts|typescript|asm|lc3|lc-3|assembly|bash|sh|sql|rust|go|kotlin|swift|ruby|text|plaintext)$/i;
 /**
 * Models sometimes drop the fence around exhibit code (sending "c\nprintf(...)"), which then shows as loose text.
@@ -2603,6 +2619,31 @@ function newCard(front, back, sourceDocId, today = getLocalDateString()) {
 		ease: 2.5,
 		reps: 0,
 		lapses: 0
+	};
+}
+function addDays$5(date, days) {
+	const next = new Date(date);
+	next.setDate(next.getDate() + days);
+	return getLocalDateString(next);
+}
+/** SM-2 variant: "again" resets the card to tomorrow; later intervals grow with the card's ease. */
+function reviewCard(card, grade, now = /* @__PURE__ */ new Date()) {
+	if (grade === "again") return {
+		...card,
+		reps: 0,
+		lapses: card.lapses + 1,
+		interval: 1,
+		ease: Math.max(1.3, card.ease - .2),
+		due: addDays$5(now, 1)
+	};
+	const ease = Math.min(3, Math.max(1.3, card.ease + (grade === "hard" ? -.15 : grade === "easy" ? .15 : 0)));
+	const interval = card.reps === 0 ? grade === "easy" ? 4 : grade === "hard" ? 1 : 2 : card.reps === 1 ? grade === "easy" ? 7 : grade === "hard" ? 3 : 5 : Math.max(card.interval + 1, Math.round(card.interval * (grade === "hard" ? 1.2 : grade === "easy" ? ease * 1.3 : ease)));
+	return {
+		...card,
+		reps: card.reps + 1,
+		interval,
+		ease,
+		due: addDays$5(now, interval)
 	};
 }
 const dueCards = (deck, today = getLocalDateString()) => deck.cards.filter((c) => c.due <= today);
@@ -8405,6 +8446,395 @@ const eventSortKey = (e) => `${e.date} ${e.startTime || "00:00-"}`;
 const sortEvents = (events) => [...events].sort((a, b) => eventSortKey(a).localeCompare(eventSortKey(b)));
 /** Tasks without a time sort after timed ones on the same day (due "by end of day"). */
 const taskSortKey = (t) => `${t.dueDate} ${t.dueTime || "24:00"}`;
+// src/utils/noteFolders.ts
+/**
+* Note folders form a tree (parentId). Every workspace owns one top-level folder, linked by workspaceId,
+* whose name and color follow the workspace. That folder is what the workspace's Notes tab shows.
+*/
+const WORKSPACE_FOLDER_PREFIX = "folder-ws-";
+const workspaceFolderId = (workspaceId) => `${WORKSPACE_FOLDER_PREFIX}${workspaceId}`;
+const workspaceNoteId = (workspaceId) => `note-ws-${workspaceId}`;
+const FOLDER_COLOR = {
+	purple: "purple",
+	blue: "blue",
+	green: "emerald",
+	amber: "amber",
+	rose: "rose"
+};
+const workspaceFolderColor = (color) => FOLDER_COLOR[color] || "blue";
+/** The folder a workspace owns, if it exists. */
+const folderOfWorkspace = (folders, workspaceId) => folders.find((f) => f.workspaceId === workspaceId);
+/** True when `id` is `ancestorId` or sits somewhere inside it. */
+function isWithin(folders, id, ancestorId) {
+	const seen = /* @__PURE__ */ new Set();
+	for (let p = id; p && !seen.has(p); p = folders.find((f) => f.id === p)?.parentId || null) {
+		if (p === ancestorId) return true;
+		seen.add(p);
+	}
+	return false;
+}
+/** Why a folder can't move under `parentId`, or null when it can. */
+function folderMoveBlocked(folders, folderId, parentId) {
+	const folder = folders.find((f) => f.id === folderId);
+	if (!folder) return "Folder not found.";
+	if (folder.workspaceId) return "A workspace's folder stays at the top level.";
+	if (parentId && !folders.some((f) => f.id === parentId)) return "Folder not found.";
+	if (parentId && isWithin(folders, parentId, folderId)) return "A folder can't be moved inside itself.";
+	return null;
+}
+/** Deletes a folder without losing anything: its notes and subfolders move up a level. */
+function removeFolder(state, folderId) {
+	const folders = state.noteFolders || [];
+	const folder = folders.find((f) => f.id === folderId);
+	if (!folder) return state;
+	const parent = folder.parentId || null;
+	return {
+		...state,
+		knowledgeItems: state.knowledgeItems.map((n) => n.folderId === folderId ? {
+			...n,
+			folderId: parent
+		} : n),
+		noteFolders: folders.filter((f) => f.id !== folderId).map((f) => f.parentId === folderId ? {
+			...f,
+			parentId: parent
+		} : f)
+	};
+}
+/** When a workspace goes away its folder becomes an ordinary folder, so no notes are lost. */
+function unlinkWorkspaceFolder(folders, workspaceId) {
+	if (!folders?.some((f) => f.workspaceId === workspaceId)) return folders;
+	return folders.map((f) => {
+		if (f.workspaceId !== workspaceId) return f;
+		const { workspaceId: _, ...rest } = f;
+		return rest;
+	});
+}
+function folderFor(workspace, existing, now) {
+	return {
+		...existing,
+		id: existing?.id || workspaceFolderId(workspace.id),
+		name: workspace.name,
+		parentId: null,
+		color: workspaceFolderColor(workspace.color),
+		workspaceId: workspace.id,
+		createdAt: existing?.createdAt || now,
+		updatedAt: existing?.updatedAt || now
+	};
+}
+/**
+* Gives every workspace its folder and keeps the folder's name and color in step with it. Older workspaces kept
+* their notes as one block of text; that text moves into a note inside the folder once. Returns the same state
+* object when nothing needed to change.
+*/
+function syncWorkspaceFolders(state) {
+	const workspaces = state.workspaces || [];
+	let folders = state.noteFolders || [];
+	let notes = state.knowledgeItems || [];
+	let nextWorkspaces = workspaces;
+	let changed = false;
+	const now = (/* @__PURE__ */ new Date()).toISOString();
+	const live = new Set(workspaces.map((w) => w.id));
+	if (folders.some((f) => f.workspaceId && !live.has(f.workspaceId))) {
+		folders = folders.map((f) => {
+			if (!f.workspaceId || live.has(f.workspaceId)) return f;
+			const { workspaceId: _, ...rest } = f;
+			return rest;
+		});
+		changed = true;
+	}
+	for (const workspace of workspaces) {
+		const existing = folderOfWorkspace(folders, workspace.id);
+		const wanted = folderFor(workspace, existing, now);
+		if (!existing) {
+			folders = [...folders, wanted];
+			changed = true;
+		} else if (existing.name !== wanted.name || existing.color !== wanted.color || existing.parentId !== null) {
+			folders = folders.map((f) => f.id === existing.id ? {
+				...wanted,
+				updatedAt: now
+			} : f);
+			changed = true;
+		}
+		const legacy = (workspace.notes || "").trim();
+		if (legacy) {
+			const noteId = workspaceNoteId(workspace.id);
+			const prior = notes.find((n) => n.id === noteId);
+			const today = now.slice(0, 10);
+			const note = prior ? {
+				...prior,
+				content: [prior.content?.trimEnd(), legacy].filter(Boolean).join("\n\n"),
+				updatedAt: now
+			} : {
+				id: noteId,
+				title: `${workspace.name} notes`,
+				subject: `${workspace.name} notes`,
+				content: legacy,
+				summary: legacy.slice(0, 180),
+				folderId: wanted.id,
+				status: "Synthesized",
+				startDate: today,
+				endDate: today,
+				domain: workspace.name,
+				tags: [],
+				pinned: true,
+				favorite: false,
+				createdAt: now,
+				updatedAt: now
+			};
+			notes = prior ? notes.map((n) => n.id === noteId ? note : n) : [note, ...notes];
+			nextWorkspaces = nextWorkspaces.map((w) => w.id === workspace.id ? {
+				...w,
+				notes: ""
+			} : w);
+			changed = true;
+		}
+	}
+	return changed ? {
+		...state,
+		noteFolders: folders,
+		knowledgeItems: notes,
+		workspaces: nextWorkspaces
+	} : state;
+}
+// src/utils/workspaces.ts
+init_habitStreaks();
+const DEFAULT_REVIEW_SETTINGS = {
+	againDays: 1,
+	hardDays: 3,
+	goodDays: 7,
+	easyDays: 14
+};
+const REVIEW_CONFIDENCE_OPTIONS = [
+	{
+		id: "again",
+		label: "Struggled",
+		hint: "Couldn't solve cleanly",
+		key: "againDays"
+	},
+	{
+		id: "hard",
+		label: "Needed help",
+		hint: "Used a hint or solution",
+		key: "hardDays"
+	},
+	{
+		id: "good",
+		label: "Solid",
+		hint: "Solved with minor friction",
+		key: "goodDays"
+	},
+	{
+		id: "easy",
+		label: "Confident",
+		hint: "Fast and effortless",
+		key: "easyDays"
+	}
+];
+function clampReviewDays(value, fallback) {
+	const num = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
+	if (!Number.isFinite(num)) return fallback;
+	const rounded = Math.round(num);
+	if (rounded < 1) return fallback !== void 0 ? fallback : void 0;
+	return Math.min(365, rounded);
+}
+function normalizeReviewSettings(value) {
+	if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
+	const input = value;
+	const byDiffRaw = input.byDifficulty && typeof input.byDifficulty === "object" && !Array.isArray(input.byDifficulty) ? input.byDifficulty : void 0;
+	const byDifficulty = {};
+	if (byDiffRaw) {
+		const easy = clampReviewDays(byDiffRaw.Easy);
+		const medium = clampReviewDays(byDiffRaw.Medium);
+		const hard = clampReviewDays(byDiffRaw.Hard);
+		if (easy) byDifficulty.Easy = easy;
+		if (medium) byDifficulty.Medium = medium;
+		if (hard) byDifficulty.Hard = hard;
+	}
+	return {
+		againDays: clampReviewDays(input.againDays, DEFAULT_REVIEW_SETTINGS.againDays),
+		hardDays: clampReviewDays(input.hardDays, DEFAULT_REVIEW_SETTINGS.hardDays),
+		goodDays: clampReviewDays(input.goodDays, DEFAULT_REVIEW_SETTINGS.goodDays),
+		easyDays: clampReviewDays(input.easyDays, DEFAULT_REVIEW_SETTINGS.easyDays),
+		...Object.keys(byDifficulty).length ? { byDifficulty } : {}
+	};
+}
+function reviewDaysForConfidence(confidence, settings) {
+	const resolved = normalizeReviewSettings(settings) || DEFAULT_REVIEW_SETTINGS;
+	const opt = REVIEW_CONFIDENCE_OPTIONS.find((o) => o.id === confidence);
+	return opt ? resolved[opt.key] : resolved.goodDays;
+}
+/** Resolves default revisit interval: problem custom interval > workspace difficulty default > workspace Solid preset > 7 days. */
+function defaultReviewDays(item, settings) {
+	const custom = clampReviewDays(item.fields?.reviewIntervalDays);
+	if (custom) return custom;
+	const resolved = normalizeReviewSettings(settings) || DEFAULT_REVIEW_SETTINGS;
+	const difficulty = typeof item.fields?.difficulty === "string" ? item.fields.difficulty : "";
+	if (difficulty === "Easy" || difficulty === "Medium" || difficulty === "Hard") {
+		const diffDays = resolved.byDifficulty?.[difficulty];
+		if (diffDays) return diffDays;
+	}
+	return resolved.goodDays;
+}
+function addLocalDays(date, days) {
+	const next = new Date(date);
+	next.setDate(next.getDate() + days);
+	return getLocalDateString(next);
+}
+const WORKSPACE_COLORS = [
+	"purple",
+	"blue",
+	"green",
+	"amber",
+	"rose"
+];
+const PROBLEM_STAGES = [
+	{
+		id: "not_started",
+		label: "To do"
+	},
+	{
+		id: "in_progress",
+		label: "Attempting"
+	},
+	{
+		id: "done",
+		label: "Solved"
+	},
+	{
+		id: "review",
+		label: "Revisit"
+	}
+];
+const APPLICATION_STAGES = [
+	{
+		id: "not_started",
+		label: "Wishlist"
+	},
+	{
+		id: "applied",
+		label: "Applied"
+	},
+	{
+		id: "screening",
+		label: "Screening"
+	},
+	{
+		id: "onsite",
+		label: "Interview"
+	},
+	{
+		id: "offer",
+		label: "Offer"
+	},
+	{
+		id: "rejected",
+		label: "Closed"
+	}
+];
+function removeWorkspace(state, id) {
+	return {
+		...state,
+		...state.study ? { study: removeWorkspaceCourses(state.study, id).study } : {},
+		workspaces: (state.workspaces || []).filter((workspace) => workspace.id !== id),
+		...state.noteFolders ? { noteFolders: unlinkWorkspaceFolder(state.noteFolders, id) } : {},
+		trackerItems: (state.trackerItems || []).filter((item) => (item.workspaceId || "workspace-career") !== id)
+	};
+}
+function field(item, key) {
+	const value = item.fields[key];
+	return typeof value === "string" || typeof value === "number" ? String(value) : "";
+}
+function safeTrackerUrl(value) {
+	if (!value) return void 0;
+	try {
+		const url = new URL(value);
+		return ["https:", "http:"].includes(url.protocol) ? url.href : void 0;
+	} catch {
+		return;
+	}
+}
+function logSolve(item, date = /* @__PURE__ */ new Date(), options) {
+	const today = getLocalDateString(date);
+	const explicitDate = options?.nextReview && /^\d{4}-\d{2}-\d{2}$/.test(options.nextReview) ? options.nextReview : void 0;
+	const days = options?.reviewDays !== void 0 ? clampReviewDays(options.reviewDays, defaultReviewDays(item, options.settings)) : options?.confidence ? reviewDaysForConfidence(options.confidence, options.settings) : defaultReviewDays(item, options?.settings);
+	const nextReview = explicitDate || addLocalDays(date, days);
+	const fields = {
+		...item.fields,
+		lastPractice: today,
+		nextReview
+	};
+	if (options?.saveProblemInterval === null) delete fields.reviewIntervalDays;
+	else if (options?.saveProblemInterval !== void 0) {
+		const saved = clampReviewDays(options.saveProblemInterval);
+		if (saved) fields.reviewIntervalDays = saved;
+	}
+	return {
+		...item,
+		status: "done",
+		updatedAt: date.toISOString(),
+		history: {
+			...item.history,
+			[today]: Number(item.history[today] || 0) + 1
+		},
+		fields
+	};
+}
+// src/utils/review.ts
+init_habitStreaks();
+const noteCards = (note) => note.cards?.length ? normalizeCards(note.cards) : [];
+/** The same note with these questions; the field goes away when there are none. */
+function withNoteCards(note, cards) {
+	const { cards: _old, ...rest } = note;
+	return cards.length ? {
+		...rest,
+		cards
+	} : rest;
+}
+/** Everything due, oldest first, alternating between sources so topics mix. Problems take longest, so they come last. */
+function dueReviews(state, today = getLocalDateString()) {
+	const groups = [];
+	const add = (kind, sourceId, sourceTitle, cards) => {
+		const due = cards.filter((c) => c.due <= today).sort((a, b) => a.due.localeCompare(b.due));
+		if (due.length) groups.push(due.map((card) => ({
+			key: `${kind}:${sourceId}:${card.id}`,
+			kind,
+			sourceId,
+			sourceTitle,
+			card
+		})));
+	};
+	for (const note of state.knowledgeItems || []) if (note.cards?.length) add("note", note.id, note.title || note.subject, noteCards(note));
+	const study = studyOf(state);
+	for (const deck of study.decks) {
+		const course = study.courses.find((c) => c.id === deck.courseId);
+		add("deck", deck.id, course ? `${course.code || courseLabel(course)} · ${deck.title}` : deck.title, deck.cards);
+	}
+	const firstDue = (group) => group[0].kind === "problem" ? "" : group[0].card.due;
+	groups.sort((a, b) => firstDue(a).localeCompare(firstDue(b)));
+	const cards = [];
+	for (let i = 0; groups.some((g) => i < g.length); i++) for (const group of groups) if (group[i]) cards.push(group[i]);
+	const problems = (state.trackerItems || []).filter((t) => t.kind === "leetcode" && field(t, "nextReview") && field(t, "nextReview") <= today).sort((a, b) => field(a, "nextReview").localeCompare(field(b, "nextReview"))).map((problem) => ({
+		key: `problem:${problem.id}`,
+		kind: "problem",
+		sourceId: problem.id,
+		sourceTitle: "LeetCode",
+		problem
+	}));
+	return [...cards, ...problems];
+}
+/** Grades cards of one note or deck by card ID. A note's own "last edited" date doesn't move: only its schedule did. */
+function gradeCards(state, source, grades, now = /* @__PURE__ */ new Date()) {
+	const graded = (cards) => cards.map((c) => grades.has(c.id) ? reviewCard(c, grades.get(c.id), now) : c);
+	if (source.kind === "note") return {
+		...state,
+		knowledgeItems: state.knowledgeItems.map((n) => n.id === source.id ? withNoteCards(n, graded(noteCards(n))) : n)
+	};
+	return withStudy(state, (s) => ({ decks: s.decks.map((d) => d.id === source.id ? {
+		...d,
+		cards: graded(d.cards),
+		updatedAt: now.toISOString()
+	} : d) }));
+}
 // src/services/studyDocuments.ts
 /**
 * Extracted text of course documents, kept outside the synced snapshot.
@@ -8660,6 +9090,28 @@ const STUDY_TYPES = /* @__PURE__ */ new Set([
 	"deck",
 	"quiz"
 ]);
+const cardNotes = /* @__PURE__ */ new WeakMap();
+/** The note with its review questions numbered for the assistant, without scheduling internals. Same object when it has none. */
+function noteForAssistant(item) {
+	const base = noteWithoutImages(item);
+	if (!item.cards?.length) return base;
+	const cached = cardNotes.get(item);
+	if (cached && cached.base.content === base.content && cached.base.cards === item.cards && cached.base.title === base.title && cached.base.transcript === base.transcript) return cached.note;
+	const note = {
+		...base,
+		cards: noteCards(item).map((c, i) => ({
+			number: i + 1,
+			front: c.front,
+			back: c.back,
+			due: c.due
+		}))
+	};
+	cardNotes.set(item, {
+		base,
+		note
+	});
+	return note;
+}
 function records(state, type, ctx) {
 	const want = (t) => !type || type === t;
 	return [
@@ -8685,7 +9137,7 @@ function records(state, type, ctx) {
 			source: data
 		})),
 		...(want("knowledge") ? state.knowledgeItems : []).map((item) => {
-			const data = noteWithoutImages(item);
+			const data = noteForAssistant(item);
 			return {
 				type: "knowledge",
 				title: data.title || data.subject,
@@ -24454,156 +24906,6 @@ function trainingSummaryForAssistant(workouts, plans, days, today, unit, goalWei
 		recentSessions: recent
 	};
 }
-// src/utils/noteFolders.ts
-/**
-* Note folders form a tree (parentId). Every workspace owns one top-level folder, linked by workspaceId,
-* whose name and color follow the workspace. That folder is what the workspace's Notes tab shows.
-*/
-const WORKSPACE_FOLDER_PREFIX = "folder-ws-";
-const workspaceFolderId = (workspaceId) => `${WORKSPACE_FOLDER_PREFIX}${workspaceId}`;
-const workspaceNoteId = (workspaceId) => `note-ws-${workspaceId}`;
-const FOLDER_COLOR = {
-	purple: "purple",
-	blue: "blue",
-	green: "emerald",
-	amber: "amber",
-	rose: "rose"
-};
-const workspaceFolderColor = (color) => FOLDER_COLOR[color] || "blue";
-/** The folder a workspace owns, if it exists. */
-const folderOfWorkspace = (folders, workspaceId) => folders.find((f) => f.workspaceId === workspaceId);
-/** True when `id` is `ancestorId` or sits somewhere inside it. */
-function isWithin(folders, id, ancestorId) {
-	const seen = /* @__PURE__ */ new Set();
-	for (let p = id; p && !seen.has(p); p = folders.find((f) => f.id === p)?.parentId || null) {
-		if (p === ancestorId) return true;
-		seen.add(p);
-	}
-	return false;
-}
-/** Why a folder can't move under `parentId`, or null when it can. */
-function folderMoveBlocked(folders, folderId, parentId) {
-	const folder = folders.find((f) => f.id === folderId);
-	if (!folder) return "Folder not found.";
-	if (folder.workspaceId) return "A workspace's folder stays at the top level.";
-	if (parentId && !folders.some((f) => f.id === parentId)) return "Folder not found.";
-	if (parentId && isWithin(folders, parentId, folderId)) return "A folder can't be moved inside itself.";
-	return null;
-}
-/** Deletes a folder without losing anything: its notes and subfolders move up a level. */
-function removeFolder(state, folderId) {
-	const folders = state.noteFolders || [];
-	const folder = folders.find((f) => f.id === folderId);
-	if (!folder) return state;
-	const parent = folder.parentId || null;
-	return {
-		...state,
-		knowledgeItems: state.knowledgeItems.map((n) => n.folderId === folderId ? {
-			...n,
-			folderId: parent
-		} : n),
-		noteFolders: folders.filter((f) => f.id !== folderId).map((f) => f.parentId === folderId ? {
-			...f,
-			parentId: parent
-		} : f)
-	};
-}
-/** When a workspace goes away its folder becomes an ordinary folder, so no notes are lost. */
-function unlinkWorkspaceFolder(folders, workspaceId) {
-	if (!folders?.some((f) => f.workspaceId === workspaceId)) return folders;
-	return folders.map((f) => {
-		if (f.workspaceId !== workspaceId) return f;
-		const { workspaceId: _, ...rest } = f;
-		return rest;
-	});
-}
-function folderFor(workspace, existing, now) {
-	return {
-		...existing,
-		id: existing?.id || workspaceFolderId(workspace.id),
-		name: workspace.name,
-		parentId: null,
-		color: workspaceFolderColor(workspace.color),
-		workspaceId: workspace.id,
-		createdAt: existing?.createdAt || now,
-		updatedAt: existing?.updatedAt || now
-	};
-}
-/**
-* Gives every workspace its folder and keeps the folder's name and color in step with it. Older workspaces kept
-* their notes as one block of text; that text moves into a note inside the folder once. Returns the same state
-* object when nothing needed to change.
-*/
-function syncWorkspaceFolders(state) {
-	const workspaces = state.workspaces || [];
-	let folders = state.noteFolders || [];
-	let notes = state.knowledgeItems || [];
-	let nextWorkspaces = workspaces;
-	let changed = false;
-	const now = (/* @__PURE__ */ new Date()).toISOString();
-	const live = new Set(workspaces.map((w) => w.id));
-	if (folders.some((f) => f.workspaceId && !live.has(f.workspaceId))) {
-		folders = folders.map((f) => {
-			if (!f.workspaceId || live.has(f.workspaceId)) return f;
-			const { workspaceId: _, ...rest } = f;
-			return rest;
-		});
-		changed = true;
-	}
-	for (const workspace of workspaces) {
-		const existing = folderOfWorkspace(folders, workspace.id);
-		const wanted = folderFor(workspace, existing, now);
-		if (!existing) {
-			folders = [...folders, wanted];
-			changed = true;
-		} else if (existing.name !== wanted.name || existing.color !== wanted.color || existing.parentId !== null) {
-			folders = folders.map((f) => f.id === existing.id ? {
-				...wanted,
-				updatedAt: now
-			} : f);
-			changed = true;
-		}
-		const legacy = (workspace.notes || "").trim();
-		if (legacy) {
-			const noteId = workspaceNoteId(workspace.id);
-			const prior = notes.find((n) => n.id === noteId);
-			const today = now.slice(0, 10);
-			const note = prior ? {
-				...prior,
-				content: [prior.content?.trimEnd(), legacy].filter(Boolean).join("\n\n"),
-				updatedAt: now
-			} : {
-				id: noteId,
-				title: `${workspace.name} notes`,
-				subject: `${workspace.name} notes`,
-				content: legacy,
-				summary: legacy.slice(0, 180),
-				folderId: wanted.id,
-				status: "Synthesized",
-				startDate: today,
-				endDate: today,
-				domain: workspace.name,
-				tags: [],
-				pinned: true,
-				favorite: false,
-				createdAt: now,
-				updatedAt: now
-			};
-			notes = prior ? notes.map((n) => n.id === noteId ? note : n) : [note, ...notes];
-			nextWorkspaces = nextWorkspaces.map((w) => w.id === workspace.id ? {
-				...w,
-				notes: ""
-			} : w);
-			changed = true;
-		}
-	}
-	return changed ? {
-		...state,
-		noteFolders: folders,
-		knowledgeItems: notes,
-		workspaces: nextWorkspaces
-	} : state;
-}
 // src/data/foods.json
 var foods_default = [
 	{
@@ -32502,185 +32804,6 @@ function setTaskStatus(task, nextStatus) {
 		completed: nextStatus === "completed"
 	};
 }
-// src/utils/workspaces.ts
-init_habitStreaks();
-const DEFAULT_REVIEW_SETTINGS = {
-	againDays: 1,
-	hardDays: 3,
-	goodDays: 7,
-	easyDays: 14
-};
-const REVIEW_CONFIDENCE_OPTIONS = [
-	{
-		id: "again",
-		label: "Struggled",
-		hint: "Couldn't solve cleanly",
-		key: "againDays"
-	},
-	{
-		id: "hard",
-		label: "Needed help",
-		hint: "Used a hint or solution",
-		key: "hardDays"
-	},
-	{
-		id: "good",
-		label: "Solid",
-		hint: "Solved with minor friction",
-		key: "goodDays"
-	},
-	{
-		id: "easy",
-		label: "Confident",
-		hint: "Fast and effortless",
-		key: "easyDays"
-	}
-];
-function clampReviewDays(value, fallback) {
-	const num = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : NaN;
-	if (!Number.isFinite(num)) return fallback;
-	const rounded = Math.round(num);
-	if (rounded < 1) return fallback !== void 0 ? fallback : void 0;
-	return Math.min(365, rounded);
-}
-function normalizeReviewSettings(value) {
-	if (!value || typeof value !== "object" || Array.isArray(value)) return void 0;
-	const input = value;
-	const byDiffRaw = input.byDifficulty && typeof input.byDifficulty === "object" && !Array.isArray(input.byDifficulty) ? input.byDifficulty : void 0;
-	const byDifficulty = {};
-	if (byDiffRaw) {
-		const easy = clampReviewDays(byDiffRaw.Easy);
-		const medium = clampReviewDays(byDiffRaw.Medium);
-		const hard = clampReviewDays(byDiffRaw.Hard);
-		if (easy) byDifficulty.Easy = easy;
-		if (medium) byDifficulty.Medium = medium;
-		if (hard) byDifficulty.Hard = hard;
-	}
-	return {
-		againDays: clampReviewDays(input.againDays, DEFAULT_REVIEW_SETTINGS.againDays),
-		hardDays: clampReviewDays(input.hardDays, DEFAULT_REVIEW_SETTINGS.hardDays),
-		goodDays: clampReviewDays(input.goodDays, DEFAULT_REVIEW_SETTINGS.goodDays),
-		easyDays: clampReviewDays(input.easyDays, DEFAULT_REVIEW_SETTINGS.easyDays),
-		...Object.keys(byDifficulty).length ? { byDifficulty } : {}
-	};
-}
-function reviewDaysForConfidence(confidence, settings) {
-	const resolved = normalizeReviewSettings(settings) || DEFAULT_REVIEW_SETTINGS;
-	const opt = REVIEW_CONFIDENCE_OPTIONS.find((o) => o.id === confidence);
-	return opt ? resolved[opt.key] : resolved.goodDays;
-}
-/** Resolves default revisit interval: problem custom interval > workspace difficulty default > workspace Solid preset > 7 days. */
-function defaultReviewDays(item, settings) {
-	const custom = clampReviewDays(item.fields?.reviewIntervalDays);
-	if (custom) return custom;
-	const resolved = normalizeReviewSettings(settings) || DEFAULT_REVIEW_SETTINGS;
-	const difficulty = typeof item.fields?.difficulty === "string" ? item.fields.difficulty : "";
-	if (difficulty === "Easy" || difficulty === "Medium" || difficulty === "Hard") {
-		const diffDays = resolved.byDifficulty?.[difficulty];
-		if (diffDays) return diffDays;
-	}
-	return resolved.goodDays;
-}
-function addLocalDays(date, days) {
-	const next = new Date(date);
-	next.setDate(next.getDate() + days);
-	return getLocalDateString(next);
-}
-const WORKSPACE_COLORS = [
-	"purple",
-	"blue",
-	"green",
-	"amber",
-	"rose"
-];
-const PROBLEM_STAGES = [
-	{
-		id: "not_started",
-		label: "To do"
-	},
-	{
-		id: "in_progress",
-		label: "Attempting"
-	},
-	{
-		id: "done",
-		label: "Solved"
-	},
-	{
-		id: "review",
-		label: "Revisit"
-	}
-];
-const APPLICATION_STAGES = [
-	{
-		id: "not_started",
-		label: "Wishlist"
-	},
-	{
-		id: "applied",
-		label: "Applied"
-	},
-	{
-		id: "screening",
-		label: "Screening"
-	},
-	{
-		id: "onsite",
-		label: "Interview"
-	},
-	{
-		id: "offer",
-		label: "Offer"
-	},
-	{
-		id: "rejected",
-		label: "Closed"
-	}
-];
-function removeWorkspace(state, id) {
-	return {
-		...state,
-		...state.study ? { study: removeWorkspaceCourses(state.study, id).study } : {},
-		workspaces: (state.workspaces || []).filter((workspace) => workspace.id !== id),
-		...state.noteFolders ? { noteFolders: unlinkWorkspaceFolder(state.noteFolders, id) } : {},
-		trackerItems: (state.trackerItems || []).filter((item) => (item.workspaceId || "workspace-career") !== id)
-	};
-}
-function safeTrackerUrl(value) {
-	if (!value) return void 0;
-	try {
-		const url = new URL(value);
-		return ["https:", "http:"].includes(url.protocol) ? url.href : void 0;
-	} catch {
-		return;
-	}
-}
-function logSolve(item, date = /* @__PURE__ */ new Date(), options) {
-	const today = getLocalDateString(date);
-	const explicitDate = options?.nextReview && /^\d{4}-\d{2}-\d{2}$/.test(options.nextReview) ? options.nextReview : void 0;
-	const days = options?.reviewDays !== void 0 ? clampReviewDays(options.reviewDays, defaultReviewDays(item, options.settings)) : options?.confidence ? reviewDaysForConfidence(options.confidence, options.settings) : defaultReviewDays(item, options?.settings);
-	const nextReview = explicitDate || addLocalDays(date, days);
-	const fields = {
-		...item.fields,
-		lastPractice: today,
-		nextReview
-	};
-	if (options?.saveProblemInterval === null) delete fields.reviewIntervalDays;
-	else if (options?.saveProblemInterval !== void 0) {
-		const saved = clampReviewDays(options.saveProblemInterval);
-		if (saved) fields.reviewIntervalDays = saved;
-	}
-	return {
-		...item,
-		status: "done",
-		updatedAt: date.toISOString(),
-		history: {
-			...item.history,
-			[today]: Number(item.history[today] || 0) + 1
-		},
-		fields
-	};
-}
 // src/utils/noteLinks.ts
 const GENERIC_NOTE_TITLES = /* @__PURE__ */ new Set([
 	"untitled",
@@ -33607,6 +33730,86 @@ const STUDY_TOOLS = [
 			maxItems: 60
 		}
 	}, ["cards"]),
+	fn("create_note_cards", "Add review questions to a note, so the user remembers what it says. They come back in the daily review on a spaced schedule. Use when the user wants to learn, remember or be tested later on a note (or something you just saved as one). Read the note first and ground every question in it; ask why, how and when rather than trivia; make each question stand on its own; skip ones the note already has. 3 to 7 is right for most notes.", {
+		noteId: d_("ID of the note."),
+		cards: {
+			type: "array",
+			minItems: 1,
+			maxItems: 20,
+			items: {
+				type: "object",
+				properties: {
+					front: d_("The question."),
+					back: d_("The answer, 1 to 3 sentences.")
+				},
+				required: ["front", "back"],
+				additionalProperties: false
+			}
+		}
+	}, ["noteId", "cards"]),
+	fn("update_note_cards", "Reword a note's review questions or answers. Questions are numbered as in the note record's cards (read it first). Their schedule is kept.", {
+		noteId: s_,
+		editCards: {
+			type: "array",
+			minItems: 1,
+			maxItems: 60,
+			items: {
+				type: "object",
+				properties: {
+					number: {
+						type: "integer",
+						minimum: 1
+					},
+					front: s_,
+					back: s_
+				},
+				required: ["number"],
+				additionalProperties: false
+			}
+		}
+	}, ["noteId", "editCards"]),
+	fn("delete_note_cards", "Remove review questions from a note, by number as in the note record's cards. The note itself stays. Only when the user explicitly asks.", {
+		noteId: s_,
+		numbers: {
+			type: "array",
+			minItems: 1,
+			maxItems: 100,
+			items: {
+				type: "integer",
+				minimum: 1
+			}
+		}
+	}, ["noteId", "numbers"]),
+	fn("review_cards", "Record how the user did on review questions they just answered, which sets when each comes back. Use after quizzing them on due questions from review_queue: 'again' if they missed it, 'hard' if partly right or slow, 'good' if right, 'easy' only if they say it was easy. Never grade a question they haven't answered. For a LeetCode problem use log_practice instead.", {
+		noteId: d_("The note the questions belong to. Give noteId or deckId, not both."),
+		deckId: d_("The course flashcard deck the cards belong to."),
+		grades: {
+			type: "array",
+			minItems: 1,
+			maxItems: 60,
+			items: {
+				type: "object",
+				properties: {
+					number: {
+						type: "integer",
+						minimum: 1,
+						description: "Card number as in review_queue or the record."
+					},
+					grade: {
+						type: "string",
+						enum: [
+							"again",
+							"hard",
+							"good",
+							"easy"
+						]
+					}
+				},
+				required: ["number", "grade"],
+				additionalProperties: false
+			}
+		}
+	}, ["grades"]),
 	fn("create_quiz", "Create a practice quiz for a course from its materials. Read the relevant course documents first; multiple choice questions have 4 choices with one correct answerIndex; short answer questions have a model answer. Test the subject (apply, trace, predict output, compare), never course logistics like due dates or office hours. Write new scenarios rather than copying the material's own practice problems, and put code, tables or diagrams a question is about in its exhibit. Use when the user asks for a quiz, practice test or exam prep questions.", {
 		courseId: d_("ID of the course."),
 		title: s_,
@@ -34914,6 +35117,7 @@ const READ_TOOLS = [
 		type: "string",
 		description: "Optional YYYY-MM-DD to evaluate as 'today'."
 	} }),
+	tool("review_queue", "Everything due for review today, in one list: questions made from notes, course flashcards, and LeetCode problems to revisit. Each has its answer and number. Use to quiz the user or to tell them what is due; never show an answer before they reply. Record results with review_cards (log_practice for problems).", { offset: cursorSchema }),
 	tool("nutrition_summary", "The user's daily and 7-day nutrition summary from the Health workspace's Nutrition tracker: calorie and macro totals vs targets (protein, carbs, net carbs, fat, fiber, sugar, sodium, water), meal-by-meal breakdown, key vitamins and minerals, and logging streak. Raw logs: query_records type nutrition_log.", { date: {
 		type: "string",
 		description: "Optional YYYY-MM-DD to evaluate (defaults to today)."
@@ -35339,6 +35543,36 @@ async function executeRead(name, args, state, key, signal, progress, ctx) {
 			sources: []
 		};
 	}
+	if (name === "review_queue") {
+		const due = dueReviews(state), offset = args.offset || 0, page = due.slice(offset, offset + 20);
+		const numberOf = (item) => item.kind === "problem" ? void 0 : (item.kind === "note" ? noteCards(findIn(state.knowledgeItems, item.sourceId, "Note")) : findIn(studyOf(state).decks, item.sourceId, "Deck").cards).findIndex((c) => c.id === item.card.id) + 1;
+		const typeOf = (item) => item.kind === "note" ? "knowledge" : item.kind === "deck" ? "deck" : "tracker";
+		return {
+			output: {
+				total: due.length,
+				nextOffset: offset + page.length < due.length ? offset + page.length : null,
+				due: page.map((item) => item.kind === "problem" ? {
+					trackerId: item.sourceId,
+					problem: item.problem.title,
+					difficulty: item.problem.fields.difficulty,
+					nextReview: item.problem.fields.nextReview
+				} : {
+					...item.kind === "note" ? { noteId: item.sourceId } : { deckId: item.sourceId },
+					from: item.sourceTitle,
+					number: numberOf(item),
+					question: item.card.front,
+					answer: item.card.back,
+					due: item.card.due
+				})
+			},
+			sources: page.filter((item, i) => page.findIndex((p) => p.kind === item.kind && p.sourceId === item.sourceId) === i).map((item) => ({
+				id: item.sourceId,
+				type: typeOf(item),
+				title: item.kind === "problem" ? item.problem.title : item.sourceTitle,
+				snippet: "Due for review"
+			}))
+		};
+	}
 	if (name === "search_memories") return {
 		output: await readMemories(state, args, key, signal, ctx),
 		sources: []
@@ -35646,6 +35880,7 @@ async function executeRead(name, args, state, key, signal, progress, ctx) {
 					characters: r.data.chars,
 					summary: r.data.summary
 				} : {},
+				...r.type === "knowledge" && Array.isArray(r.data.cards) ? { reviewQuestions: r.data.cards.length } : {},
 				...r.type === "deck" ? {
 					course: r.data.course,
 					cards: r.data.cardCount,
@@ -35674,6 +35909,11 @@ function findIn(list, id, label) {
 	const found = (list || []).find((r) => r.id === id);
 	if (!found) throw new Error(`${label} ID not found. Look it up first; do not guess IDs.`);
 	return found;
+}
+function cardNumbered(cards, number) {
+	const card = cards[number - 1];
+	if (!card) throw new Error(`Question ${number} doesn't exist; there are ${cards.length}.`);
+	return card;
 }
 /** The folder a note goes in: an explicit folder, or the notes folder of a workspace. */
 function noteFolderArg(state, folderId, workspaceId) {
@@ -36344,6 +36584,67 @@ function prepareMutation(name, args, state) {
 					createdAt: now,
 					updatedAt: now
 				}
+			};
+		}
+		case "create_note_cards": {
+			const note = findIn(state.knowledgeItems, args.noteId, "Note");
+			const current = noteCards(note), known = new Set(current.map((c) => c.front.toLocaleLowerCase()));
+			const added = args.cards.map((c) => newCard(c.front.slice(0, 2e3), c.back.slice(0, 2e3), void 0, today)).filter((c) => c.front && c.back && !known.has(c.front.toLocaleLowerCase()) && !!known.add(c.front.toLocaleLowerCase()));
+			if (!added.length) throw new Error("The note already has these questions.");
+			return {
+				type: "knowledge",
+				action: name,
+				expected: note,
+				record: withNoteCards(note, [...current, ...added])
+			};
+		}
+		case "update_note_cards": {
+			const note = findIn(state.knowledgeItems, args.noteId, "Note");
+			const cards = noteCards(note);
+			for (const e of args.editCards) {
+				const card = cardNumbered(cards, e.number);
+				if (!e.front?.trim() && !e.back?.trim()) throw new Error("Each edited question needs a new front or back.");
+				cards[e.number - 1] = {
+					...card,
+					...e.front?.trim() ? { front: e.front.trim().slice(0, 2e3) } : {},
+					...e.back?.trim() ? { back: e.back.trim().slice(0, 2e3) } : {}
+				};
+			}
+			return {
+				type: "knowledge",
+				action: name,
+				expected: note,
+				record: withNoteCards(note, cards)
+			};
+		}
+		case "delete_note_cards": {
+			const note = findIn(state.knowledgeItems, args.noteId, "Note");
+			const cards = noteCards(note), removed = new Set(args.numbers.map((n) => cardNumbered(cards, n).id));
+			return {
+				type: "knowledge",
+				action: name,
+				expected: note,
+				record: withNoteCards(note, cards.filter((c) => !removed.has(c.id)))
+			};
+		}
+		case "review_cards": {
+			if (!!args.noteId === !!args.deckId) throw new Error("Give noteId or deckId, not both.");
+			const source = args.noteId ? {
+				kind: "note",
+				id: args.noteId
+			} : {
+				kind: "deck",
+				id: args.deckId
+			};
+			const find = (s) => source.kind === "note" ? findIn(s.knowledgeItems, source.id, "Note") : findIn(studyOf(s).decks, source.id, "Deck");
+			const before = find(state);
+			const cards = source.kind === "note" ? noteCards(before) : before.cards;
+			const grades = new Map(args.grades.map((g) => [cardNumbered(cards, g.number).id, g.grade]));
+			return {
+				type: source.kind === "note" ? "knowledge" : "deck",
+				action: name,
+				expected: before,
+				record: find(gradeCards(state, source, grades))
 			};
 		}
 		case "create_quiz": {
@@ -37469,6 +37770,7 @@ const READ = /* @__PURE__ */ new Set([
 	"nutrition_summary",
 	"search_foods",
 	"search_exercises",
+	"review_queue",
 	"query_records",
 	"read_record",
 	"read_records",
@@ -37509,6 +37811,10 @@ const INTERNAL = /* @__PURE__ */ new Set([
 	"set_course_grading",
 	"record_grade",
 	"create_flashcard_deck",
+	"create_note_cards",
+	"update_note_cards",
+	"delete_note_cards",
+	"review_cards",
 	"create_quiz",
 	"delete_tracker_item",
 	"log_practice",
@@ -37644,6 +37950,22 @@ const SECTION_SUMMARIES = {
 	rename_subsection: (b) => `Rename a subsection in "${b}"`,
 	delete_subsection: (b) => `Delete a subsection in "${b}"`
 };
+const CARD_CHANGES = {
+	create_note_cards: "Add",
+	update_note_cards: "Reword",
+	delete_note_cards: "Remove",
+	review_cards: "Record a review of"
+};
+/** Changes to review questions, listing the questions rather than their scheduling data. */
+function describeCards(tool, m) {
+	const cardsOf = (record) => record.cards || [];
+	const before = cardsOf(m.expected), after = cardsOf(m.record);
+	const changed = tool === "delete_note_cards" ? before.filter((c) => !after.some((a) => a.id === c.id)) : after.filter((c) => JSON.stringify(c) !== JSON.stringify(before.find((b) => b.id === c.id)));
+	return {
+		summary: `${CARD_CHANGES[tool]} ${changed.length} review question${changed.length === 1 ? "" : "s"} ${tool === "create_note_cards" ? "to" : tool === "delete_note_cards" ? "from" : "in"} "${recordName(m)}"`,
+		details: changed.slice(0, 10).map((c) => show(c.front))
+	};
+}
 /** One-line summary and field-level details of exactly what a change will do. */
 function describeMutation(tool, m) {
 	const noun = NOUNS[m.type] || m.type;
@@ -37655,6 +37977,7 @@ function describeMutation(tool, m) {
 			details
 		};
 	}
+	if (CARD_CHANGES[tool]) return describeCards(tool, m);
 	if (m.remove && m.type === "workspace") return {
 		summary: `Delete workspace "${recordName(m)}"`,
 		details: ["Removes the workspace with all of its tracker entries, or its courses with their decks, quizzes and grades."]
@@ -38026,7 +38349,12 @@ const TOOL_AREAS = {
 		"delete_flashcard_deck",
 		"create_quiz",
 		"update_quiz",
-		"delete_quiz"
+		"delete_quiz",
+		"review_queue",
+		"create_note_cards",
+		"update_note_cards",
+		"delete_note_cards",
+		"review_cards"
 	],
 	health: [
 		"health_summary",
@@ -38080,7 +38408,7 @@ const toolArea = (name) => AREA_OF.get(name);
 /** Words that mean a message is about an area. Generous on purpose: an extra area costs a little, a missing one a round. */
 const AREA_WORDS = {
 	career: /\b(appl(y|ied|ying|ication|ications)|jobs?|intern(s|ship|ships)?|recruit\w*|interview\w*|offers?|r[eé]sum[eé]s?|cv|cover letter|leetcode|neetcode|hackerrank|practice problems?|coding problems?|solved|career|tracker|onsite|online assessment|oa|referral|rejected|rejection|hiring|company|companies)\b/i,
-	study: /\b(courses?|class(es)?|lectures?|syllabus|exams?|midterms?|finals?|quiz(zes)?|flash ?cards?|decks?|study|studying|grades?|grading|gpa|homework|hw|professor|prof|semester|scored?|got \d+)\b/i,
+	study: /\b(courses?|class(es)?|lectures?|syllabus|exams?|midterms?|finals?|quiz(zes)?|flash ?cards?|decks?|study|studying|learn(ing|ed)?|memori[sz]e|remember|recall|test me|review(s|ing)?|grades?|grading|gpa|homework|hw|professor|prof|semester|scored?|got \d+)\b/i,
 	health: /\b(sleep|slept|asleep|naps?|steps|workouts?|exercis\w*|running|ran|gym|lift\w*|heart rate|hrv|bench\w*|squat\w*|deadlift\w*|\d+ ?reps|\d+ ?x ?\d+|sets? of \d+|(push|pull|leg|arm|chest|back) day|ppl|(training|workout) (split|plan|log)|cardio|muscles?|bulk\w*|cut(ting)?|recomp\w*|plateau\w*|personal records?|1rm|one rep max|dumbbells?|barbells?|pull-?ups?|push-?ups?|resting hr|recovery|recovered|weigh\w*|health|tired|exhausted|vo2|calories|kcal|apple (watch|health)|training|strain|progress photos?|physique|body ?fat|measurements?|waist|chest|bicep|thigh|hip|lean mass|scale|weigh-?ins?|before and after|nutrition|macros?|protein|carbs?|carbohydrates?|fats?|fiber|sodium|sugar|vitamins?|minerals?|breakfast|lunch|dinner|snacks?|ate|eat(ing)?|foods?|meals?|diet|tdee)\b/i,
 	organize: /\b(workspaces?|sections?|subsections?|folders?|rename|reorgani[sz]e|organi[sz]e|categor(y|ies))\b/i,
 	routines: /\b(routines?|automat\w*|recurring|daily|weekly|monthly|every (day|morning|evening|night|week|month|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|each (day|morning|week)|on a schedule|schedule[ds]? (it|this)|remind me every)\b/i
@@ -38132,7 +38460,7 @@ function routeTools(catalog, areas) {
 }
 const AREA_LABELS = {
 	career: "career: job applications and coding practice in Career trackers, résumé versions",
-	study: "study: courses, grading and grades, flashcard decks, quizzes",
+	study: "study: courses, grading and grades, flashcard decks, quizzes, review questions on notes and the daily review",
 	health: "health: the health summary, nutrition tracker (logging meals, calories, macros, micronutrients, custom foods, nutrition goals), body weight and progress photos, logging and correcting health days, health targets, workouts and training plans, the exercise library",
 	organize: "organize: workspaces, task sections and subsections, note folders",
 	routines: "routines: work you do on your own on a schedule (create, change, pause, delete)"
@@ -38738,6 +39066,7 @@ Show interactive cards by calling show_card with the card as one JSON object. Wr
 - Courses, uploaded course documents (lecture slides, notes, readings, homework; full text with "Page N"/"Slide N" headings), flashcard decks and practice quizzes are records of types course, document, deck and quiz.
 - For questions about class material, search_records (type document narrows it) and ground your explanation in the user's own materials, citing [document:ID]. Use their notation and terminology. If their materials don't cover something, say so and then answer from general knowledge.
 - "Make flashcards/a quiz on X": find the course and relevant documents, read them, then call create_flashcard_deck or create_quiz with items grounded in that text and sourceDocumentId set. Default to about 15 cards or 8 questions unless asked. Tell the user it is ready in their course's Flashcards or Quizzes tab.
+- Daily review: notes can carry their own review questions (create_note_cards), and review_queue lists everything due today from notes, course decks and LeetCode revisits. "Help me learn this note": read it, add 3 to 7 questions, and say they'll come up in the daily review on Home. "Quiz me on what's due": call review_queue, ask one question at a time without showing its answer, wait for the reply, say what was right or missing, then record it with review_cards.
 - When quizzing the user in chat, prefer a quiz card; for a single question or free-response practice, ask one question at a time and wait for their answer. Weak spots show up in quiz attempts (missed questions) and cards due; use them to suggest what to review.
 - A course's code is also its task subsection under Academic, so assignments for a course are tasks with that subsection.
 - Grades: course records include grading (weights, scores, current grade, projected final, and the average needed on the remaining work for each letter, already computed — use those numbers rather than redoing the math). When the user describes how a class is weighted, call set_course_grading; when they report a score ("got 42/50 on HW 3", "87 on the midterm"), call record_grade (a bare percentage is score out of maxScore 100). If a course has no grading yet and the user wants to track grades, ask for the breakdown or offer to read it from their syllabus document. For "what do I need on the final", use neededForTarget on that upcoming item when present, and say what assumption it makes (the rest at their current average).

@@ -6,7 +6,7 @@ import type { Mutation } from "./brainTools";
  */
 export type ToolTier = "read" | "internal" | "external_reversible" | "external_irreversible" | "browser";
 
-const READ = new Set(["list_resume_versions", "health_summary", "body_summary", "training_summary", "nutrition_summary", "search_foods", "search_exercises", "query_records", "read_record", "read_records", "search_records", "search_conversations", "recall_conversation", "search_memories",
+const READ = new Set(["list_resume_versions", "health_summary", "body_summary", "training_summary", "nutrition_summary", "search_foods", "search_exercises", "review_queue", "query_records", "read_record", "read_records", "search_records", "search_conversations", "recall_conversation", "search_memories",
   "list_calendar_events", "search_email", "read_email", "read_url", "web_search",
   // Saved logins: sites and partly hidden usernames only.
   "vault_list"]);
@@ -15,7 +15,7 @@ const EXTERNAL_REVERSIBLE = new Set(["create_email_draft", "create_calendar_even
 const MEMORY = new Set(["remember_memory", "update_memory", "forget_memory", "organize_memory"]);
 const INTERNAL = new Set(["create_task", "update_task", "delete_task", "complete_habit", "create_habit", "log_journal",
   "create_note", "update_note", "create_event", "update_event", "delete_event", "create_tracker_item", "update_tracker_item", "create_course",
-  "set_course_grading", "record_grade", "create_flashcard_deck", "create_quiz", "delete_tracker_item", "log_practice",
+  "set_course_grading", "record_grade", "create_flashcard_deck", "create_note_cards", "update_note_cards", "delete_note_cards", "review_cards", "create_quiz", "delete_tracker_item", "log_practice",
   "create_workspace", "update_workspace", "delete_workspace", "create_section", "rename_section", "delete_section", "rename_subsection", "delete_subsection",
   "update_habit", "delete_habit", "update_journal_entry", "delete_journal_entry", "delete_note", "create_note_folder", "update_note_folder",
   "delete_note_folder", "update_course", "delete_course", "update_flashcard_deck", "delete_flashcard_deck", "update_quiz", "delete_quiz",
@@ -93,6 +93,18 @@ const SECTION_SUMMARIES: Record<string, (before: string, after: string) => strin
   rename_subsection: b => `Rename a subsection in "${b}"`, delete_subsection: b => `Delete a subsection in "${b}"`,
 };
 
+const CARD_CHANGES: Record<string, string> = { create_note_cards: "Add", update_note_cards: "Reword", delete_note_cards: "Remove", review_cards: "Record a review of" };
+/** Changes to review questions, listing the questions rather than their scheduling data. */
+function describeCards(tool: string, m: Mutation): { summary: string; details: string[] } {
+  type Card = { id: string; front: string };
+  const cardsOf = (record: unknown) => (record as { cards?: Card[] }).cards || [];
+  const before = cardsOf(m.expected), after = cardsOf(m.record);
+  const changed = tool === "delete_note_cards" ? before.filter(c => !after.some(a => a.id === c.id))
+    : after.filter(c => JSON.stringify(c) !== JSON.stringify(before.find(b => b.id === c.id)));
+  return { summary: `${CARD_CHANGES[tool]} ${changed.length} review question${changed.length === 1 ? "" : "s"} ${tool === "create_note_cards" ? "to" : tool === "delete_note_cards" ? "from" : "in"} "${recordName(m)}"`,
+    details: changed.slice(0, 10).map(c => show(c.front)) };
+}
+
 /** One-line summary and field-level details of exactly what a change will do. */
 export function describeMutation(tool: string, m: Mutation): { summary: string; details: string[] } {
   const noun = NOUNS[m.type] || m.type;
@@ -103,6 +115,7 @@ export function describeMutation(tool: string, m: Mutation): { summary: string; 
       : tool === "rename_subsection" ? before.subsections.map((s, i) => s !== after.subsections[i] ? `"${s}" → "${after.subsections[i]}"` : "").filter(Boolean) : [];
     return { summary: SECTION_SUMMARIES[tool]?.(before.name, after.name) || `Change section "${before.name}"`, details };
   }
+  if (CARD_CHANGES[tool]) return describeCards(tool, m);
   if (m.remove && m.type === "workspace") return { summary: `Delete workspace "${recordName(m)}"`, details: ["Removes the workspace with all of its tracker entries, or its courses with their decks, quizzes and grades."] };
   if (m.remove && m.type === "course") return { summary: `Delete course "${recordName(m)}"`, details: ["Removes the course with its flashcard decks, quizzes and grades. Tasks stay."] };
   if (m.remove && m.type === "folder") return { summary: `Delete note folder "${recordName(m)}"`, details: ["Its notes and subfolders move up a level; no notes are deleted."] };

@@ -4,6 +4,7 @@ import { healthMetric } from "../utils/health";
 import { MEASUREMENT_DEFS, poseLabel } from "../utils/bodyProgress";
 import { eventTimeLabel, formatTime } from "../utils/events";
 import { getLocalDateString } from "../utils/habitStreaks";
+import { noteCards } from "../utils/review";
 import { bestScore, courseLabel, courseTasks, dueCards, studyOf } from "../utils/study";
 import { gradingForAssistant } from "../utils/grades";
 import { cachedDocumentText } from "./studyDocuments";
@@ -226,6 +227,19 @@ function noteWithoutImages<T extends { content?: string; whiteboards?: unknown }
 }
 const STUDY_TYPES = new Set<RecordType>(["course", "document", "deck", "quiz"]);
 
+const cardNotes = new WeakMap<object, { base: unknown; note: unknown }>();
+/** The note with its review questions numbered for the assistant, without scheduling internals. Same object when it has none. */
+function noteForAssistant(item: BrainState["knowledgeItems"][number]) {
+  const base = noteWithoutImages(item);
+  if (!item.cards?.length) return base;
+  const cached = cardNotes.get(item);
+  // Whiteboards make a fresh `base` each time, so compare what the passages are built from.
+  if (cached && (cached.base as typeof item).content === base.content && (cached.base as typeof item).cards === item.cards && (cached.base as typeof item).title === base.title && (cached.base as typeof item).transcript === base.transcript) return cached.note as typeof item;
+  const note = { ...base, cards: noteCards(item).map((c, i) => ({ number: i + 1, front: c.front, back: c.back, due: c.due })) as unknown as typeof item.cards };
+  cardNotes.set(item, { base, note });
+  return note;
+}
+
 export function records(state: BrainState, type?: RecordType, ctx?: RetrievalContext): BrainRecord[] {
   // Only the requested type is built: a lookup in one list should not walk every other list.
   const want = (t: RecordType) => !type || type === t;
@@ -234,7 +248,7 @@ export function records(state: BrainState, type?: RecordType, ctx?: RetrievalCon
     ...(want("habit") ? state.habits : []).map(data => ({ type: "habit" as const, title: data.name, date: undefined, data, source: data as unknown })),
     ...(want("journal") ? state.journalEntries : []).map(data => ({ type: "journal" as const, title: data.title, date: data.date, data, source: data as unknown })),
     // Inline image data would drown the model; it sees `note-image:N` tokens that update_note restores.
-    ...(want("knowledge") ? state.knowledgeItems : []).map(item => { const data = noteWithoutImages(item);
+    ...(want("knowledge") ? state.knowledgeItems : []).map(item => { const data = noteForAssistant(item);
       return { type: "knowledge" as const, title: data.title || data.subject, date: data.startDate, data, source: data as unknown }; }),
     ...(want("event") ? state.events || [] : []).map(data => ({ type: "event" as const, title: data.title, date: data.date, data, source: data as unknown })),
     ...(want("health") ? state.healthDays || [] : []).map(data => ({ type: "health" as const, title: `Health ${data.date}`, date: data.date, data, source: data as unknown })),

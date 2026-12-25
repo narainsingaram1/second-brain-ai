@@ -920,6 +920,8 @@ export const App: React.FC = () => {
       };
     });
   }, [recordMutation]);
+  /** Stable, so the memoized chat doesn't redraw with every app update. */
+  const updateState = useCallback((update: (state: BrainState) => BrainState) => setState(prev => prev ? update(prev) : prev), []);
   const handleDeleteKnowledge = useCallback((id: string) => {
     const itemObj = latestSaveState.current?.knowledgeItems.find((k) => k.id === id);
     if (itemObj) {
@@ -1591,6 +1593,7 @@ export const App: React.FC = () => {
           state={state}
           messages={chatMessages}
           onSaveNote={handleSaveKnowledge}
+          onChange={updateState}
           onOpenSettings={openChatSettings}
           externalError={chatLaunchError}
           voiceOpen={isVoiceOpen}

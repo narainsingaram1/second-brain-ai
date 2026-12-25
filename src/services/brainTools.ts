@@ -142,6 +142,22 @@ const STUDY_TOOLS: OpenRouterTool[] = [
     title: d_("Deck title, required for a new deck."),
     cards: { type: "array", items: cardSchema, minItems: 1, maxItems: 60 },
   }, ["cards"]),
+  fn("create_note_cards", "Add review questions to a note, so the user remembers what it says. They come back in the daily review on a spaced schedule. Use when the user wants to learn, remember or be tested later on a note (or something you just saved as one). Read the note first and ground every question in it; ask why, how and when rather than trivia; make each question stand on its own; skip ones the note already has. 3 to 7 is right for most notes.", {
+    noteId: d_("ID of the note."),
+    cards: { type: "array", minItems: 1, maxItems: 20, items: { type: "object", properties: { front: d_("The question."), back: d_("The answer, 1 to 3 sentences.") }, required: ["front", "back"], additionalProperties: false } },
+  }, ["noteId", "cards"]),
+  fn("update_note_cards", "Reword a note's review questions or answers. Questions are numbered as in the note record's cards (read it first). Their schedule is kept.", {
+    noteId: s_,
+    editCards: { type: "array", minItems: 1, maxItems: 60, items: { type: "object", properties: { number: { type: "integer", minimum: 1 }, front: s_, back: s_ }, required: ["number"], additionalProperties: false } },
+  }, ["noteId", "editCards"]),
+  fn("delete_note_cards", "Remove review questions from a note, by number as in the note record's cards. The note itself stays. Only when the user explicitly asks.", {
+    noteId: s_, numbers: { type: "array", minItems: 1, maxItems: 100, items: { type: "integer", minimum: 1 } },
+  }, ["noteId", "numbers"]),
+  fn("review_cards", "Record how the user did on review questions they just answered, which sets when each comes back. Use after quizzing them on due questions from review_queue: 'again' if they missed it, 'hard' if partly right or slow, 'good' if right, 'easy' only if they say it was easy. Never grade a question they haven't answered. For a LeetCode problem use log_practice instead.", {
+    noteId: d_("The note the questions belong to. Give noteId or deckId, not both."),
+    deckId: d_("The course flashcard deck the cards belong to."),
+    grades: { type: "array", minItems: 1, maxItems: 60, items: { type: "object", properties: { number: { type: "integer", minimum: 1, description: "Card number as in review_queue or the record." }, grade: { type: "string", enum: ["again", "hard", "good", "easy"] } }, required: ["number", "grade"], additionalProperties: false } },
+  }, ["grades"]),
   fn("create_quiz", "Create a practice quiz for a course from its materials. Read the relevant course documents first; multiple choice questions have 4 choices with one correct answerIndex; short answer questions have a model answer. Test the subject (apply, trace, predict output, compare), never course logistics like due dates or office hours. Write new scenarios rather than copying the material's own practice problems, and put code, tables or diagrams a question is about in its exhibit. Use when the user asks for a quiz, practice test or exam prep questions.", {
     courseId: d_("ID of the course."),
     title: s_,
@@ -637,12 +653,13 @@ export const MUTATION_TOOLS: OpenRouterTool[] = [
 
 
 import { syncWorkspaceFolders, removeFolder, folderMoveBlocked, workspaceFolderId } from "../utils/noteFolders";
-import { BrainState, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements, NutritionLog, CustomFood, NutrientMap, MealSlot } from "../types";
+import { BrainState, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, Flashcard, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements, NutritionLog, CustomFood, NutrientMap, MealSlot } from "../types";
 import { cleanNutrientMap, normalizeCustomFood, normalizeNutritionLog, NUTRIENTS, nutritionSummaryForAssistant, scaleNutrients } from "../utils/nutrition";
 import { findLocalFood, searchLocalFoods } from "../utils/foodDatabase";
 import { defaultTimeZone, MAX_ROUTINES, routineFields } from "../utils/routines";
 export { routineFields };
-import { followSubsectionRename, linkCourseToTasks, newCard, normalizeQuestion, removeCourse, studyOf } from "../utils/study";
+import { followSubsectionRename, linkCourseToTasks, newCard, normalizeQuestion, removeCourse, studyOf, type Grade } from "../utils/study";
+import { dueReviews, gradeCards, noteCards, withNoteCards, type ReviewItem } from "../utils/review";
 import { applyCategories, findCategory, normalizeGrading } from "../utils/grades";
 import { EVENT_KINDS, isValidTime, safeEventLink } from "../utils/events";
 import { normalizeTask, setTaskStatus } from "../utils/taskState";
@@ -672,6 +689,7 @@ export const READ_TOOLS = [
   tool("training_summary", "The user's strength and cardio training from the Health workspace's Training log: sessions per week against their plan, weeks on target, hard sets per muscle and push/pull/legs balance, per-exercise trends of estimated one-rep max (progressing, plateau, declining), recent personal records, body-weight trend and goal, insights already found, the active plan with today's planned day, and recent sessions. Weights are in the user's unit. Use for any question about workouts, lifting, progress, plateaus or the gym. Raw sessions: query_records type workout.", {
     date: { type: "string", description: "Optional YYYY-MM-DD to evaluate as 'today'." },
   }),
+  tool("review_queue", "Everything due for review today, in one list: questions made from notes, course flashcards, and LeetCode problems to revisit. Each has its answer and number. Use to quiz the user or to tell them what is due; never show an answer before they reply. Record results with review_cards (log_practice for problems).", { offset: cursorSchema }),
   tool("nutrition_summary", "The user's daily and 7-day nutrition summary from the Health workspace's Nutrition tracker: calorie and macro totals vs targets (protein, carbs, net carbs, fat, fiber, sugar, sodium, water), meal-by-meal breakdown, key vitamins and minerals, and logging streak. Raw logs: query_records type nutrition_log.", {
     date: { type: "string", description: "Optional YYYY-MM-DD to evaluate (defaults to today)." },
   }),
@@ -926,6 +944,18 @@ export async function executeRead(name: string, args: any, state: BrainState, ke
     const versions = workspace.resumes || [], offset = args.offset || 0;
     return { output: { currentResumeId: workspace.currentResumeId || null, versions: versions.slice(offset, offset + 20), total: versions.length, nextOffset: offset + 20 < versions.length ? offset + 20 : null }, sources: [] };
   }
+  if (name === "review_queue") {
+    const due = dueReviews(state), offset = args.offset || 0, page = due.slice(offset, offset + 20);
+    const numberOf = (item: ReviewItem) => item.kind === "problem" ? undefined
+      : (item.kind === "note" ? noteCards(findIn(state.knowledgeItems, item.sourceId, "Note")) : findIn(studyOf(state).decks, item.sourceId, "Deck").cards).findIndex(c => c.id === item.card.id) + 1;
+    const typeOf = (item: ReviewItem) => item.kind === "note" ? "knowledge" as const : item.kind === "deck" ? "deck" as const : "tracker" as const;
+    return { output: { total: due.length, nextOffset: offset + page.length < due.length ? offset + page.length : null,
+      due: page.map(item => item.kind === "problem"
+        ? { trackerId: item.sourceId, problem: item.problem.title, difficulty: item.problem.fields.difficulty, nextReview: item.problem.fields.nextReview }
+        : { ...(item.kind === "note" ? { noteId: item.sourceId } : { deckId: item.sourceId }), from: item.sourceTitle, number: numberOf(item), question: item.card.front, answer: item.card.back, due: item.card.due }) },
+      sources: page.filter((item, i) => page.findIndex(p => p.kind === item.kind && p.sourceId === item.sourceId) === i)
+        .map(item => ({ id: item.sourceId, type: typeOf(item), title: item.kind === "problem" ? item.problem.title : item.sourceTitle, snippet: "Due for review" })) };
+  }
   if (name === "search_memories") return { output: await readMemories(state, args, key, signal, ctx), sources: [] };
   if (name === "search_conversations") return { output: searchConversations(state,args.query,args.offset || 0), sources: [] };
   if (name === "training_summary") {
@@ -1060,6 +1090,7 @@ export async function executeRead(name: string, args: any, state: BrainState, ke
       description: typeof r.data.description === "string" ? r.data.description.slice(0, 500) : undefined,
       ...(r.type === "course" ? { code: r.data.code, term: r.data.term, documents: r.data.documentCount, decks: r.data.deckCount, cardsDue: r.data.cardsDue, quizzes: r.data.quizCount, openTasks: r.data.openTasks } : {}),
       ...(r.type === "document" ? { course: r.data.course, folder: r.data.folder, kind: r.data.kind, pages: r.data.pages, characters: r.data.chars, summary: r.data.summary } : {}),
+      ...(r.type === "knowledge" && Array.isArray(r.data.cards) ? { reviewQuestions: r.data.cards.length } : {}),
       ...(r.type === "deck" ? { course: r.data.course, cards: r.data.cardCount, cardsDue: r.data.cardsDue, nextReview: r.data.nextReview } : {}),
       ...(r.type === "quiz" ? { course: r.data.course, questions: r.data.questionCount, attempts: r.data.attemptCount, bestScore: r.data.bestScore, lastScore: r.data.lastScore } : {}),
       detailsAvailable: true,
@@ -1070,6 +1101,11 @@ function findIn<T extends { id: string }>(list: T[] | undefined, id: unknown, la
   const found = (list || []).find(r => r.id === id);
   if (!found) throw new Error(`${label} ID not found. Look it up first; do not guess IDs.`);
   return found;
+}
+function cardNumbered(cards: Flashcard[], number: number): Flashcard {
+  const card = cards[number - 1];
+  if (!card) throw new Error(`Question ${number} doesn't exist; there are ${cards.length}.`);
+  return card;
 }
 /** The folder a note goes in: an explicit folder, or the notes folder of a workspace. */
 function noteFolderArg(state: BrainState, folderId?: string, workspaceId?: string): string | null {
@@ -1438,6 +1474,38 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       if (!args.title?.trim()) throw new Error("A new deck needs a title.");
       const now = new Date().toISOString();
       return { type: "deck", action: name, record: { id, courseId: args.courseId, title: args.title.trim().slice(0, 120), sourceDocIds: [...new Set(sources)], cards, createdAt: now, updatedAt: now } };
+    }
+    case "create_note_cards": {
+      const note = findIn(state.knowledgeItems, args.noteId, "Note");
+      const current = noteCards(note), known = new Set(current.map(c => c.front.toLocaleLowerCase()));
+      const added = (args.cards as Array<{ front: string; back: string }>).map(c => newCard(c.front.slice(0, 2000), c.back.slice(0, 2000), undefined, today))
+        .filter(c => c.front && c.back && !known.has(c.front.toLocaleLowerCase()) && !!known.add(c.front.toLocaleLowerCase()));
+      if (!added.length) throw new Error("The note already has these questions.");
+      return { type: "knowledge", action: name, expected: note, record: withNoteCards(note, [...current, ...added]) };
+    }
+    case "update_note_cards": {
+      const note = findIn(state.knowledgeItems, args.noteId, "Note");
+      const cards = noteCards(note);
+      for (const e of args.editCards) {
+        const card = cardNumbered(cards, e.number);
+        if (!e.front?.trim() && !e.back?.trim()) throw new Error("Each edited question needs a new front or back.");
+        cards[e.number - 1] = { ...card, ...(e.front?.trim() ? { front: e.front.trim().slice(0, 2000) } : {}), ...(e.back?.trim() ? { back: e.back.trim().slice(0, 2000) } : {}) };
+      }
+      return { type: "knowledge", action: name, expected: note, record: withNoteCards(note, cards) };
+    }
+    case "delete_note_cards": {
+      const note = findIn(state.knowledgeItems, args.noteId, "Note");
+      const cards = noteCards(note), removed = new Set((args.numbers as number[]).map(n => cardNumbered(cards, n).id));
+      return { type: "knowledge", action: name, expected: note, record: withNoteCards(note, cards.filter(c => !removed.has(c.id))) };
+    }
+    case "review_cards": {
+      if (!!args.noteId === !!args.deckId) throw new Error("Give noteId or deckId, not both.");
+      const source = args.noteId ? { kind: "note" as const, id: args.noteId as string } : { kind: "deck" as const, id: args.deckId as string };
+      const find = (s: BrainState) => source.kind === "note" ? findIn(s.knowledgeItems, source.id, "Note") : findIn(studyOf(s).decks, source.id, "Deck");
+      const before = find(state);
+      const cards = source.kind === "note" ? noteCards(before) : (before as FlashcardDeck).cards;
+      const grades = new Map((args.grades as Array<{ number: number; grade: Grade }>).map(g => [cardNumbered(cards, g.number).id, g.grade]));
+      return { type: source.kind === "note" ? "knowledge" : "deck", action: name, expected: before, record: find(gradeCards(state, source, grades)) };
     }
     case "create_quiz": {
       const study = studyOf(state);

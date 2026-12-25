@@ -22,6 +22,18 @@ const str = (value: unknown, max = 2000) => (typeof value === "string" ? value.t
 const num = (value: unknown, fallback: number) => (Number.isFinite(value) ? Number(value) : fallback);
 const DOC_KINDS: StudyDocumentKind[] = ["pdf", "docx", "pptx", "text", "image"];
 
+/** Valid flashcards only, with every scheduling field in range. */
+export function normalizeCards(value: unknown, today = getLocalDateString()): Flashcard[] {
+  const seen = new Set<string>();
+  return (Array.isArray(value) ? value : [])
+    .filter((c: any) => c && typeof c.id === "string" && str(c.front) && str(c.back) && !seen.has(c.id) && !!seen.add(c.id))
+    .map((c: any) => ({
+      id: c.id, front: str(c.front), back: str(c.back), ...(typeof c.sourceDocId === "string" ? { sourceDocId: c.sourceDocId } : {}),
+      due: /^\d{4}-\d{2}-\d{2}$/.test(c.due) ? c.due : today, interval: Math.max(0, num(c.interval, 0)),
+      ease: Math.min(3, Math.max(1.3, num(c.ease, 2.5))), reps: Math.max(0, num(c.reps, 0)), lapses: Math.max(0, num(c.lapses, 0)),
+    }));
+}
+
 /** Drops records that are malformed or orphaned, so a bad sync can never break the UI or the assistant. */
 export function normalizeStudy(value: unknown): StudyState {
   const raw = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
@@ -58,11 +70,7 @@ export function normalizeStudy(value: unknown): StudyState {
   const decks: FlashcardDeck[] = unique(list("decks").filter((d) => courseIds.has(d.courseId)).map((d) => ({
     id: d.id, courseId: d.courseId, title: str(d.title, 120) || "Flashcards",
     sourceDocIds: Array.isArray(d.sourceDocIds) ? d.sourceDocIds.filter((x: unknown) => typeof x === "string") : [],
-    cards: unique((Array.isArray(d.cards) ? d.cards : []).filter((c: any) => c && typeof c.id === "string" && str(c.front) && str(c.back)).map((c: any) => ({
-      id: c.id, front: str(c.front), back: str(c.back), ...(typeof c.sourceDocId === "string" ? { sourceDocId: c.sourceDocId } : {}),
-      due: /^\d{4}-\d{2}-\d{2}$/.test(c.due) ? c.due : today, interval: Math.max(0, num(c.interval, 0)),
-      ease: Math.min(3, Math.max(1.3, num(c.ease, 2.5))), reps: Math.max(0, num(c.reps, 0)), lapses: Math.max(0, num(c.lapses, 0)),
-    }))),
+    cards: normalizeCards(d.cards, today),
     createdAt: str(d.createdAt) || now, updatedAt: str(d.updatedAt) || now,
   })));
   const quizzes: Quiz[] = unique(list("quizzes").filter((q) => courseIds.has(q.courseId)).map((q) => ({

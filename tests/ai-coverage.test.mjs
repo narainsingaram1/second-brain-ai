@@ -278,3 +278,29 @@ test('Progress photos: log, edit details and measurements, require approval to d
   assert.match(approvalReason('delete_progress_photo', { untrustedRead: false, changes: 0, askBeforeChanges: false }), /approval/);
   assert.equal(applyMutation(s, del).progressPhotos.length, 0);
 });
+
+test('Review questions on a note can be added, reworded, graded and deleted, and deleting waits for approval', async () => {
+  const { executeRead } = await load('/src/services/brainTools.ts');
+  const note = { id: 'n1', title: 'Transformers', subject: 'Transformers', content: 'Attention weighs tokens.', summary: '', status: 'Draft', startDate: '2026-01-01', endDate: '2026-01-01', updatedAt: '2026-01-01T00:00:00.000Z' };
+  let s = { ...emptyState(), knowledgeItems: [note] };
+  let r = run(s, 'create_note_cards', { noteId: 'n1', cards: [{ front: 'Why attention?', back: 'Context' }, { front: 'why ATTENTION?', back: 'dup' }, { front: 'Why scale scores?', back: 'Stable softmax' }] }); s = r.state;
+  assert.deepEqual(s.knowledgeItems[0].cards.map(c => c.front), ['Why attention?', 'Why scale scores?'], 'repeats are left out');
+  assert.match(describeMutation('create_note_cards', r.m).summary, /Add 2 review questions to "Transformers"/);
+  assert.throws(() => run(s, 'create_note_cards', { noteId: 'n1', cards: [{ front: 'Why attention?', back: 'x' }] }), /already has/);
+
+  const queue = (await executeRead('review_queue', {}, s, '')).output;
+  assert.equal(queue.total, 2); assert.equal(queue.due[1].number, 2); assert.equal(queue.due[1].noteId, 'n1');
+
+  s = run(s, 'update_note_cards', { noteId: 'n1', editCards: [{ number: 1, back: 'It weighs context' }] }).state;
+  assert.equal(s.knowledgeItems[0].cards[0].back, 'It weighs context');
+  s = run(s, 'review_cards', { noteId: 'n1', grades: [{ number: 2, grade: 'good' }] }).state;
+  assert.equal(s.knowledgeItems[0].cards[1].reps, 1); assert.equal(s.knowledgeItems[0].cards[0].reps, 0);
+  assert.equal(s.knowledgeItems[0].updatedAt, note.updatedAt, 'reviewing does not make the note look edited');
+  assert.equal((await executeRead('review_queue', {}, s, '')).output.total, 1);
+  assert.throws(() => run(s, 'review_cards', { noteId: 'n1', grades: [{ number: 9, grade: 'good' }] }), /doesn't exist/);
+  assert.throws(() => run(s, 'review_cards', { grades: [{ number: 1, grade: 'good' }] }), /noteId or deckId/);
+
+  assert.match(approvalReason('delete_note_cards', { untrustedRead: false, changes: 0, askBeforeChanges: false }), /approval/);
+  s = run(s, 'delete_note_cards', { noteId: 'n1', numbers: [1, 2] }).state;
+  assert.equal('cards' in s.knowledgeItems[0], false); assert.equal(s.knowledgeItems[0].content, note.content);
+});
