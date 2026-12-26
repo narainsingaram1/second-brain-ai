@@ -1,5 +1,4 @@
 import { Task, Habit, JournalEntry } from "../types";
-import { getLocalDateString } from "../utils/habitStreaks";
 import { extractTextToolCalls, stripToolMarkup } from "../utils/toolMarkup";
 import { DEFAULT_PROVIDER_BASE, isOllamaProvider, isServerHeldKey, normalizeProviderBase, providerBase as currentProviderBase, providerFetch, providerUrl } from "./providerTransport";
 import { readUsage, type CallUsage } from "../utils/usage";
@@ -708,81 +707,4 @@ Keep the tone encouraging, concise, and deeply actionable. Format in clean markd
     model,
     systemPrompt
   );
-}
-
-/**
- * Intelligent AI Quick Capture Auto-Classifier:
- * Parses raw text/voice/URL input and automatically determines entity type, structured attributes.
- */
-export async function autoClassifyWithAI(
-  rawInput: string,
-  apiKey: string,
-  model: string = FAST_MODEL
-): Promise<{
-  type: "task" | "knowledge" | "journal" | "habit";
-  title: string;
-  dueDate?: string;
-  priority?: "urgent" | "high" | "medium" | "low";
-  section?: string;
-  mood?: "ecstatic" | "great" | "neutral" | "tired" | "stressed";
-  frequency?: "daily" | "weekdays" | "weekends";
-  tags?: string[];
-  notes?: string;
-}> {
-  const today = getLocalDateString();
-  const systemPrompt = `You are a precision parser for an AI Second Brain quick capture system. Today is ${today}.
-Analyze the user's quick thought, task, journal snippet, URL, or habit.
-Classify it into ONE of:
-- "task": An actionable todo or errand.
-- "knowledge": An informational note, book insight, bookmark, research summary, or article link.
-- "journal": A personal reflection, mood check-in, wins, challenges, or emotional thought.
-- "habit": A recurring routine or daily/weekly behavior to build.
-
-Return ONLY a valid JSON object with:
-{
-  "type": "task" | "knowledge" | "journal" | "habit",
-  "title": "Clean, concise title",
-  "dueDate": "YYYY-MM-DD" (if applicable, else omit),
-  "priority": "urgent" | "high" | "medium" | "low" (if task),
-  "section": "Academic" | "Career" | "Health" | "Finance" | "Personal",
-  "mood": "ecstatic" | "great" | "neutral" | "tired" | "stressed" (if journal),
-  "frequency": "daily" | "weekdays" | "weekends" (if habit),
-  "tags": ["tag1", "tag2"],
-  "notes": "additional context or description"
-}
-Do NOT include markdown formatting or backticks. Return raw JSON only.`;
-
-  try {
-    const raw = await queryOpenRouter(
-      [{ role: "user", content: rawInput }],
-      apiKey,
-      model,
-      systemPrompt,
-      { temperature: 0.2, maxTokens: 600, json: true }
-    );
-
-    const parsed = parseModelJson<any>(raw);
-    if (parsed && parsed.type && parsed.title) {
-      return parsed;
-    }
-  } catch {}
-
-  // Fallback heuristic classification
-  const lower = rawInput.toLowerCase();
-  const isUrl = /https?:\/\//i.test(rawInput);
-  const isHabit = /\b(daily|every day|routine|streak|workout|meditate|drink water)\b/i.test(lower);
-  const isJournal = /\b(felt|feeling|today was|grateful|mood|tired|stressed|proud|wins|reflection)\b/i.test(lower);
-
-  let type: "task" | "knowledge" | "journal" | "habit" = "task";
-  if (isUrl) type = "knowledge";
-  else if (isHabit) type = "habit";
-  else if (isJournal) type = "journal";
-
-  return {
-    type,
-    title: rawInput.slice(0, 80).trim(),
-    priority: "medium",
-    section: "Academic",
-    notes: rawInput,
-  };
 }

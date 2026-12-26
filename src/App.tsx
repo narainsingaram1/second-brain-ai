@@ -5,6 +5,7 @@ import { followSubsectionRename } from "./utils/study";
 import { authSession as managedAuthSession, localManagedUser, managedAuthEnabled } from "./services/managedAuth";
 import { cloudEnabled, cloudHasUnsavedChanges, cloudStatus, refreshCloud, REMOTE_CHANGE_EVENT } from "./services/cloudSync";
 import { useBrainConversation } from "./hooks/useBrainConversation";
+import { viewingOf } from "./utils/viewing";
 import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from "react";
 import { BrainState, Task, Habit, JournalEntry, KnowledgeItem, AuthSession, AuditLogEntry, TaskStatus, NoteFolder, CalendarEvent } from "./types";
 import { loadCachedState, loadInitialState, persistLatestBrainState, writeEmergencySnapshot } from "./services/storage";
@@ -34,7 +35,7 @@ import type { SettingsSectionId } from "./components/SettingsView";
 import { clearVectorVaultDB } from "./services/database";
 import { accessToken, finishGoogleConnect, getStoredKey, serverFeatures } from "./services/serverApi";
 import { isServerHeldKey, SERVER_HELD_KEY, setProviderProxyAuth } from "./services/providerTransport";
-import { Plus, CheckSquare, Flame, BookOpen, FolderPlus, X, Zap, FileText, ArrowLeft } from "lucide-react";
+import { Plus, CheckSquare, Flame, BookOpen, FolderPlus, X, MessageCircle, FileText, ArrowLeft } from "lucide-react";
 import { AppSkeleton, PageLoading } from "./components/AppSkeleton";
 import { rememberedTab, rememberTab, rememberTheme } from "./utils/startupMemory";
 import { getRecordLocation, type RecordLocation } from "./utils/recordNavigation";
@@ -95,7 +96,7 @@ const CatchUp = lazy(() => import("./components/catchup/CatchUp"));
 const Nudges = lazy(() => import("./components/catchup/Nudges").then(m => ({ default: m.Nudges })));
 const NoteFiler = lazy(() => import("./components/NoteFiler").then(m => ({ default: m.NoteFiler })));
 const BrowserCaptures = lazy(() => import("./components/BrowserCaptures").then(m => ({ default: m.BrowserCaptures })));
-const UniversalQuickCapture = lazy(() => import("./components/UniversalQuickCapture").then(m => ({ default: m.UniversalQuickCapture })));
+const IrisDock = lazy(() => import("./components/iris/IrisDock").then(m => ({ default: m.IrisDock })));
 const SemanticMemoryVaultModal = lazy(() => import("./components/SemanticMemoryVaultModal").then(m => ({ default: m.SemanticMemoryVaultModal })));
 const AuditLogModal = lazy(() => import("./components/AuditLogModal").then(m => ({ default: m.AuditLogModal })));
 const warmViews: Partial<Record<string, () => Promise<unknown>>> = {
@@ -553,10 +554,19 @@ export const App: React.FC = () => {
   const [isKnowledgeModalOpen, setIsKnowledgeModalOpen] = useState(false);
   const [activeEditKnowledge, setActiveEditKnowledge] = useState<KnowledgeItem | null>(null);
   const [isQuickAddMenuOpen, setIsQuickAddMenuOpen] = useState(false);
-  const [isQuickCaptureOpen, setIsQuickCaptureOpen] = useState(false);
+  const [isIrisOpen, setIsIrisOpen] = useState(false);
   const [isVaultModalOpen, setIsVaultModalOpen] = useState(false);
   const [voiceOpen, setIsVoiceOpen] = useState<boolean | null>(null);
   const isVoiceOpen = voiceOpen === true;
+  /** The chat is on screen, so Iris needs no panel of her own. */
+  const chatVisible = splitActive ? isChatTabId(primaryTarget.tab) || isChatTabId(split.secondary.tab) : isChatTab;
+  const chatVisibleRef = useRef(chatVisible);
+  chatVisibleRef.current = chatVisible;
+  /** ⌘J, ⌘⌥N: the panel on any page, or the message box where the chat is already open. */
+  const summonIris = useCallback((toggle = false) => {
+    if (chatVisibleRef.current) document.querySelector<HTMLTextAreaElement>(".chat-workspace .chat-composer textarea")?.focus();
+    else setIsIrisOpen(open => toggle ? !open : true);
+  }, []);
   const closeVoice = () => setIsVoiceOpen(open => open === null ? null : false);
   const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
   const [isCatchUpOpen, setIsCatchUpOpen] = useState(false);
@@ -771,7 +781,7 @@ export const App: React.FC = () => {
     return () => { disposed = true; clearInterval(timer); window.removeEventListener("focus", refresh); window.removeEventListener(REMOTE_CHANGE_EVENT, refresh); };
   }, [hasState, hydrating, agentActive]);
 
-  // Listen for Tauri native global hotkey event: ⌘⌥N or ⌥⇧N (open-quick-capture)
+  // The desktop app's global shortcut (⌘⌥N or ⌥⇧N) opens Iris's panel.
   useEffect(() => {
     if (!(window as any).__TAURI_INTERNALS__ && !(window as any).__TAURI__) return;
     let unlisten: (() => void) | undefined;
@@ -780,7 +790,7 @@ export const App: React.FC = () => {
     import("@tauri-apps/api/event")
       .then(({ listen }) => {
         return listen("open-quick-capture", () => {
-          setIsQuickCaptureOpen(true);
+          summonIris();
         }).then((unsub) => {
           unlisten = unsub;
         });
@@ -1213,6 +1223,15 @@ export const App: React.FC = () => {
         return;
       }
 
+      // ⌘J (or ⌘⌥N, as in the desktop app): Iris's panel, also while writing in a field or note.
+      const isAltN = e.altKey && (e.key.toLowerCase() === "n" || e.code === "KeyN");
+      if (!isVoiceOpen && (e.metaKey || e.ctrlKey) && (isAltN || (e.key.toLowerCase() === "j" && !e.altKey && !e.shiftKey))) {
+        e.preventDefault();
+        e.stopPropagation();
+        summonIris(true);
+        return;
+      }
+
       if (isVoiceOpen || (e.target instanceof HTMLElement && (e.target.isContentEditable || e.target.closest("input, textarea, select")))) return;
       // ⌘Z Undo (without shift)
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.code === "KeyZ") {
@@ -1231,12 +1250,11 @@ export const App: React.FC = () => {
         return;
       }
 
-      // ⌘⌥N (Cmd+Option+N / Ctrl+Alt+N) or ⌥⇧N (Option+Shift+N): Universal Quick Capture
-      const isAltN = e.altKey && (e.key.toLowerCase() === "n" || e.code === "KeyN");
-      if (((e.metaKey || e.ctrlKey) && isAltN) || (e.shiftKey && isAltN)) {
+      // ⌥⇧N types a letter, so it only opens the panel outside text fields.
+      if (e.shiftKey && isAltN) {
         e.preventDefault();
         e.stopPropagation();
-        setIsQuickCaptureOpen(true);
+        summonIris();
         return;
       }
 
@@ -1933,13 +1951,13 @@ export const App: React.FC = () => {
               <button
                 onClick={() => {
                   setIsQuickAddMenuOpen(false);
-                  setIsQuickCaptureOpen(true);
+                  summonIris();
                 }}
                 className="quick-add-item"
               >
-                <Zap size={16} strokeWidth={1.5} />
-                <span>Quick capture</span>
-                <kbd>⌘⌥N</kbd>
+                <MessageCircle size={16} strokeWidth={1.5} />
+                <span>Ask Iris</span>
+                <kbd>⌘J</kbd>
               </button>
 
               <button
@@ -2019,24 +2037,11 @@ export const App: React.FC = () => {
       )}
 
       {!hydrating && <Suspense fallback={null}><BrowserCaptures notes={state.knowledgeItems} apiKey={state.openRouterKey} onSave={handleSaveKnowledge} /><NoteFiler state={state} onChange={updateState} /><Nudges state={state} onChange={updateState} /></Suspense>}
+      {!hydrating && <Suspense fallback={null}><IrisDock conversation={conversation} state={state} visible={!chatVisible && !isVoiceOpen} open={isIrisOpen} onOpenChange={setIsIrisOpen}
+        viewing={viewingOf(focusedTab, focusedTarget)} onOpenChat={() => { if (conversation.openId) openChatThread(conversation.openId); }} onSaveNote={handleSaveKnowledge} /></Suspense>}
       {isCatchUpOpen && <Suspense fallback={null}><CatchUp state={state} onChange={updateState} onClose={() => setIsCatchUpOpen(false)} onAsk={prompt => { void askAssistant(prompt); }} onOpenChat={openChatThread} onOpenTasks={() => navigateTab("tasks")} /></Suspense>}
 
       {/* Modals */}
-      {isQuickCaptureOpen && (
-        <Suspense fallback={null}>
-          <UniversalQuickCapture
-            isOpen={isQuickCaptureOpen}
-            onClose={() => setIsQuickCaptureOpen(false)}
-            brainState={state}
-            onAddTask={handleSaveTask}
-            onAddJournal={handleSaveJournalEntry}
-            onAddKnowledge={handleSaveKnowledge}
-            onAddHabit={handleSaveHabit}
-            openRouterKey={state.openRouterKey}
-          />
-        </Suspense>
-      )}
-
       {isVaultModalOpen && (
         <Suspense fallback={null}>
           <SemanticMemoryVaultModal

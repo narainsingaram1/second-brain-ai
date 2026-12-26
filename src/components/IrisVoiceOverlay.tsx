@@ -26,12 +26,13 @@ import type { BrainConversation } from "../hooks/useBrainConversation";
 import { useIrisVoice, type HeardAudio } from "../hooks/useIrisVoice";
 import { type IrisVoiceMode, VOICE_MODELS } from "../utils/irisVoice";
 import { NEURAL_VOICES } from "../services/neuralVoice";
-import { DEFAULT_PROVIDER_BASE, isGeminiProvider, isServerHeldKey, providerBase } from "../services/providerTransport";
+import { isGeminiProvider, isServerHeldKey, providerBase } from "../services/providerTransport";
 import { DEFAULT_LIVE_MODEL, LIVE_EXCLUDED_TOOLS, LIVE_VOICES, liveInstructions, liveSetupMessage, liveSocketUrl, type LiveFunctionCall } from "../services/geminiLive";
 import { apiJson } from "../services/serverApi";
 import { IrisSubtitles } from "./IrisSubtitles";
 import { GroqVoiceSettings } from "./GroqVoiceSettings";
-import { ensureGroqModel, GROQ_BASE, GROQ_VOICE_MODEL, getGroqKey, getGroqModel, recordGroqResult } from "../services/groq";
+import { ensureGroqModel, GROQ_VOICE_MODEL, getGroqKey } from "../services/groq";
+import { answerHearsAudio, voiceTurnOptions } from "../services/voiceTurn";
 import type { ChatSource } from "../utils/chatPresentation";
 import { repairLeakedToolCalls } from "../utils/irisUi";
 import { DialogBackdrop } from "./workspace/DialogBackdrop";
@@ -108,27 +109,13 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   );
   const stateRef = useRef(state);
   stateRef.current = state;
-  /**
-   * Whether the model answering a voice turn hears audio (Gemini, directly through Google AI Studio or through
-   * OpenRouter), so the user's recording goes with the transcript. A Groq voice brain only reads text.
-   */
-  const answerHearsAudio = () => {
-    const prefs = voiceRef.current?.prefs;
-    if (!prefs) return false;
-    if (prefs.voiceModel === GROQ_VOICE_MODEL && getGroqKey()) return false;
-    const base = providerBase();
-    if (isGeminiProvider(base)) return true;
-    const model = prefs.voiceModel && prefs.voiceModel !== GROQ_VOICE_MODEL && base === DEFAULT_PROVIDER_BASE
-      ? prefs.voiceModel : stateRef.current.selectedModel || "";
-    return base === DEFAULT_PROVIDER_BASE && /^google\/gemini/.test(model);
-  };
   const voiceRef = useRef<ReturnType<typeof useIrisVoice> | null>(null);
 
   const voice = useIrisVoice({
     apiKey: state.openRouterKey,
     state,
     active: isOpen,
-    hearsAudio: answerHearsAudio,
+    hearsAudio: () => answerHearsAudio(voiceRef.current?.prefs, stateRef.current.selectedModel),
     onTranscriptCommit: (text, _viaMic, audio) => {
       if (!isOpenRef.current || !text.trim()) return;
       void runPromptRef.current(text.trim(), true, audio);
@@ -230,20 +217,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
       setVoiceTurn(willSpeak);
       voice.clearCaptions();
       if (willSpeak) voice.primeAudio();
-      // Voice turns use a fast model. Groq runs on the user's own key (falling back to the chat model); an OpenRouter
-      // model is only used with OpenRouter, since another provider's model names may differ.
-      const groqKey = willSpeak && voice.prefs.voiceModel === GROQ_VOICE_MODEL ? getGroqKey() : "";
-      const voiceModel = willSpeak && !groqKey && voice.prefs.voiceModel !== GROQ_VOICE_MODEL
-        && providerBase() === DEFAULT_PROVIDER_BASE ? voice.prefs.voiceModel : "";
-
       try {
-        await conversation.run(prompt, {
-          ...(willSpeak ? { voice: true } : {}),
-          ...(audio && !groqKey ? { audio } : {}),
-          ...(voiceModel ? { model: voiceModel } : {}),
-          ...(groqKey ? { chatProvider: { base: GROQ_BASE, key: groqKey, model: getGroqModel(), lean: true, label: "Groq",
-            onResult: recordGroqResult } } : {}),
-        });
+        await conversation.run(prompt, voiceTurnOptions(voice.prefs, willSpeak, audio));
       } catch (err) {
         setError(err instanceof Error ? err.message : "Could not complete request.");
       }

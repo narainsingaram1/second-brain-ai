@@ -27,6 +27,7 @@ const {
   DEFAULT_IRIS_VOICE_PREFS,
 } = await server.ssrLoadModule("/src/utils/irisVoice.ts");
 const { IrisOrb } = await server.ssrLoadModule("/src/components/IrisOrb.tsx");
+const { IrisDock } = await server.ssrLoadModule("/src/components/iris/IrisDock.tsx");
 const { IrisVoiceOverlay } = await server.ssrLoadModule("/src/components/IrisVoiceOverlay.tsx");
 const { TopHeader } = await server.ssrLoadModule("/src/components/TopHeader.tsx");
 const { transcriptionVocabulary, isPhantomTranscript } = await server.ssrLoadModule("/src/services/groq.ts");
@@ -242,6 +243,19 @@ test("IrisVoiceOverlay renders pure voice-first stage without chat clutter", () 
   assert.match(html, /aria-label="Back to chat"/);
   assert.match(html, /iris-control-row/);
   assert.doesNotMatch(html, /Suggested commands|chat-transcript|chat-user-bubble/);
+});
+
+test("IrisDock rests as an orb on other pages and stays away from the chat", () => {
+  const conversation = { busy: false, run: async () => ({}), stop() {}, startNew() {}, resume() {}, messages: [{ id: "m1", role: "user", content: "From another chat", timestamp: "" }], openId: "c1" };
+  const dock = visible => renderToStaticMarkup(React.createElement(IrisDock, {
+    conversation, state, visible, open: false, onOpenChange() {}, viewing: { page: "tasks" }, onOpenChat() {}, onSaveNote() {},
+  }));
+  const html = dock(true);
+  assert.match(html, /aria-label="Ask Iris"[^>]*class="iris-voice-orb"/);
+  assert.match(html, /<section[^>]*role="dialog"[^>]*hidden=""/);
+  assert.match(html, /aria-label="Message Iris"/);
+  assert.doesNotMatch(html, /From another chat/, "the panel has its own conversation");
+  assert.match(dock(false), /<div class="iris-dock"[^>]*hidden=""/);
 });
 
 test("TopHeader exposes Voice and its Cmd+K shortcut", () => {

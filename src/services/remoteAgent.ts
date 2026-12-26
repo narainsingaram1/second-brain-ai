@@ -4,6 +4,7 @@ import type { SavedRecord } from "./recordSync";
 import { apiFetch } from "./serverApi";
 import { providerBase } from "./providerTransport";
 import type { PreparedImage } from "../utils/imageInput";
+import type { Viewing } from "../utils/viewing";
 
 export interface RemoteTurn {
   message: AIMessage;
@@ -19,6 +20,8 @@ export interface RemoteTurn {
   providerBase?: string;
   /** The reply will be spoken aloud: the server adds the voice guidance. */
   voice?: boolean;
+  /** The page the user is writing from, when that is not the chat. */
+  viewing?: Viewing;
 }
 export interface RemoteHandlers {
   signal: AbortSignal;

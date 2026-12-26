@@ -49,160 +49,6 @@ function serverEnv() {
 		publicAppUrl: env.PUBLIC_APP_URL || (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : "")
 	};
 }
-// src/utils/habitStreaks.ts
-/** On the server, says whose time zone the work under way is for. In the app the device's own clock is right. */
-function setClockZone(source) {
-	clockZone = source;
-}
-/** Now, on the user's own clock: its hours and date read as they would on their wall. Not a moment to store. */
-function wallNow() {
-	const zone = clockZone?.();
-	if (!zone) return /* @__PURE__ */ new Date();
-	try {
-		const parts = new Intl.DateTimeFormat("en-CA", {
-			timeZone: zone,
-			hourCycle: "h23",
-			year: "numeric",
-			month: "2-digit",
-			day: "2-digit",
-			hour: "2-digit",
-			minute: "2-digit",
-			second: "2-digit"
-		}).formatToParts(/* @__PURE__ */ new Date());
-		const n = (type) => Number(parts.find((p) => p.type === type)?.value);
-		return new Date(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"));
-	} catch {
-		return /* @__PURE__ */ new Date();
-	}
-}
-/**
-* Returns today's date formatted as YYYY-MM-DD in the user's local timezone.
-*/
-function getLocalDateString(d = wallNow()) {
-	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-/**
-* Formats a Date as YYYY-MM-DD.
-*/
-function toDateStr(d) {
-	return getLocalDateString(d);
-}
-/**
-* Parses a YYYY-MM-DD string into a local Date object.
-*/
-function parseDateStr(str) {
-	const [y, m, d] = str.split("-").map(Number);
-	return new Date(y, m - 1, d);
-}
-/**
-* Checks if a date falls on a weekend (Saturday = 6, Sunday = 0).
-*/
-function isWeekend(d) {
-	const day = d.getDay();
-	return day === 0 || day === 6;
-}
-/**
-* Calculates the current real continuous streak for a habit.
-* - If today is marked complete, counts today and every consecutive completed day backward.
-* - If today is not yet marked complete, checks yesterday. If yesterday was completed, the streak
-*   remains alive (today is still in progress!) and counts consecutive completed days backward.
-* - If neither today nor yesterday was completed, current streak is 0.
-* - If frequency is 'weekdays', weekends are skipped and do not break the streak.
-*/
-function calculateHabitStreak(history = {}, frequency = "daily", referenceDateStr) {
-	const todayStr = referenceDateStr || getLocalDateString();
-	const today = parseDateStr(todayStr);
-	const isTodayDone = !!history[todayStr];
-	const prevDay = (d) => {
-		const p = new Date(d);
-		p.setDate(p.getDate() - 1);
-		return p;
-	};
-	let currentCheck;
-	let streak = 0;
-	if (isTodayDone) {
-		currentCheck = today;
-		streak = 1;
-		currentCheck = prevDay(currentCheck);
-	} else {
-		let yesterday = prevDay(today);
-		if (frequency === "weekdays") while (isWeekend(yesterday)) yesterday = prevDay(yesterday);
-		if (history[toDateStr(yesterday)]) {
-			currentCheck = yesterday;
-			streak = 1;
-			currentCheck = prevDay(currentCheck);
-		} else return 0;
-	}
-	let safety = 0;
-	while (safety < 1e4) {
-		safety++;
-		if (frequency === "weekdays" && isWeekend(currentCheck)) {
-			currentCheck = prevDay(currentCheck);
-			continue;
-		}
-		if (history[toDateStr(currentCheck)]) {
-			streak++;
-			currentCheck = prevDay(currentCheck);
-		} else break;
-	}
-	return streak;
-}
-/**
-* Calculates the all-time best (longest) streak for a habit from its full history.
-*/
-function calculateBestStreak(history = {}, frequency = "daily", referenceDateStr) {
-	const currentStreak = calculateHabitStreak(history, frequency, referenceDateStr);
-	const completedDates = Object.entries(history).filter(([_, done]) => !!done).map(([dateStr]) => dateStr).sort();
-	if (completedDates.length === 0) return currentStreak;
-	let maxStreak = 0;
-	let currentChain = 0;
-	let lastDate = null;
-	for (const dateStr of completedDates) {
-		const d = parseDateStr(dateStr);
-		if (!lastDate) {
-			currentChain = 1;
-			lastDate = d;
-			maxStreak = Math.max(maxStreak, currentChain);
-			continue;
-		}
-		const diffMs = d.getTime() - lastDate.getTime();
-		const diffDays = Math.round(diffMs / 864e5);
-		if (diffDays === 0) continue;
-		if (diffDays === 1) currentChain++;
-		else if (frequency === "weekdays") {
-			let allWeekends = true;
-			const step = new Date(lastDate);
-			step.setDate(step.getDate() + 1);
-			while (step < d) {
-				if (!isWeekend(step)) {
-					allWeekends = false;
-					break;
-				}
-				step.setDate(step.getDate() + 1);
-			}
-			if (allWeekends) currentChain++;
-			else currentChain = 1;
-		} else currentChain = 1;
-		lastDate = d;
-		maxStreak = Math.max(maxStreak, currentChain);
-	}
-	return Math.max(maxStreak, currentStreak);
-}
-/**
-* Recomputes and updates the streak and bestStreak on a habit object
-* strictly from its history records.
-*/
-function syncHabitStreaks(habit, referenceDateStr) {
-	const streak = calculateHabitStreak(habit.history, habit.frequency, referenceDateStr);
-	const bestStreak = Math.max(calculateBestStreak(habit.history, habit.frequency, referenceDateStr), streak);
-	return {
-		...habit,
-		streak,
-		bestStreak
-	};
-}
-var clockZone;
-var init_habitStreaks = __esmMin((() => {}));
 // src/utils/toolMarkup.ts
 /** A {"name", "arguments"} object as models write it in text; arguments may itself be a JSON string. */
 function namedCall(value) {
@@ -1673,7 +1519,7 @@ async function readDirect(url, offset, access, signal, limit) {
 	if (!response.ok) throw new Error(`The page returned HTTP ${response.status}.`);
 	const type = (response.headers.get("content-type") || "").toLowerCase();
 	const finalUrl = finalAddress.get(response) || response.url || url.toString();
-	if (type.includes("pdf")) throw new Error("This link is a PDF, which can't be read from a link yet. The user can drop the file into quick capture or a course's Materials instead.");
+	if (type.includes("pdf")) throw new Error("This link is a PDF, which can't be read from a link yet. The user can attach the file to a message, or add it to a course's Materials, instead.");
 	if (type && !/(text\/|html|xml|json|javascript)/.test(type)) throw new Error(`This link is a file (${type.split(";")[0]}), not a readable page.`);
 	const raw_ = await readCapped(response);
 	const page = /html|xml/.test(type) || /^\s*</.test(raw_) ? htmlToText$1(raw_) : {
@@ -2244,8 +2090,160 @@ const eventSortKey = (e) => `${e.date} ${e.startTime || "00:00-"}`;
 const sortEvents = (events) => [...events].sort((a, b) => eventSortKey(a).localeCompare(eventSortKey(b)));
 /** Tasks without a time sort after timed ones on the same day (due "by end of day"). */
 const taskSortKey = (t) => `${t.dueDate} ${t.dueTime || "24:00"}`;
+// src/utils/habitStreaks.ts
+let clockZone;
+/** On the server, says whose time zone the work under way is for. In the app the device's own clock is right. */
+function setClockZone(source) {
+	clockZone = source;
+}
+/** Now, on the user's own clock: its hours and date read as they would on their wall. Not a moment to store. */
+function wallNow() {
+	const zone = clockZone?.();
+	if (!zone) return /* @__PURE__ */ new Date();
+	try {
+		const parts = new Intl.DateTimeFormat("en-CA", {
+			timeZone: zone,
+			hourCycle: "h23",
+			year: "numeric",
+			month: "2-digit",
+			day: "2-digit",
+			hour: "2-digit",
+			minute: "2-digit",
+			second: "2-digit"
+		}).formatToParts(/* @__PURE__ */ new Date());
+		const n = (type) => Number(parts.find((p) => p.type === type)?.value);
+		return new Date(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"));
+	} catch {
+		return /* @__PURE__ */ new Date();
+	}
+}
+/**
+* Returns today's date formatted as YYYY-MM-DD in the user's local timezone.
+*/
+function getLocalDateString(d = wallNow()) {
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+/**
+* Formats a Date as YYYY-MM-DD.
+*/
+function toDateStr(d) {
+	return getLocalDateString(d);
+}
+/**
+* Parses a YYYY-MM-DD string into a local Date object.
+*/
+function parseDateStr(str) {
+	const [y, m, d] = str.split("-").map(Number);
+	return new Date(y, m - 1, d);
+}
+/**
+* Checks if a date falls on a weekend (Saturday = 6, Sunday = 0).
+*/
+function isWeekend(d) {
+	const day = d.getDay();
+	return day === 0 || day === 6;
+}
+/**
+* Calculates the current real continuous streak for a habit.
+* - If today is marked complete, counts today and every consecutive completed day backward.
+* - If today is not yet marked complete, checks yesterday. If yesterday was completed, the streak
+*   remains alive (today is still in progress!) and counts consecutive completed days backward.
+* - If neither today nor yesterday was completed, current streak is 0.
+* - If frequency is 'weekdays', weekends are skipped and do not break the streak.
+*/
+function calculateHabitStreak(history = {}, frequency = "daily", referenceDateStr) {
+	const todayStr = referenceDateStr || getLocalDateString();
+	const today = parseDateStr(todayStr);
+	const isTodayDone = !!history[todayStr];
+	const prevDay = (d) => {
+		const p = new Date(d);
+		p.setDate(p.getDate() - 1);
+		return p;
+	};
+	let currentCheck;
+	let streak = 0;
+	if (isTodayDone) {
+		currentCheck = today;
+		streak = 1;
+		currentCheck = prevDay(currentCheck);
+	} else {
+		let yesterday = prevDay(today);
+		if (frequency === "weekdays") while (isWeekend(yesterday)) yesterday = prevDay(yesterday);
+		if (history[toDateStr(yesterday)]) {
+			currentCheck = yesterday;
+			streak = 1;
+			currentCheck = prevDay(currentCheck);
+		} else return 0;
+	}
+	let safety = 0;
+	while (safety < 1e4) {
+		safety++;
+		if (frequency === "weekdays" && isWeekend(currentCheck)) {
+			currentCheck = prevDay(currentCheck);
+			continue;
+		}
+		if (history[toDateStr(currentCheck)]) {
+			streak++;
+			currentCheck = prevDay(currentCheck);
+		} else break;
+	}
+	return streak;
+}
+/**
+* Calculates the all-time best (longest) streak for a habit from its full history.
+*/
+function calculateBestStreak(history = {}, frequency = "daily", referenceDateStr) {
+	const currentStreak = calculateHabitStreak(history, frequency, referenceDateStr);
+	const completedDates = Object.entries(history).filter(([_, done]) => !!done).map(([dateStr]) => dateStr).sort();
+	if (completedDates.length === 0) return currentStreak;
+	let maxStreak = 0;
+	let currentChain = 0;
+	let lastDate = null;
+	for (const dateStr of completedDates) {
+		const d = parseDateStr(dateStr);
+		if (!lastDate) {
+			currentChain = 1;
+			lastDate = d;
+			maxStreak = Math.max(maxStreak, currentChain);
+			continue;
+		}
+		const diffMs = d.getTime() - lastDate.getTime();
+		const diffDays = Math.round(diffMs / 864e5);
+		if (diffDays === 0) continue;
+		if (diffDays === 1) currentChain++;
+		else if (frequency === "weekdays") {
+			let allWeekends = true;
+			const step = new Date(lastDate);
+			step.setDate(step.getDate() + 1);
+			while (step < d) {
+				if (!isWeekend(step)) {
+					allWeekends = false;
+					break;
+				}
+				step.setDate(step.getDate() + 1);
+			}
+			if (allWeekends) currentChain++;
+			else currentChain = 1;
+		} else currentChain = 1;
+		lastDate = d;
+		maxStreak = Math.max(maxStreak, currentChain);
+	}
+	return Math.max(maxStreak, currentStreak);
+}
+/**
+* Recomputes and updates the streak and bestStreak on a habit object
+* strictly from its history records.
+*/
+function syncHabitStreaks(habit, referenceDateStr) {
+	const streak = calculateHabitStreak(habit.history, habit.frequency, referenceDateStr);
+	const bestStreak = Math.max(calculateBestStreak(habit.history, habit.frequency, referenceDateStr), streak);
+	return {
+		...habit,
+		streak,
+		bestStreak
+	};
+}
 // src/utils/repeat.ts
-init_habitStreaks();
 const shiftDate = (date, days) => {
 	const d = /* @__PURE__ */ new Date(`${date}T12:00:00`);
 	d.setDate(d.getDate() + days);
@@ -2830,7 +2828,6 @@ function renameTaskIcon(appearance, section, oldName, newName) {
 	return next;
 }
 // src/utils/study.ts
-init_habitStreaks();
 const emptyStudy = () => ({
 	courses: [],
 	folders: [],
@@ -5294,6 +5291,41 @@ async function providerKey(deps, store) {
 	if (!sealed) throw new HttpError(412, "Add your AI provider key in Settings so the assistant can run on the server.");
 	return openSecret(deps.secretsKey(), store.userId, "openrouter", sealed);
 }
+// src/utils/viewing.ts
+const PAGES = {
+	tasks: "Tasks",
+	events: "Events",
+	routines: "Routines",
+	knowledge: "Notes",
+	habits: "Habits",
+	journal: "Journal",
+	settings: "Settings",
+	workspace: "Workspaces"
+};
+const recordId = (value) => typeof value === "string" && /^[\w.:-]{1,120}$/.test(value) ? value : void 0;
+/** Only known pages and plain record IDs pass, so this can never carry other text into the assistant's context. */
+function cleanViewing(value) {
+	const v = value;
+	if (!v || typeof v !== "object" || typeof v.page !== "string" || !Object.hasOwn(PAGES, v.page)) return void 0;
+	const noteId = recordId(v.noteId), courseId = recordId(v.courseId), workspaceId = recordId(v.workspaceId);
+	return {
+		page: v.page,
+		...noteId ? { noteId } : {},
+		...courseId ? { courseId } : {},
+		...workspaceId ? { workspaceId } : {}
+	};
+}
+/** The line about it in the assistant's per-turn context. */
+function viewingNote(value) {
+	const v = cleanViewing(value);
+	if (!v) return "";
+	const open = [
+		v.workspaceId && `[workspace:${v.workspaceId}]`,
+		v.courseId && `[course:${v.courseId}]`,
+		v.noteId && `[knowledge:${v.noteId}]`
+	].filter(Boolean);
+	return `The user is writing from the ${PAGES[v.page]} page${open.length ? `, with ${open.join(" and ")} open` : ""}. Words like "this", "here" or "this note" mean what is open there; read it first if you need its contents. If the message is about something else, ignore this.`;
+}
 // src/utils/voiceChannel.ts
 /**
 * Sent at the very end of a voice turn's context, right before the user's words, where models weigh it most. Without
@@ -6145,7 +6177,6 @@ function describeResult(name, args, output) {
 	return {};
 }
 // src/utils/captureText.ts
-init_habitStreaks();
 /**
 * Turns what was read from a page, PDF or file into a note. Pure, so the app, the assistant and the tests share it.
 */
@@ -7897,8 +7928,6 @@ function syncWorkspaceFolders(state) {
 		workspaces: nextWorkspaces
 	} : state;
 }
-// src/utils/workspaces.ts
-init_habitStreaks();
 const DEFAULT_REVIEW_SETTINGS = {
 	againDays: 1,
 	hardDays: 3,
@@ -8081,7 +8110,6 @@ function logSolve(item, date = /* @__PURE__ */ new Date(), options) {
 	};
 }
 // src/utils/weakSpots.ts
-init_habitStreaks();
 const EXPLAIN_DAYS = 45;
 const QUIZ_DAYS = 45;
 const TOPIC_DAYS = 30;
@@ -8175,8 +8203,6 @@ function weakSpots(state, today = getLocalDateString()) {
 	});
 	return spots.sort((a, b) => b.weight - a.weight || a.title.localeCompare(b.title));
 }
-// src/utils/review.ts
-init_habitStreaks();
 const SECONDS_PER_CARD = 30;
 const noteCards = (note) => note.cards?.length ? normalizeCards(note.cards) : [];
 /** The same note with these questions; the field goes away when there are none. */
@@ -8252,7 +8278,6 @@ function gradeCards(state, source, grades, now = wallNow()) {
 	} : d) }));
 }
 // src/utils/dayPlan.ts
-init_habitStreaks();
 /**
 * Plan my day. Everything with a set time (classes, events, Google Calendar) goes in first; meals, habits, the planned
 * workout, reviews and tasks are fitted around it. Plain rules, so a plan is instant, free and never double-books. AI is
@@ -8722,7 +8747,6 @@ function pinBlock(state, date, pin) {
 	};
 }
 // src/utils/nudges.ts
-init_habitStreaks();
 /** A moment on the user's own clock, "YYYY-MM-DDTHH:MM", with no time zone: it means that time wherever they are. */
 const isRemindAt = (value) => typeof value === "string" && value.length === 16 && value[10] === "T" && isValidDate(value.slice(0, 10)) && isValidTime(value.slice(11));
 const shiftDay = (date, days) => new Date(Date.parse(`${date}T12:00:00Z`) + days * 864e5).toISOString().slice(0, 10);
@@ -8737,8 +8761,6 @@ const nudgeSettings = (state) => ({
 	on: state.preferences?.nudges?.on !== false,
 	evening: state.preferences?.nudges?.evening !== false
 });
-// src/utils/radar.ts
-init_habitStreaks();
 const STALE_DAYS = 14;
 const START_DAYS = 6;
 const EXAM_DAYS = 10;
@@ -9574,7 +9596,6 @@ function restoreNoteImages(text, original) {
 /** Note text without image Markdown, for summaries and previews. */
 const stripNoteImages = (text) => text.replace(/!\[[^\]]*\]\((?:data:image\/[^)\s]+|[^)\s]+)(?:\s+"[^"]*")?\)/g, " ").replace(/<img\b[^>]*>/gi, " ");
 // src/services/brainRetrieval.ts
-init_habitStreaks();
 init_providerTransport();
 function trackerDate(item) {
 	if (item.kind === "job_application" && typeof item.fields.appliedDate === "string") return item.fields.appliedDate;
@@ -33554,7 +33575,6 @@ function routineFields(base, args) {
 	return r;
 }
 // src/utils/synthesis.ts
-init_habitStreaks();
 const MIN_WORDS = 15;
 const MAX_WEEK_NOTES = 25;
 const MAX_OLDER = 6;
@@ -33735,7 +33755,6 @@ function restoreEntry(state, entry, all) {
 /** Whether it still has a home: a deck needs its course. */
 const canRestore = (state, e) => !(e.collection === "study.decks" || e.collection === "study.quizzes") || studyOf(state).courses.some((c) => c.id === e.record.courseId);
 // src/utils/taskState.ts
-init_habitStreaks();
 /**
 * Normalizes a Task to ensure a single, consistent source of truth.
 * The `status` field ('not_started' | 'in_progress' | 'completed') is the canonical state.
@@ -34553,7 +34572,6 @@ function computeInstantRelatedContext(state, current, limit = 6) {
 	};
 }
 // src/services/brainTools.ts
-init_habitStreaks();
 const s_ = { type: "string" };
 const d_ = (description) => ({
 	type: "string",
@@ -40958,7 +40976,6 @@ function describeBatch(batch) {
 // src/services/agentDispatcher.ts
 init_providerTransport();
 init_openrouter();
-init_habitStreaks();
 init_toolMarkup();
 init_usage();
 /** Cards are shown through a real tool: models call tools far more reliably than they follow a text format. */
@@ -41376,6 +41393,7 @@ function boundedMessages(state, prompt, options, messageId, vision = false, file
 			}).format(/* @__PURE__ */ new Date())}. Resolve relative dates and times on this local calendar.`;
 		})(),
 		lifeSnapshot(state),
+		viewingNote(options.viewing),
 		`Sections and subsections: ${JSON.stringify(state.subsections)}.`,
 		state.workspaces?.length ? `Workspaces: ${state.workspaces.map((w) => `${w.name} (${w.template}) [workspace:${w.id}]`).join(", ")}.` : "",
 		state.noteFolders?.length ? `Note folders: ${state.noteFolders.map((f) => `${f.name}${f.workspaceId ? ` (notes of workspace:${f.workspaceId})` : ""} [folder:${f.id}]`).join(", ")}.` : "",
@@ -42892,7 +42910,6 @@ function learnFromTurn(state, message, reply, signal, base) {
 	}], signal, base);
 }
 // server/lib/zone.ts
-init_habitStreaks();
 /**
 * The server's own clock is UTC, so in the evening it is already tomorrow there. Work done for a user runs inside
 * their time zone: "today", planning and due dates then mean their day. Kept per request, so accounts never mix.
@@ -43016,6 +43033,7 @@ async function runTurn(store, key, input, emit, signal, externalTools, web) {
 		providerBase: input.providerBase,
 		excludeTools: input.excludeTools,
 		voice: input.voice,
+		viewing: input.viewing,
 		budget: input.budget,
 		externalTools: combineToolsets(web ? webToolset(web, key, state.selectedModel, input.providerBase) : void 0, externalTools),
 		retrieval: {

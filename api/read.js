@@ -392,7 +392,7 @@ async function readDirect(url, offset, access, signal, limit) {
 	if (!response.ok) throw new Error(`The page returned HTTP ${response.status}.`);
 	const type = (response.headers.get("content-type") || "").toLowerCase();
 	const finalUrl = finalAddress.get(response) || response.url || url.toString();
-	if (type.includes("pdf")) throw new Error("This link is a PDF, which can't be read from a link yet. The user can drop the file into quick capture or a course's Materials instead.");
+	if (type.includes("pdf")) throw new Error("This link is a PDF, which can't be read from a link yet. The user can attach the file to a message, or add it to a course's Materials, instead.");
 	if (type && !/(text\/|html|xml|json|javascript)/.test(type)) throw new Error(`This link is a file (${type.split(";")[0]}), not a readable page.`);
 	const raw_ = await readCapped(response);
 	const page = /html|xml/.test(type) || /^\s*</.test(raw_) ? htmlToText(raw_) : {

@@ -7,9 +7,11 @@ import "../../src/redesign.css";
 import "../../src/iris-voice.css";
 import "../../src/iris-shell.css";
 import "../../src/iris-pages.css";
+import "../../src/mobile.css";
 import { ChatHistoryRail } from "../../src/components/ChatHistoryRail";
 import { IrisVoiceOverlay } from "../../src/components/IrisVoiceOverlay";
 import { ChatWorkspace } from "../../src/components/ChatWorkspace";
+import { IrisDock } from "../../src/components/iris/IrisDock";
 import { Sidebar } from "../../src/components/Sidebar";
 import { TopHeader } from "../../src/components/TopHeader";
 import { conversationTitle } from "../../src/utils/chatPresentation";
@@ -89,11 +91,16 @@ window.fetch = async (_url, init) => {
   } });
   return new Response(body, { headers: { "content-type": "text/event-stream" } });
 };
+// ?dock shows another page instead of the chat, with Iris in its corner. ?phone adds the phone layout's class.
+const params = new URLSearchParams(location.search);
+if (params.has("phone")) document.documentElement.classList.add("is-phone");
 function Fixture() {
   const [state, setState] = useState<BrainState | null>({ userId: "ui-fixture", tasks, events, habits: [], journalEntries: [], knowledgeItems: [lc3Note], sections: ["Academic"], subsections: { Academic: ["General"] }, chatHistory: [], conversations: [], selectedModel: "fixture/synthetic-model", openRouterKey: "fixture-only", theme: "light" });
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [dockOpen, setDockOpen] = useState(false);
+  const [page, setPage] = useState(params.has("dock") ? "tasks" : "home");
   const conversation = useBrainConversation(state, setState, () => {});
   (window as unknown as { __fixtureTasks: () => string[] }).__fixtureTasks = () => state?.tasks.map(t => t.title) || [];
   if (!state) return null;
@@ -122,10 +129,13 @@ function Fixture() {
       <TopHeader activeTab="home" pageTitle={messages.some(message => message.role === "user") ? conversationTitle(messages) : undefined} theme={state.theme} onToggleTheme={toggleTheme} onOpenVoice={openVoice}
         onOpenMobileNav={() => setMobileOpen(true)} onOpenAuth={() => {}} onOpenNotifications={() => {}} />
       <main className="flex-1 min-h-0 flex flex-col overflow-hidden">
-        <ChatWorkspace conversation={conversation} state={state} messages={messages} voiceOpen={voiceOpen} onOpenVoice={openVoice}
+        {page === "home" ? <ChatWorkspace conversation={conversation} state={state} messages={messages} voiceOpen={voiceOpen} onOpenVoice={openVoice}
           onSaveNote={note => setState(prev => prev && ({ ...prev, knowledgeItems: [...prev.knowledgeItems, note] }))} onOpenSettings={() => {}} />
+          : <ul className="p-10 grid gap-4 overflow-auto">{[...state.tasks, ...tasks, ...tasks].map((t, i) => <li key={i} className="border-b pb-3">{t.title}</li>)}</ul>}
       </main>
     </div>
+    <IrisDock conversation={conversation} state={state} visible={page !== "home" && !voiceOpen} open={dockOpen} onOpenChange={setDockOpen} viewing={{ page: "tasks" }} onOpenChat={() => setPage("home")}
+      onSaveNote={note => setState(prev => prev && ({ ...prev, knowledgeItems: [note, ...prev.knowledgeItems] }))} />
     <IrisVoiceOverlay isOpen={voiceOpen} onClose={() => setVoiceOpen(false)} onOpenFullChat={() => {}} conversation={conversation} state={state} messages={messages} />
   </div>;
 }

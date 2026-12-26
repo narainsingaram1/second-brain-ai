@@ -48,7 +48,7 @@ export async function handleTelegramUpdate(deps: Deps, telegram: TelegramClient,
   if (query) return decide(deps, telegram, admin, account, query);
   const text = (message?.text ?? message?.caption)?.trim() || "";
   if (!message) return;
-  if (!text && !message.photo?.length && !message.voice) return telegram.send(chat.id, "I can read text, photos and voice messages here. For PDFs and other files, drop them into quick capture in Synapse, or send me a link.");
+  if (!text && !message.photo?.length && !message.voice) return telegram.send(chat.id, "I can read text, photos and voice messages here. For PDFs and other files, attach them to a message in Synapse, or send me a link.");
   if (/^\/(start|help)\b/i.test(text)) return telegram.send(chat.id, HELP);
   if (/^\/stop\b/i.test(text) || /^\/resume\b/i.test(text)) {
     const on = /^\/resume\b/i.test(text);

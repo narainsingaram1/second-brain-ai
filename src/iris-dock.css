@@ -1,0 +1,143 @@
+/* Iris on every page. Her orb rests in the corner; opened, it perches on a small panel like a head on shoulders:
+   the disc behind the orb and the panel read as one shape, so the disc covers the panel's top edge where they meet. */
+.iris-dock {
+  --disc: 52px;
+  position: absolute;
+  right: max(20px, env(safe-area-inset-right));
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.iris-dock[hidden], .iris-dock-panel[hidden] { display: none; }
+.iris-dock[data-open] {
+  --disc: 76px;
+  --sunk: 30px;
+  z-index: 70;
+  align-items: center;
+  width: min(420px, calc(100% - 40px));
+  pointer-events: none;
+}
+.iris-dock[data-open] > * { pointer-events: auto; }
+
+.iris-dock-orb { position: relative; z-index: 1; display: grid; place-items: center; width: var(--disc); height: var(--disc); flex: none; }
+.iris-dock-orb::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--workspace-line-strong);
+  border-radius: 50%;
+  background: var(--workspace-panel);
+  box-shadow: 0 6px 20px rgb(0 0 0 / .1);
+}
+.dark .iris-dock-orb::before { box-shadow: 0 6px 24px rgb(0 0 0 / .5); }
+.iris-dock .iris-voice-orb { --orb-size: 62px; margin: -5px; }
+.iris-dock[data-open] .iris-voice-orb { --orb-size: 88px; margin: -6px; }
+.iris-dock .iris-orb-halo { display: none; }
+.iris-dock[data-open] .iris-dock-orb { margin-bottom: calc(-1 * var(--sunk)); }
+.iris-dock[data-open] .iris-dock-orb::before { box-shadow: none; clip-path: inset(0 0 calc(var(--sunk) - 1px) 0); }
+.iris-dock-dot {
+  position: absolute; top: 2px; right: 2px; width: 12px; height: 12px; border: 2px solid var(--workspace-panel); border-radius: 50%;
+  background: var(--workspace-ink); pointer-events: none;
+}
+
+.iris-dock-panel {
+  --chat-border: color-mix(in srgb, var(--workspace-line-strong) 74%, transparent);
+  --chat-reading-surface: var(--workspace-panel);
+  --chat-gutter: 16px;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-height: min(620px, calc(var(--app-viewport-height, 100dvh) - 150px));
+  border: 1px solid var(--workspace-line-strong);
+  border-radius: 22px;
+  background: var(--workspace-panel);
+  color: var(--workspace-ink);
+  box-shadow: 0 18px 50px -12px rgb(0 0 0 / .22);
+  animation: iris-dock-in 260ms var(--ease);
+}
+.dark .iris-dock-panel { box-shadow: 0 18px 60px -8px rgb(0 0 0 / .7); }
+@keyframes iris-dock-in { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+
+.iris-dock-bar { display: flex; flex: none; gap: 2px; padding: 8px 8px 4px; }
+.iris-dock-gap { flex: 1; }
+.iris-dock-panel .chat-icon-button:disabled { opacity: .35; }
+
+.iris-dock-welcome { padding: 6px 8px 8px; }
+.iris-dock-welcome > p { margin: 0 0 8px; font-size: 17px; font-weight: 600; letter-spacing: -.01em; text-align: center; }
+.iris-dock-welcome .chat-suggestion { min-height: 36px; padding: 6px 12px; animation: none; }
+.iris-dock-welcome .chat-suggestion strong { color: var(--workspace-secondary); font-size: 14px; font-weight: 400; }
+.iris-dock-welcome .chat-suggestion:hover strong { color: var(--workspace-ink); }
+
+.iris-dock-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; outline-offset: -3px;
+  -webkit-mask-image: linear-gradient(transparent, #000 14px); mask-image: linear-gradient(transparent, #000 14px); }
+/* The chat's own message styles, at a size that suits a narrow column. */
+.iris-dock .chat-transcript { width: auto; padding: 14px var(--chat-gutter) 4px; }
+.iris-dock .chat-transcript .chat-assistant-message { display: block; margin-bottom: 18px; }
+.iris-dock .chat-transcript .chat-assistant-header, .iris-dock .chat-usage, .iris-dock .chat-follow-ups-section > h2 { display: none; }
+.iris-dock .chat-transcript .chat-user-message { margin-bottom: 14px; }
+.iris-dock .chat-transcript .chat-user-actions { display: none; }
+.iris-dock .chat-transcript .chat-user-bubble { max-width: 88%; padding: 7px 13px; font-size: 14px; line-height: 1.5; }
+.iris-dock .chat-transcript .chat-prose { font-size: 14px; line-height: 1.6; }
+.iris-dock .chat-transcript .chat-answer .chat-prose > * ~ * { margin-top: 10px; }
+.iris-dock .chat-transcript .chat-answer .chat-prose > :is(h1, h2, h3, h4) { margin-top: 16px; font-size: 15px; }
+.iris-dock .chat-transcript .chat-answer .chat-prose > :first-child { margin-top: 0; }
+.iris-dock .chat-sources-list { grid-template-columns: minmax(0, 1fr); }
+.iris-dock .chat-follow-ups-section { margin-top: 10px; }
+/* One row to swipe through, so suggestions never push the answer away. */
+.iris-dock .chat-follow-ups-list { flex-wrap: nowrap; gap: 6px; min-height: 32px; margin-inline: calc(-1 * var(--chat-gutter)); padding: 1px var(--chat-gutter); overflow-x: auto; scrollbar-width: none; }
+.iris-dock .chat-follow-up { flex: none; max-width: 85%; min-height: 30px; padding: 5px 11px 5px 9px; font-size: 12.5px; }
+.iris-dock .chat-follow-up-skeleton { height: 30px; }
+
+.iris-dock-heard { margin: 0; padding: 14px 22px 16px; font-size: 17px; line-height: 1.45; text-align: center; overflow-wrap: anywhere; }
+.iris-dock-heard span { color: var(--workspace-muted); }
+.iris-dock-error { display: flex; align-items: center; gap: 8px; margin: 4px 16px 0; color: var(--workspace-danger); font-size: 13px; line-height: 1.45; }
+.iris-dock-error > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* One row: attach, write, send. */
+.iris-dock .chat-composer.is-compact {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: end;
+  flex: none;
+  margin: 8px;
+  padding: 5px;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  background: var(--workspace-raised);
+  box-shadow: none;
+}
+.iris-dock .chat-composer.is-compact:focus-within { border-color: var(--workspace-line-strong); }
+.iris-dock .chat-composer.is-compact.is-dragging { border: 1px dashed var(--workspace-ink); }
+.iris-dock .is-compact .chat-composer-toolbar { display: contents; }
+.iris-dock .is-compact .chat-composer-tools { grid-area: 2 / 1; }
+.iris-dock .is-compact textarea { grid-area: 2 / 2; min-height: 34px; max-height: 140px; padding: 6px; font-size: 14.5px; line-height: 22px; }
+.iris-dock .is-compact .chat-composer-actions { grid-area: 2 / 3; }
+.iris-dock .is-compact .chat-icon-button, .iris-dock .is-compact .chat-send { width: 34px; height: 34px; }
+.iris-dock .is-compact .chat-attachments { grid-area: 1 / 1 / auto / -1; margin: 5px 5px 8px; }
+.iris-dock .is-compact .iris-save { grid-column: 1 / -1; }
+.iris-dock .chat-composer-hint { margin: 6px 18px 0; }
+
+.iris-save { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; margin: 4px 0 0; padding: 4px 6px; color: var(--workspace-muted); font-size: 13px; }
+.iris-save > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.iris-save strong { color: var(--workspace-ink); font-weight: 500; }
+.iris-save .is-error { flex-basis: 100%; color: var(--workspace-danger); }
+.iris-save button { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 9px; border: 1px solid var(--workspace-line-strong); border-radius: 8px; background: var(--workspace-panel); color: var(--workspace-ink); font-weight: 500; }
+.iris-save button:hover { background: var(--workspace-hover); }
+
+/* The small-screen "New" button sits beside the orb. */
+@media (min-width: 768px) and (max-width: 1023px) { .synapse-app .quick-add-dock { right: 88px; bottom: 26px; } }
+.synapse-app:has(.iris-dock[data-open]) .quick-add-dock { visibility: hidden; }
+
+html.is-phone .iris-dock { right: 14px; bottom: calc(var(--tabbar-h) + 14px); }
+/* Room at the end of a page, so the last row can scroll clear of the orb. */
+html.is-phone .synapse-app:has(.iris-dock) .workspace-page:not(:has(.note-page)) { padding-bottom: calc(var(--tabbar-h) + 84px); }
+html.is-phone.keyboard-open .iris-dock:not([data-open]) { display: none; }
+html.is-phone .iris-dock[data-open] { right: 8px; bottom: calc(var(--tabbar-h) + 8px); width: calc(100% - 16px); }
+html.is-phone .iris-dock-panel { max-height: calc(var(--app-viewport-height, 100dvh) - var(--tabbar-h) - 120px); }
+html.is-phone .iris-dock .is-compact textarea { padding: 9px 6px; font-size: 16px; }
+html.is-phone .iris-dock :is(.is-compact .chat-icon-button, .is-compact .chat-send, .iris-dock-bar .chat-icon-button) { width: 40px; height: 40px; }
+html.is-phone .iris-dock-welcome .chat-suggestion { min-height: 44px; }
+
+@media (prefers-reduced-motion: reduce) { .iris-dock-panel, .iris-dock .chat-transcript * { animation: none !important; } }

@@ -923,7 +923,7 @@ export function createAgent(chrome, { openPairing, now = () => Date.now(), rando
     if (!paired.length) throw Object.assign(new Error("Connect Synapse first: in Synapse, open Settings → Browser agent."), { code: "not_paired" });
     const tab = await chrome.tabs.get(Number(tabId));
     const address = new URL(what === "link" ? linkUrl : tab.url || "about:blank");
-    if (!/^https?:$/.test(address.protocol)) throw new Error(address.protocol === "file:" ? "Files on your computer can't be saved from here. Drop the file into quick capture in Synapse." : "Only web pages can be saved.");
+    if (!/^https?:$/.test(address.protocol)) throw new Error(address.protocol === "file:" ? "Files on your computer can't be saved from here. Attach the file to a message in Synapse." : "Only web pages can be saved.");
     if (isAppOrigin(address.origin, extraOrigins)) throw new Error("This is Synapse itself.");
     let item, read = null;
     if (what === "link") item = { kind: "link", url: address.href, title: String(linkText || "").trim().slice(0, 300) };

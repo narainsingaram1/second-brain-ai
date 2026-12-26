@@ -1,6 +1,7 @@
-import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type ReactNode } from "react";
 import { ArrowUp, AudioLines, ChevronDown, Mic, MicOff, Paperclip, Square } from "lucide-react";
 import type { BrainConversation } from "../hooks/useBrainConversation";
+import type { FileAttachment } from "../types";
 import { OPENROUTER_MODELS, resolveModel } from "../services/openrouter";
 import { GEMINI_MODELS } from "../services/providerTransport";
 import { withQuote } from "../utils/chatFiles";
@@ -12,6 +13,9 @@ export interface ChatComposerHandle {
   quote: (text: string) => void;
   restoreText: (text: string) => void;
 }
+
+/** What is written and attached but not sent yet. */
+export interface ComposerDraft { text: string; files: FileAttachment[]; clear: () => void }
 
 interface ChatComposerProps {
   active: boolean;
@@ -27,12 +31,17 @@ interface ChatComposerProps {
   onSubmit: () => void;
   onError: (message: string) => void;
   onOpenSettings?: () => void;
+  /** One row, for the floating panel: no model menu, and its voice button talks right there instead of dictating. */
+  compact?: boolean;
+  placeholder?: string;
+  /** Shown under the text, for things to do with the draft other than send it. */
+  renderDraft?: (draft: ComposerDraft) => ReactNode;
 }
 
 const supportsFieldSizing = typeof window !== "undefined" && window.CSS?.supports?.("field-sizing", "content");
 
 export const ChatComposer = memo(forwardRef<ChatComposerHandle, ChatComposerProps>(function ChatComposer({
-  active, busy, temporary, error, selectedModel, voiceOpen, onOpenVoice, run, stop, onSubmit, onError, onOpenSettings,
+  active, busy, temporary, error, selectedModel, voiceOpen, onOpenVoice, run, stop, onSubmit, onError, onOpenSettings, compact = false, placeholder: ownPlaceholder, renderDraft,
 }, ref) {
   const [input, setInput] = useState("");
   const [recording, setRecording] = useState(false);
@@ -149,11 +158,12 @@ export const ChatComposer = memo(forwardRef<ChatComposerHandle, ChatComposerProp
     catch { speech.current = null; onError("Could not start voice input."); }
   };
 
-  const placeholder = files.length ? "Ask about your attachments…" : images.length ? "Ask about the image…" : active ? "Ask a follow-up…" : "Message Iris…";
+  const clearDraft = () => { setInput(""); attachments.clear(); };
+  const placeholder = files.length ? "Ask about your attachments…" : images.length ? "Ask about the image…" : active ? "Ask a follow-up…" : ownPlaceholder || "Message Iris…";
   return <>
     {temporary && <p className="chat-composer-hint" title="Saved memory is off and this transcript is not saved">Temporary chat</p>}
     {error && <p role="alert" className="chat-error">{error}</p>}
-    <form onSubmit={submit} className={`chat-composer ${attachments.dragging ? "is-dragging" : ""}`} {...attachments.dropProps}>
+    <form onSubmit={submit} className={`chat-composer${compact ? " is-compact" : ""}${attachments.dragging ? " is-dragging" : ""}`} {...attachments.dropProps}>
       {attachments.picker}
       <AttachmentTray images={images} files={files} processing={processing} onRemove={attachments.remove} />
       <textarea ref={textarea} rows={1} enterKeyHint="send" value={input} onChange={event => setInput(event.target.value)}
@@ -170,17 +180,17 @@ export const ChatComposer = memo(forwardRef<ChatComposerHandle, ChatComposerProp
             disabled={busy} aria-label="Attach file" title="Attach a file or image">
             <Paperclip size={17} strokeWidth={1.8} />
           </button>
-          <button type="button" className="chat-model-pill" onClick={onOpenSettings} disabled={!onOpenSettings}
+          {!compact && <button type="button" className="chat-model-pill" onClick={onOpenSettings} disabled={!onOpenSettings}
             aria-label={`Change model, current model ${modelLabel}`} title={`Change model · ${modelId}`}>
             <span className="chat-model-name">{modelLabel}</span>
             <ChevronDown size={13} className="shrink-0" aria-hidden="true" />
-          </button>
+          </button>}
         </div>
         <div className="chat-composer-actions">
-          <button type="button" onClick={dictate} className={`chat-icon-button ${recording ? "is-recording" : ""}`}
+          {!compact && <button type="button" onClick={dictate} className={`chat-icon-button ${recording ? "is-recording" : ""}`}
             aria-label={recording ? "Stop dictation" : "Dictate message"} title={recording ? "Stop dictation" : "Dictate (speech to text)"} aria-pressed={recording}>
             {recording ? <MicOff size={17} strokeWidth={1.8} /> : <Mic size={17} strokeWidth={1.8} />}
-          </button>
+          </button>}
           {busy ? (
             <button type="button" onClick={stop} className="chat-send is-stop" aria-label="Stop response" title="Stop response">
               <Square size={12} fill="currentColor" />
@@ -191,12 +201,13 @@ export const ChatComposer = memo(forwardRef<ChatComposerHandle, ChatComposerProp
             </button>
           ) : (
             <button type="button" className="chat-send is-voice" onClick={onOpenVoice} disabled={voiceOpen}
-              aria-label="Start voice mode" title="Voice mode: talk with Iris">
+              aria-label={compact ? "Talk to Iris" : "Start voice mode"} title={compact ? "Talk to Iris" : "Voice mode: talk with Iris"}>
               <AudioLines size={18} strokeWidth={2} />
             </button>
           )}
         </div>
       </div>
+      {renderDraft?.({ text: input, files, clear: clearDraft })}
     </form>
   </>;
 }));

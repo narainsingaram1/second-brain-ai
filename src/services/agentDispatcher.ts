@@ -1,3 +1,4 @@
+import { viewingNote, type Viewing } from "../utils/viewing";
 import { memoryContext, topicKey, normalizeAgentMemory, prepareMemoryChange, type MemoryChange, type AgentMemory } from "./agentMemory";
 import { getOllamaCompact, isOllamaProvider } from "./providerTransport";
 import { approxTokens, describeProviderFailure, LEAN_HISTORY_CHARS, LEAN_HISTORY_MESSAGES, LEAN_MAX_TOKENS, leanTool, LOAD_TOOLS_NAME,
@@ -157,6 +158,8 @@ export interface AgentOptions {
   visionAlways?: boolean;
   /** How the reply will be shown, when that is not the app (for example a text message). */
   channelNote?: string;
+  /** The page the user is writing from, when that is not the chat, and what is open on it. */
+  viewing?: Viewing;
   /** Model for this turn instead of the user's chat model (voice mode uses a faster one). Read by the conversation. */
   model?: string;
   /** The reply will be spoken aloud (Iris voice mode). Read by the conversation, which adds the voice guidance. */
@@ -560,6 +563,7 @@ function boundedMessages(state: BrainState, prompt: string, options: AgentOption
       return `Time zone: ${zone}. Today is ${part("weekday")}, ${part("year")}-${part("month")}-${part("day")}, and the time is ${new Intl.DateTimeFormat("en-GB", { timeZone: zone, hour: "2-digit", minute: "2-digit" }).format(new Date())}. Resolve relative dates and times on this local calendar.`;
     })(),
     lifeSnapshot(state),
+    viewingNote(options.viewing),
     `Sections and subsections: ${JSON.stringify(state.subsections)}.`,
     state.workspaces?.length ? `Workspaces: ${state.workspaces.map(w => `${w.name} (${w.template}) [workspace:${w.id}]`).join(", ")}.` : "",
     state.noteFolders?.length ? `Note folders: ${state.noteFolders.map(f => `${f.name}${f.workspaceId ? ` (notes of workspace:${f.workspaceId})` : ""} [folder:${f.id}]`).join(", ")}.` : "",

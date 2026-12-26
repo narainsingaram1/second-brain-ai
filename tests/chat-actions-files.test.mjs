@@ -234,6 +234,31 @@ test('clicking a chat keeps its recency timestamp and order until a new message 
   assert.deepEqual(saved.conversations.map(t => t.id), ['c2', 'c1', 'c3']);
 });
 
+test('a message from the panel on another page starts its own chat and says what is open there', async () => {
+  const store = new Map();
+  globalThis.localStorage ??= { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };
+  globalThis.requestAnimationFrame ??= callback => setTimeout(callback, 0);
+  globalThis.cancelAnimationFrame ??= id => clearTimeout(id);
+  const { useBrainConversation } = await server.ssrLoadModule('/src/hooks/useBrainConversation.ts');
+  const msg = (id, role, content) => ({ id, role, content, timestamp: '' });
+  const initial = { ...baseState(), conversationId: 'c1', chatHistory: [msg('u1', 'user', 'Earlier'), msg('a1', 'assistant', 'Reply')], conversations: [] };
+  let saved = initial, conversation;
+  const setState = next => { saved = typeof next === 'function' ? next(saved) : next; };
+  function Probe() { conversation = useBrainConversation(saved, setState, () => {}); return null; }
+  renderToStaticMarkup(React.createElement(Probe));
+
+  const id = conversation.startNew();
+  assert.equal(saved.conversationId, id, 'the new chat can be recognized by its ID');
+  const requests = [];
+  mockProvider([response('Here is a summary.')], requests);
+  await conversation.run('Summarize this note', { viewing: { page: 'knowledge', noteId: 'n-42' } });
+  assert.equal(saved.conversationId, id);
+  assert.deepEqual(saved.chatHistory.map(m => m.content), ['Summarize this note', 'Here is a summary.']);
+  assert.deepEqual(saved.conversations.find(t => t.id === 'c1').messages.map(m => m.content), ['Earlier', 'Reply'], 'the chat open before is kept as it was');
+  const sent = JSON.stringify(requests[0]);
+  assert.match(sent, /writing from the Notes page, with \[knowledge:n-42\] open/);
+});
+
 test('a voice session is never saved as a chat, still uses memory, and closing it brings the chat back', async () => {
   const store = new Map();
   globalThis.localStorage ??= { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) };

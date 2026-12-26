@@ -1,10 +1,9 @@
 // Manual QA surface for learning (questions, explain it back, daily review, weak spots, weekly synthesis) and quick
 // capture: synthetic data, no provider requests. ?fail makes AI calls and page reads fail, ?note starts on the note,
-// ?capture on quick capture, ?plan fills the day for Plan my day, ?dark is dark mode.
+// ?plan fills the day for Plan my day, ?dark is dark mode.
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ChatWorkspace } from "../../src/components/ChatWorkspace";
-import { UniversalQuickCapture } from "../../src/components/UniversalQuickCapture";
 import { RecentlyDeleted } from "../../src/components/RecentlyDeleted";
 import { TaskModal } from "../../src/components/TaskModal";
 import { CourseEditor } from "../../src/components/academic/AcademicWorkspace";
@@ -101,8 +100,6 @@ function Fixture() {
   if (params.get("view") === "deleted") return <div style={{ maxWidth: 640, margin: "24px auto" }}><button type="button" onClick={() => setState((s) => ({ ...s, study: { courses: [], folders: [], documents: [], decks: [], quizzes: [] }, knowledgeItems: s.knowledgeItems.slice(1) }))}>Delete some</button><RecentlyDeleted state={state} onChange={setState} /></div>;
   if (params.get("view") === "course") return <CourseEditor course={state.study!.courses[0]} workspaceId="w" onClose={() => {}} onSave={(course) => setState((s) => ({ ...s, study: { ...s.study!, courses: [course] } }))} />;
   if (params.get("view") === "task") return <TaskModal isOpen task={null} sections={state.sections} subsections={state.subsections} onClose={() => {}} onSave={(task) => setState((s) => ({ ...s, tasks: [task, ...s.tasks] }))} />;
-  if (params.has("capture")) return <UniversalQuickCapture isOpen onClose={() => {}} brainState={state} onAddTask={() => {}} onAddJournal={() => {}} onAddHabit={() => {}} openRouterKey=""
-    onAddKnowledge={(note) => setState((prev) => ({ ...prev, knowledgeItems: [note, ...prev.knowledgeItems] }))} />;
   return <div style={{ height: "100dvh", overflow: "auto", background: "var(--workspace-canvas)" }}>
     <button type="button" style={{ position: "fixed", left: 4, bottom: 4, zIndex: 50, fontSize: 11 }} onClick={() => setView(view === "home" ? "note" : "home")}>Switch view</button>
     {view === "home"

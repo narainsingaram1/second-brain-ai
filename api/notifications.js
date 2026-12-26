@@ -39,16 +39,6 @@ function serverEnv() {
 		publicAppUrl: env.PUBLIC_APP_URL || (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : "")
 	};
 }
-/** Now, on the user's own clock: its hours and date read as they would on their wall. Not a moment to store. */
-function wallNow() {
-	return /* @__PURE__ */ new Date();
-}
-/**
-* Returns today's date formatted as YYYY-MM-DD in the user's local timezone.
-*/
-function getLocalDateString(d = wallNow()) {
-	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
 // src/services/webTools.ts
 /**
 * Lets the assistant open a link the user shares (read_url) and search the web when a question needs
@@ -255,6 +245,16 @@ function formatTime(time) {
 	if (!isValidTime(time)) return "";
 	const [h, m] = time.split(":").map(Number);
 	return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+}
+/** Now, on the user's own clock: its hours and date read as they would on their wall. Not a moment to store. */
+function wallNow() {
+	return /* @__PURE__ */ new Date();
+}
+/**
+* Returns today's date formatted as YYYY-MM-DD in the user's local timezone.
+*/
+function getLocalDateString(d = wallNow()) {
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 // src/utils/repeat.ts
 const weekdayOf = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00`)).getDay();

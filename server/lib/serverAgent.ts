@@ -1,3 +1,4 @@
+import type { Viewing } from "../../src/utils/viewing";
 import type { AgentStep, AIMessage, BrainState } from "../../src/types";
 import { AutonomousBrainAgent, type AgentExecutionResult, type ExternalToolset } from "../../src/services/agentDispatcher";
 import { applyMutation, mutationRecords, type Mutation } from "../../src/services/brainTools";
@@ -52,6 +53,8 @@ export interface AgentRequest {
   excludeTools?: string[];
   /** The reply will be spoken aloud (Iris voice mode). */
   voice?: boolean;
+  /** The page of the app the user is writing from, when that is not the chat. */
+  viewing?: Viewing;
   /** Learn memories from the exchange afterwards (default true). Off for routines: the request is not the user's own words. */
   learn?: boolean;
   /** Limits for the turn, when they differ from a conversation's. */
@@ -140,6 +143,7 @@ async function runTurn(store: ServerStore, key: string, input: AgentRequest, emi
     providerBase: input.providerBase,
     excludeTools: input.excludeTools,
     voice: input.voice,
+    viewing: input.viewing,
     budget: input.budget,
     externalTools: combineToolsets(web ? webToolset(web, key, state.selectedModel, input.providerBase) : undefined, externalTools),
     retrieval: {

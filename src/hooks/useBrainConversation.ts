@@ -58,7 +58,8 @@ export interface BrainConversation {
   /** Suggested next messages for the newest answer. */
   followUps?: { messageId: string; items: string[]; loading: boolean } | null;
   stop: () => void;
-  startNew: () => void;
+  /** Opens an empty conversation and returns its ID (nothing when a temporary chat must finish first). */
+  startNew: () => string | void;
   resume: (id: string) => void;
   /**
    * Sends a user message again, optionally with new text, and answers it afresh. For an assistant message, its
@@ -558,7 +559,7 @@ export function useBrainConversation(
     const turn: RemoteTurn = {
       message: user, chatHistory: leanHistory, conversationId: initial.conversationId, model: options.model || initial.selectedModel,
       visionModel: getVisionModel(), visionAlways: getVisionAlways() || undefined, temporary: privateChat, images: images.length ? images : undefined,
-      timeZone, ...(options.voice ? { voice: true } : {}),
+      timeZone, ...(options.voice ? { voice: true } : {}), ...(options.viewing ? { viewing: options.viewing } : {}),
     };
     // Work on websites runs here, where the browser extension is; the rest may run on the server.
     // In Chrome, the extension's bridge on this page; in the desktop app, Chrome through Rust (native messaging).
@@ -1009,7 +1010,7 @@ export function useBrainConversation(
       allImages ? {} : { attachments: original.attachments, imageDescription: original.imageDescription });
   };
   /** Opens another conversation. Replies in progress carry on and land in their own conversation. */
-  const switchConversation = useCallback((id?: string) => {
+  const switchConversation = useCallback((id?: string): string | undefined => {
     // A temporary chat is never saved, so it can only be left once it has finished.
     if (!latest.current || (temporaryRef.current && controllers.current.has(tempId.current))) return;
     clearFollowUps();
@@ -1017,19 +1018,21 @@ export function useBrainConversation(
       tempId.current = crypto.randomUUID();
       tempLatest.current = [];
       setTemporaryMessages([]);
-      return;
+      return tempId.current;
     }
     setTemporaryState(false);
     setTemporaryMessages([]);
     const current = latest.current,
       thread = id ? current.conversations?.find((t) => t.id === id) : undefined;
     if (id && !thread) return;
+    const conversationId = thread?.id || crypto.randomUUID();
     publish({
       ...current,
       conversations: archiveCurrent(current),
-      conversationId: thread?.id || crypto.randomUUID(),
+      conversationId,
       chatHistory: thread?.messages || [],
     });
+    return conversationId;
   }, []);
   const beginVoiceSession = useCallback(() => {
     if (voiceSession.current) return;
@@ -1193,7 +1196,7 @@ export function useBrainConversation(
   const answerBrowserConfirm = useCallback((answer: BrowserAnswer) => answerConfirm(currentOpenId(), answer), []);
   const answerUserQuestion = useCallback((answers: UserAnswers | null) => answerQuestion(currentOpenId(), answers), []);
   const startNew = useCallback(() => switchConversation(), [switchConversation]);
-  const resume = useCallback((id: string) => switchConversation(id), [switchConversation]);
+  const resume = useCallback((id: string) => { switchConversation(id); }, [switchConversation]);
   return {
     run,
     resubmit,

@@ -2,15 +2,6 @@
 import { createClient } from "@supabase/supabase-js";
 import { waitUntil } from "@vercel/functions";
 import { AsyncLocalStorage } from "node:async_hooks";
-// \0rolldown/runtime.js
-var __esmMin = (fn, res, err) => () => {
-	if (err) throw err[0];
-	try {
-		return fn && (res = fn(fn = 0)), res;
-	} catch (e) {
-		throw err = [e], e;
-	}
-};
 /** Told to the assistant, so it can use the same formatting from chat. */
 const NOTE_FORMAT_HINT = `Besides Markdown, notes support ==highlight==, <mark data-color="C">highlight</mark> (C: ${[
 	"yellow",
@@ -104,6 +95,7 @@ function safeEventLink(value) {
 	}
 }
 // src/utils/habitStreaks.ts
+let clockZone;
 /** On the server, says whose time zone the work under way is for. In the app the device's own clock is right. */
 function setClockZone(source) {
 	clockZone = source;
@@ -255,10 +247,7 @@ function syncHabitStreaks(habit, referenceDateStr) {
 		bestStreak
 	};
 }
-var clockZone;
-var init_habitStreaks = __esmMin((() => {}));
 // src/utils/repeat.ts
-init_habitStreaks();
 const shiftDate = (date, days) => {
 	const d = /* @__PURE__ */ new Date(`${date}T12:00:00`);
 	d.setDate(d.getDate() + days);
@@ -576,7 +565,6 @@ function renameTaskIcon(appearance, section, oldName, newName) {
 	return next;
 }
 // src/utils/study.ts
-init_habitStreaks();
 const emptyStudy = () => ({
 	courses: [],
 	folders: [],
@@ -2236,8 +2224,6 @@ function syncWorkspaceFolders(state) {
 		workspaces: nextWorkspaces
 	} : state;
 }
-// src/utils/workspaces.ts
-init_habitStreaks();
 const DEFAULT_REVIEW_SETTINGS = {
 	againDays: 1,
 	hardDays: 3,
@@ -2420,7 +2406,6 @@ function logSolve(item, date = /* @__PURE__ */ new Date(), options) {
 	};
 }
 // src/utils/weakSpots.ts
-init_habitStreaks();
 const EXPLAIN_DAYS = 45;
 const QUIZ_DAYS = 45;
 const TOPIC_DAYS = 30;
@@ -2514,8 +2499,6 @@ function weakSpots(state, today = getLocalDateString()) {
 	});
 	return spots.sort((a, b) => b.weight - a.weight || a.title.localeCompare(b.title));
 }
-// src/utils/review.ts
-init_habitStreaks();
 const SECONDS_PER_CARD = 30;
 const noteCards = (note) => note.cards?.length ? normalizeCards(note.cards) : [];
 /** The same note with these questions; the field goes away when there are none. */
@@ -2755,7 +2738,6 @@ const MEMORY_TOOLS = [
 	}, ["id"])
 ];
 // src/utils/nudges.ts
-init_habitStreaks();
 /** A moment on the user's own clock, "YYYY-MM-DDTHH:MM", with no time zone: it means that time wherever they are. */
 const isRemindAt = (value) => typeof value === "string" && value.length === 16 && value[10] === "T" && isValidDate(value.slice(0, 10)) && isValidTime(value.slice(11));
 const shiftDay = (date, days) => new Date(Date.parse(`${date}T12:00:00Z`) + days * 864e5).toISOString().slice(0, 10);
@@ -2771,7 +2753,6 @@ const nudgeSettings = (state) => ({
 	evening: state.preferences?.nudges?.evening !== false
 });
 // src/utils/dayPlan.ts
-init_habitStreaks();
 /**
 * Plan my day. Everything with a set time (classes, events, Google Calendar) goes in first; meals, habits, the planned
 * workout, reviews and tasks are fitted around it. Plain rules, so a plan is instant, free and never double-books. AI is
@@ -3240,8 +3221,6 @@ function pinBlock(state, date, pin) {
 		pinned: true
 	};
 }
-// src/utils/radar.ts
-init_habitStreaks();
 const STALE_DAYS = 14;
 const START_DAYS = 6;
 const EXAM_DAYS = 10;
@@ -24332,7 +24311,6 @@ function routineFields(base, args) {
 	return r;
 }
 // src/utils/synthesis.ts
-init_habitStreaks();
 const MIN_WORDS = 15;
 const MAX_WEEK_NOTES = 25;
 const MAX_OLDER = 6;
@@ -24469,7 +24447,6 @@ function restoreEntry(state, entry, all) {
 /** Whether it still has a home: a deck needs its course. */
 const canRestore = (state, e) => !(e.collection === "study.decks" || e.collection === "study.quizzes") || studyOf(state).courses.some((c) => c.id === e.record.courseId);
 // src/utils/taskState.ts
-init_habitStreaks();
 /**
 * Normalizes a Task to ensure a single, consistent source of truth.
 * The `status` field ('not_started' | 'in_progress' | 'completed') is the canonical state.
@@ -24548,7 +24525,6 @@ const withInbox = (state, change) => {
 	};
 };
 // src/utils/captureText.ts
-init_habitStreaks();
 /**
 * Turns what was read from a page, PDF or file into a note. Pure, so the app, the assistant and the tests share it.
 */
@@ -24600,7 +24576,6 @@ function captureNote(captured, options) {
 	};
 }
 // src/services/brainTools.ts
-init_habitStreaks();
 const s_ = { type: "string" };
 const d_ = (description) => ({
 	type: "string",
@@ -31292,7 +31267,6 @@ new RegExp(`\\s?${REFERENCE_PATTERN.source}`, "g");
 new RegExp(`\\n?\\[${"What you did for this reply (your tool steps; not shown to the user)".replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:[^\\]]*\\]`, "g");
 [...MEMORY_CATEGORIES];
 // server/lib/zone.ts
-init_habitStreaks();
 /**
 * The server's own clock is UTC, so in the evening it is already tomorrow there. Work done for a user runs inside
 * their time zone: "today", planning and due dates then mean their day. Kept per request, so accounts never mix.

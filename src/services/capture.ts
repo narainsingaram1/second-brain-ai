@@ -5,7 +5,7 @@ import { readPdfOnServer, readUrlOnServer } from "./serverApi";
 import { webSearchAccess } from "./webSearchPrefs";
 import { checkUrl, htmlToText, readWholePage, type WebAccess } from "./webTools";
 
-/** Reads links and files for quick capture and the browser extension, on this device. */
+/** Reads links and files to save as notes, from Iris's panel and the browser extension, on this device. */
 
 const base64Bytes = (data: string) => { const raw = atob(data); return Uint8Array.from(raw, (c) => c.charCodeAt(0)); };
 const looksLikePdf = (url: URL) => /\.pdf$/i.test(url.pathname) || (/(^|\.)arxiv\.org$/.test(url.hostname) && url.pathname.startsWith("/pdf/"));

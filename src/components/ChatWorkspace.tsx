@@ -373,7 +373,7 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
   </section>;
 });
 
-function ChatReply({ state, finished, liveReplies, openId, onDraft }: {
+export function ChatReply({ state, finished, liveReplies, openId, onDraft }: {
   state?: BrainState | null;
   finished?: ConversationMessageProps;
   liveReplies?: BrainConversation["liveReplies"];
