@@ -52,6 +52,8 @@ const liveOffered = (key: string | undefined) =>
   && typeof navigator !== "undefined" && !!navigator.mediaDevices?.getUserMedia;
 
 interface IrisVoiceOverlayProps {
+  /** Iris opened something behind voice mode: close once she has finished speaking. */
+  leaving?: boolean;
   isOpen: boolean;
   onClose: () => void;
   onOpenFullChat: () => void;
@@ -64,6 +66,7 @@ interface IrisVoiceOverlayProps {
 export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   isOpen,
   onClose,
+  leaving = false,
   onOpenFullChat,
   conversation,
   state,
@@ -95,6 +98,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   const spokenFinalIdRef = useRef<string | null>(null);
   const isOpenRef = useRef(isOpen);
   isOpenRef.current = isOpen;
+  const leavingRef = useRef(leaving);
+  leavingRef.current = leaving;
 
   const visibleMessages = useMemo(
     () => messages.filter((m) => m.role !== "system"),
@@ -128,6 +133,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
       if (conversationRef.current.busy) conversationRef.current.stop();
     },
     onSpeakComplete: () => {
+      if (leavingRef.current) return; // Voice mode is closing; don't start listening again.
       const v = voiceRef.current;
       const c = conversationRef.current;
       if (
@@ -175,14 +181,14 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
     v.primeAudio();
     setError("");
     liveTurnRef.current = { changes: 0, untrustedRead: false };
-    const [{ lifeSnapshot }, { BRAIN_TOOLS }, { normalizeAgentMemory }] = await Promise.all([
-      import("../services/agentDispatcher"), import("../services/brainTools"), import("../services/agentMemory"),
+    const [{ lifeSnapshot }, { BRAIN_TOOLS }, { normalizeAgentMemory }, { APP_TOOLS }] = await Promise.all([
+      import("../services/agentDispatcher"), import("../services/brainTools"), import("../services/agentMemory"), import("../services/appControl"),
     ]);
     if (!isOpenRef.current) return;
     const s = stateRef.current;
     const key = s.openRouterKey || "";
     const memoryOn = normalizeAgentMemory(s.agentMemory).enabled;
-    const tools = BRAIN_TOOLS.filter((t) => !LIVE_EXCLUDED_TOOLS.has(t.function.name) && (memoryOn || !MEMORY_TOOL_NAMES.has(t.function.name)));
+    const tools = [...BRAIN_TOOLS, ...APP_TOOLS].filter((t) => !LIVE_EXCLUDED_TOOLS.has(t.function.name) && (memoryOn || !MEMORY_TOOL_NAMES.has(t.function.name)));
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const instructions = liveInstructions(lifeSnapshot(s), `It is now ${new Date().toLocaleString(undefined, { weekday: "long", hour: "numeric", minute: "2-digit" })} in the user's time zone (${zone}).`);
     await v.live.start({
@@ -249,6 +255,14 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
       voice.speakStreamChunk(streamId, last.content, last.sources, true);
     }
   }, [isOpen, conversation.busy, last?.id, last?.role, last?.content, last?.sources, voice]);
+
+  // What Iris opened is behind this. Wait for the work and her last words, allowing a moment for speech to start.
+  const settled = !conversation.busy && !voice.isSpeaking;
+  useEffect(() => {
+    if (!isOpen || !leaving || !settled) return;
+    const timer = window.setTimeout(onClose, 1200);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, leaving, settled]);
 
   // Auto-arm microphone when Cmd+K opens Iris Voice Mode.
   useEffect(() => {

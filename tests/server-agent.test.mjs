@@ -31,8 +31,8 @@ async function setup() {
   return { db, routes };
 }
 const message = (content) => ({ id: crypto.randomUUID(), role: 'user', content, timestamp: '10:00' });
-async function turn(routes, content, history = []) {
-  const response = await routes.POST(new Request('http://app/api/agent', { method: 'POST', body: JSON.stringify({ message: message(content), chatHistory: history, conversationId: 'thread-1' }) }));
+async function turn(routes, content, history = [], extra = {}) {
+  const response = await routes.POST(new Request('http://app/api/agent', { method: 'POST', body: JSON.stringify({ message: message(content), chatHistory: history, conversationId: 'thread-1', ...extra }) }));
   assert.equal(response.headers.get('content-type'), 'text/event-stream');
   const events = [];
   for await (const event of readEvents(response.body)) events.push(event);
@@ -65,6 +65,25 @@ test('server agent saves changes per record, audits them, and the browser adopts
     assert.equal(browserState.tasks[0].status, 'completed');
     assert.equal(browser.hasUnsavedChanges(browserState), false, 'adopted changes are not uploaded again');
     assert.equal(await browser.refresh(() => browserState), null, 'and not re-applied as remote changes');
+  } finally { await db.close(); }
+});
+
+test('a server turn moves the app through the stream, after the changes it shows, and only when the app asked for it', async () => {
+  const { db, routes } = await setup();
+  try {
+    const bodies = [];
+    const provide = (...queue) => { globalThis.fetch = async (url, init) => { bodies.push(JSON.parse(init.body)); return queue.shift(); }; };
+    provide(toolCall('create_note', { title: 'Cold emails', content: 'Keep it short.' }), toolCall('open_in_app', { query: 'cold emails', done: true }));
+    const events = await turn(routes, 'write a note on cold emails and open it', [], { app: true });
+    const moved = events.find(e => e.type === 'app'), saved = events.find(e => e.type === 'saved');
+    assert.equal(moved.command.do, 'record'); assert.equal(moved.command.id, saved.records.find(r => r.collection === 'knowledgeItems').id);
+    assert.ok(events.indexOf(saved) < events.indexOf(moved), 'the browser has the note before it is told to open it');
+    assert.equal(events.at(-1).result.queryAnswer, 'Opened “Cold emails”.');
+
+    bodies.length = 0; provide(answer('Hello.'));
+    const plain = await turn(routes, 'open my essay task');
+    assert.ok(!bodies[0].tools.some(t => t.function.name === 'open_in_app'));
+    assert.ok(!plain.some(e => e.type === 'app'));
   } finally { await db.close(); }
 });
 

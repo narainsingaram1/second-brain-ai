@@ -1,5 +1,6 @@
 import type { AgentStep, AgentStepKind } from "../types";
 import { describeBrowserCall } from "./browserAgent";
+import { commandDone, type AppAction } from "./appControl";
 import { describeDesktopCall } from "./desktopAgent";
 
 /**
@@ -81,6 +82,8 @@ export function describeCall(name: string, args: Record<string, any>): { kind: A
       const questions = Array.isArray(args.questions) ? args.questions : [];
       return { kind: "ask", label: questions.length > 1 ? `Asking you ${questions.length} questions` : "Asking you a question" };
     }
+    case "open_in_app": return { kind: "app", label: `Opening ${args.query ? quote(args.query) : args.page ? `the ${String(args.page).replace(/_/g, " ")} page` : "it"}` };
+    case "control_app": return { kind: "app", label: "Adjusting the app" };
     case "query_records": {
       const range = args.dateFrom && args.dateTo ? ` from ${args.dateFrom} to ${args.dateTo}` : args.dateFrom ? ` from ${args.dateFrom}` : args.dateTo ? ` through ${args.dateTo}` : "";
       return { kind: "records", label: `Looking through your ${noun(args.type, true)}${range}${args.text ? ` mentioning ${quote(args.text)}` : ""}` };
@@ -126,6 +129,9 @@ export function describeResult(name: string, args: Record<string, any>, output: 
   if (!output || typeof output !== "object") return {};
   if (output.status === "awaiting_approval") return { kind: "approval", label: `Asked for your approval: ${output.summary}` };
   switch (name) {
+    case "open_in_app": return output.opened ? { label: `Opened ${quote(output.opened)}`, ...(output.where ? { detail: output.where } : {}) }
+      : { label: `Looked for ${quote(args.query)}`, detail: "Several things fit", items: titles(output.candidates) };
+    case "control_app": return { label: commandDone({ do: "control", action: args.action as AppAction }) };
     case "query_records": return { detail: output.countOnly ? undefined : `Found ${count(output.total ?? 0, noun(args.type), noun(args.type, true))}`, items: titles(output.records) };
     case "search_records": return { detail: `${count(output.results?.length ?? 0, "match", "matches")}`, items: titles(output.results) };
     case "read_record": return output.title ? { label: `Read ${quote(output.title)}` } : {};

@@ -926,6 +926,7 @@ button.action-row-main:hover .action-row-open svg { transform: translate(1px, -1
   }
 }
 
+::highlight(synapse-passage) { background-color: color-mix(in srgb, var(--workspace-accent, #f5c542) 38%, transparent); }
 .record-target-highlight {
   animation: record-target-glow 1.8s ease-in-out 2 !important;
   position: relative;
@@ -966,6 +967,9 @@ button.action-row-main:hover .action-row-open svg { transform: translate(1px, -1
 .nav-toast-back:hover { filter: brightness(1.07); }
 .nav-toast-back:active { transform: scale(.97); }
 .nav-toast-text { display: flex; flex-direction: column; min-width: 0; padding-left: 2px; }
+/* Iris's panel takes the right side: the bar centers in what is left, or gives way where nothing is. */
+@media (min-width: 1000px) { :has(> .iris-dock[data-open]) > .nav-destination-toast { left: calc((100vw - 460px) / 2); max-width: min(480px, calc(100vw - 500px)); } }
+@media (max-width: 999px) { :has(> .iris-dock[data-open]) > .nav-destination-toast { display: none; } }
 .nav-destination-toast:not(:has(.nav-toast-back)) .nav-toast-text { padding-left: 10px; }
 .nav-toast-destination { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; color: var(--workspace-ink); line-height: 17px; }
 .nav-toast-eyebrow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; color: var(--workspace-muted); line-height: 16px; }

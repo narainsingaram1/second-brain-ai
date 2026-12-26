@@ -25,6 +25,8 @@ import type { OpenRouterTool } from "../services/openrouter";
 import type { BrowserConfirmRequest } from "../services/browserAgent";
 import type { UserAnswers, UserQuestionRequest } from "../services/askUser";
 import type { ActivityToast } from "../services/toolRouter";
+import { APP_COMMAND_EVENT, type AppCommand } from "../services/appControl";
+import type { Viewing } from "../utils/viewing";
 import { hasNativeApproval, nativeConfirm, withdrawNative } from "../services/nativeApproval";
 
 type BrowserAnswer = boolean | "deny_site";
@@ -149,6 +151,8 @@ function withMessages(state: BrainState, id: string, change: (messages: AIMessag
   if (!thread) return state;
   return { ...state, conversations: upsertConversation(state.conversations, id, change(thread.messages), now) };
 }
+/** An app command with the conversation it came from. */
+export interface AppCommandDetail { command: AppCommand; conversationId: string; voice: boolean }
 /** What one conversation's reply in progress shows. */
 interface RunView {
   browserConfirm: BrowserConfirmRequest | null;
@@ -160,6 +164,8 @@ export function useBrainConversation(
   state: BrainState | null,
   setState: Dispatch<SetStateAction<BrainState | null>>,
   onBeforeMutation: (state: BrainState) => void,
+  /** What is open beside the chat, for messages sent from the chat itself. */
+  screen?: () => Viewing | undefined,
 ) {
   const latest = useRef(state);
   latest.current = state;
@@ -554,12 +560,20 @@ export function useBrainConversation(
         ...(rememberedIds?.length ? { rememberedIds } : {}),
       }),
     );
+    /** Something the assistant opens or switches. The app shell carries it out (after this change has been drawn). */
+    const moveApp = (command: AppCommand): boolean => {
+      // Whoever is reading another chat by now isn't pulled away from it.
+      if (signal.aborted || !isCurrent() || currentOpenId() !== runId) return false;
+      setTimeout(() => window.dispatchEvent(new CustomEvent<AppCommandDetail>(APP_COMMAND_EVENT, { detail: { command, conversationId: runId, voice: !!voiceSession.current } })), 0);
+      return true;
+    };
+    const viewing = options.viewing ?? screen?.();
     const { getVisionAlways, getVisionModel } = await import("../services/openrouter");
     // Hosted accounts whose key is stored on the server run the turn there; otherwise it runs here.
     const turn: RemoteTurn = {
       message: user, chatHistory: leanHistory, conversationId: initial.conversationId, model: options.model || initial.selectedModel,
       visionModel: getVisionModel(), visionAlways: getVisionAlways() || undefined, temporary: privateChat, images: images.length ? images : undefined,
-      timeZone, ...(options.voice ? { voice: true } : {}), ...(options.viewing ? { viewing: options.viewing } : {}),
+      timeZone, ...(options.voice ? { voice: true } : {}), ...(viewing ? { viewing } : {}), app: true,
     };
     // Work on websites runs here, where the browser extension is; the rest may run on the server.
     // In Chrome, the extension's bridge on this page; in the desktop app, Chrome through Rust (native messaging).
@@ -668,6 +682,7 @@ export function useBrainConversation(
         signal,
         onText,
         onStep,
+        onApp: command => { moveApp(command); },
         onProgress: message => { if (isCurrent() && live()) liveReplies.update(runId, { progress: message }); options.onProgress?.(message); },
         onSaved: (records, preferences, action, entityType, title) => {
           const before = latest.current;
@@ -739,6 +754,8 @@ export function useBrainConversation(
             excludeTools: [...(options.excludeTools || []), ...VOICE_EXCLUDED_TOOLS],
           } : {}),
           signal,
+          viewing,
+          app: moveApp,
           temporary: privateChat,
           currentMessage: user,
           persistImage: async (attachmentNumber) => {

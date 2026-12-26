@@ -14,6 +14,7 @@ const load = path => server.ssrLoadModule(path);
 const { BRAIN_TOOLS, MUTATION_TOOLS, prepareMutation, applyMutation, mutationRecords } = await load('/src/services/brainTools.ts');
 const { RECORD_COLLECTIONS, PREFERENCE_KEYS } = await load('/src/services/brainRecords.ts');
 const { INTERNAL_TOOLS, approvalReason, describeMutation } = await load('/src/services/actionPolicy.ts');
+const { resolveAppCall, OPEN_TOOL } = await load('/src/services/appControl.ts');
 const { TRACKER_FIELDS, TRACKER_FIELD_KEYS } = await load('/src/utils/trackerFields.ts');
 
 const COVERAGE = {
@@ -45,7 +46,7 @@ const COVERAGE = {
   chatHistory: { exempt: 'The current chat.' },
   conversationId: { exempt: 'Which chat is open.' },
   selectedModel: { exempt: 'AI settings, changed in Settings.' },
-  theme: { exempt: 'Display setting.' },
+  theme: { exempt: 'Display setting, not data; the assistant switches it with control_app.' },
   taskAppearance: { exempt: 'Display setting.' },
   dailyBrief: { exempt: 'Generated summary, not user data.' },
   auditLog: { exempt: 'History of changes; must not be rewritten by the assistant.' },
@@ -76,6 +77,18 @@ test('every change tool is implemented and classified, so it runs in chat and af
     assert.doesNotMatch(message, /Unknown mutation/, `${tool} has no case in prepareMutation`);
   }
   for (const tool of INTERNAL_TOOLS) assert.ok(toolNames.has(tool), `actionPolicy lists ${tool}, which is not a tool`);
+});
+
+test('every page of the app can be opened by the assistant', async () => {
+  const app = await readFile(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const tabs = new Set([...app.matchAll(/\{tab === "([a-z]+)" &&/g)].map(m => m[1]));
+  assert.ok(tabs.size >= 7, `expected to find the pages App.tsx draws, found ${[...tabs]}`);
+  const reached = new Set();
+  for (const page of OPEN_TOOL.function.parameters.properties.page.enum) {
+    try { const { command } = resolveAppCall('open_in_app', { page }, emptyState()); if (command.do === 'page') reached.add(command.target.tab); } catch { /* Needs a workspace. */ }
+  }
+  const missing = [...tabs].filter(tab => !reached.has(tab));
+  assert.deepEqual(missing, [], `Add these pages to PAGES in src/services/appControl.ts: ${missing.join(', ')}`);
 });
 
 test('every tracker field in the app form can be set and changed by the assistant', async () => {

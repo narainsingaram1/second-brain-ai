@@ -52,7 +52,7 @@ export const VOICE_LEAN_INSTRUCTIONS = `You are Iris (also called Synapse), the 
 
 /** Tools a compact voice turn starts with; anything else is added with load_tools. */
 export const VOICE_LEAN_TOOLS = new Set([
-  "query_records", "read_record", "create_task", "update_task", "create_event", "complete_habit", "apply_changes",
+  "query_records", "read_record", "create_task", "update_task", "create_event", "complete_habit", "apply_changes", "open_in_app",
 ]);
 
 export const LOAD_TOOLS_NAME = "load_tools";

@@ -4,7 +4,9 @@ import { renameTaskIcon } from "./utils/taskAppearance";
 import { followSubsectionRename } from "./utils/study";
 import { authSession as managedAuthSession, localManagedUser, managedAuthEnabled } from "./services/managedAuth";
 import { cloudEnabled, cloudHasUnsavedChanges, cloudStatus, refreshCloud, REMOTE_CHANGE_EVENT } from "./services/cloudSync";
-import { useBrainConversation } from "./hooks/useBrainConversation";
+import { useBrainConversation, type AppCommandDetail } from "./hooks/useBrainConversation";
+import { APP_COMMAND_EVENT } from "./services/appControl";
+import { revealPassage } from "./utils/revealText";
 import { viewingOf } from "./utils/viewing";
 import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from "react";
 import { BrainState, Task, Habit, JournalEntry, KnowledgeItem, AuthSession, AuditLogEntry, TaskStatus, NoteFolder, CalendarEvent } from "./types";
@@ -38,7 +40,7 @@ import { isServerHeldKey, SERVER_HELD_KEY, setProviderProxyAuth } from "./servic
 import { Plus, CheckSquare, Flame, BookOpen, FolderPlus, X, MessageCircle, FileText, ArrowLeft } from "lucide-react";
 import { AppSkeleton, PageLoading } from "./components/AppSkeleton";
 import { rememberedTab, rememberTab, rememberTheme } from "./utils/startupMemory";
-import { getRecordLocation, type RecordLocation } from "./utils/recordNavigation";
+import { getRecordLocation, markNavigation, navigateToRecord, recordPaneTarget, type RecordLocation } from "./utils/recordNavigation";
 import { conversationTitle, referenceTitle } from "./utils/chatPresentation";
 import { removeFolder, syncWorkspaceFolders } from "./utils/noteFolders";
 import { externalizeInlineImages, migrateInlineNoteImages, retryPendingImageUploads } from "./services/noteImageStore";
@@ -461,17 +463,13 @@ export const App: React.FC = () => {
   const handleNavigateRef = useRef<(event: Event) => void>(() => {});
   useEffect(() => {
     const handleNavigate = (event: Event) => {
-      const detail = (event as CustomEvent<{ type: string; id: string; title?: string; location?: RecordLocation; paneId?: string }>).detail;
+      const detail = (event as CustomEvent<{ type: string; id: string; title?: string; location?: RecordLocation; paneId?: string; keepVoice?: boolean }>).detail;
       if (!detail) return;
       setRevealId(detail.id);
       const loc = detail.location || getRecordLocation(state, detail.type, detail.id);
-      const nextTarget: PaneTarget = {
-        tab: loc.tab,
-        ...(detail.type === "knowledge" ? { noteId: detail.id, folderId: loc.folderId ?? null } : {}),
-        ...(loc.panel && loc.panel !== "study" && loc.panel !== "tasks" ? { workspacePanel: loc.panel } : {}),
-        ...(loc.healthView ? { healthView: loc.healthView } : {}),
-        ...(detail.type === "course" ? { courseId: detail.id } : {}),
-      };
+      const nextTarget = recordPaneTarget(detail.type, detail.id, loc);
+      // Iris moves the page behind voice mode while she is still talking; voice mode then closes by itself.
+      const leaveVoice = () => { if (!detail.keepVoice) closeVoice(); };
 
       if (splitActiveRef.current) {
         const pChat = isChatTabId(primaryTargetRef.current.tab);
@@ -481,7 +479,7 @@ export const App: React.FC = () => {
         const paneId = dest === 0 ? "pane-0" : "pane-1";
         (event as any).detail.paneId = paneId;
         assignPane(dest, nextTarget);
-        closeVoice();
+        leaveVoice();
 
         const attemptScroll = (retries = 12) => {
           const scope = document.querySelector(`[data-pane-id="${paneId}"]`) || document;
@@ -510,7 +508,7 @@ export const App: React.FC = () => {
       }
 
       setActiveTab(loc.tab);
-      closeVoice();
+      leaveVoice();
 
       const from = activeTabRef.current;
       setNavToast(previous => ({
@@ -568,6 +566,11 @@ export const App: React.FC = () => {
     else setIsIrisOpen(open => toggle ? !open : true);
   }, []);
   const closeVoice = () => setIsVoiceOpen(open => open === null ? null : false);
+  /** Iris opened something from voice mode: it closes once she has finished speaking, and the page is there. */
+  const [voiceLeaving, setVoiceLeaving] = useState(false);
+  useEffect(() => { if (!isVoiceOpen) setVoiceLeaving(false); }, [isVoiceOpen]);
+  /** The conversation Iris's panel carries on with, after she moved the app away from the chat it was in. */
+  const [irisThread, setIrisThread] = useState<{ id: string; at: number } | null>(null);
   const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
   const [isCatchUpOpen, setIsCatchUpOpen] = useState(false);
   useEffect(() => {
@@ -588,6 +591,11 @@ export const App: React.FC = () => {
     historyPast.current = [...historyPast.current.slice(-29), before];
     lastMutation.current = null;
     historyFuture.current = [];
+  }, () => {
+    // Chat beside another page: "this note" in a chat message means the one next to it.
+    if (!splitActiveRef.current) return undefined;
+    const other = isChatTabId(primaryTargetRef.current.tab) ? splitRef.current.secondary : primaryTargetRef.current;
+    return viewingOf(other.tab, other);
   });
 
   const handleNewChat = () => {
@@ -1266,6 +1274,74 @@ export const App: React.FC = () => {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [state, conversation.busy, conversation.startNew, isVoiceOpen]);
+
+  /** Carries out what Iris opens or switches (services/appControl.ts). Only the screen changes, never the data. */
+  const beforeIris = useRef<{ primary: PaneTarget; split: SplitState } | null>(null);
+  const previousTab = useRef<string | null>(null);
+  useEffect(() => () => { previousTab.current = activeTab; }, [activeTab]);
+  const runAppCommand = ({ command, conversationId, voice }: AppCommandDetail) => {
+    const here = { primary: primaryTargetRef.current, split: splitRef.current };
+    const showPrimary = ({ tab, ...meta }: PaneTarget) => { setActiveEditKnowledge(null); setNotesFolder(null); setActiveTab(tab); setPrimaryMeta(meta); bumpPane(0); };
+    if (command.do === "control") {
+      if (command.action === "dark_mode" || command.action === "light_mode") handleSetTheme(command.action === "dark_mode" ? "dark" : "light");
+      else if (command.action === "hide_sidebar" || command.action === "show_sidebar") setIsSidebarCollapsed(command.action === "hide_sidebar");
+      else if (command.action === "swap_split") { if (splitActiveRef.current) swapPanes(); }
+      else if (command.action === "close_split") {
+        // Keep the page, not the chat: Iris goes on in her panel.
+        if (splitActiveRef.current) closePane(isChatTabId(here.primary.tab) ? 0 : isChatTabId(here.split.secondary.tab) ? 1 : here.split.focused === 0 ? 1 : 0);
+      } else {
+        // Nothing opened by her yet: the page before this one.
+        const back = beforeIris.current ?? (previousTab.current ? { primary: { tab: previousTab.current }, split: here.split } : null);
+        if (!back) return;
+        beforeIris.current = here;
+        showPrimary(back.primary);
+        setSplit(back.split);
+        bumpPane(1);
+        setNavToast(null);
+      }
+      return;
+    }
+    if (command.done && !voice) setIsIrisOpen(false);
+    if (command.do === "panel") {
+      if (voice) setVoiceLeaving(true);
+      if (command.panel === "memory") { setSelectedMemoryId(undefined); setIsMemoryOpen(true); }
+      else if (command.panel === "catch_up") setIsCatchUpOpen(true);
+      else setIsAuditLogOpen(true);
+      return;
+    }
+    beforeIris.current = here;
+    if (command.do === "chat") { openChatThread(command.id); return; }
+    const target = command.do === "page" ? command.target
+      : recordPaneTarget(command.type, command.id, getRecordLocation(latestSaveState.current, command.type, command.id));
+    const beside = !!command.beside && !isNarrow;
+    const chatIn = isChatTabId(here.primary.tab) ? 0 : splitActiveRef.current && isChatTabId(here.split.secondary.tab) ? 1 : null;
+    const toChat = isChatTabId(target.tab);
+    // With the chat open beside another page, things open in the other pane and the conversation stays where it is.
+    if (command.do === "record" && !(beside && !splitActiveRef.current)) navigateToRecord(command.type, command.id, command.title, latestSaveState.current, { keepVoice: voice });
+    else {
+      if (command.do === "record") markNavigation(command.type, command.id, command.title, latestSaveState.current);
+      if (toChat && chatIn !== null) { if (splitActiveRef.current) focusPane(chatIn); }
+      else if (beside && !splitActiveRef.current) openInSplitPane(target);
+      else if (splitActiveRef.current) assignPane(chatIn !== null ? (chatIn === 0 ? 1 : 0) : beside ? (here.split.focused === 0 ? 1 : 0) : here.split.focused, target);
+      else showPrimary(target);
+    }
+    if (command.do === "page" && target.settingsSection) { setSettingsSection(target.settingsSection as SettingsSectionId); setSettingsRequestNonce(n => n + 1); }
+    if (command.do === "record" && command.reveal) revealPassage(command.reveal);
+    if (voice) setVoiceLeaving(true);
+    else if (chatIn !== null && !toChat && !beside && !splitActiveRef.current) {
+      // The chat just left the screen. Iris's panel takes over the conversation, open while she still has work to do
+      // (a phone has no room for both, so there her orb shows it).
+      setIrisThread({ id: conversationId, at: Date.now() });
+      if (!isNarrow && !command.done) setIsIrisOpen(true);
+    }
+  };
+  const runAppCommandRef = useRef(runAppCommand);
+  runAppCommandRef.current = runAppCommand;
+  useEffect(() => {
+    const run = (event: Event) => runAppCommandRef.current((event as CustomEvent<AppCommandDetail>).detail);
+    window.addEventListener(APP_COMMAND_EVENT, run);
+    return () => window.removeEventListener(APP_COMMAND_EVENT, run);
+  }, []);
 
   if (startupError) return <div className="p-8"><p>{startupError}</p><button onClick={() => window.location.reload()}>Retry</button></div>;
 
@@ -2037,7 +2113,7 @@ export const App: React.FC = () => {
       )}
 
       {!hydrating && <Suspense fallback={null}><BrowserCaptures notes={state.knowledgeItems} apiKey={state.openRouterKey} onSave={handleSaveKnowledge} /><NoteFiler state={state} onChange={updateState} /><Nudges state={state} onChange={updateState} /></Suspense>}
-      {!hydrating && <Suspense fallback={null}><IrisDock conversation={conversation} state={state} visible={!chatVisible && !isVoiceOpen} open={isIrisOpen} onOpenChange={setIsIrisOpen}
+      {!hydrating && <Suspense fallback={null}><IrisDock conversation={conversation} state={state} visible={!chatVisible && !isVoiceOpen} open={isIrisOpen} onOpenChange={setIsIrisOpen} follow={irisThread}
         viewing={viewingOf(focusedTab, focusedTarget)} onOpenChat={() => { if (conversation.openId) openChatThread(conversation.openId); }} onSaveNote={handleSaveKnowledge} /></Suspense>}
       {isCatchUpOpen && <Suspense fallback={null}><CatchUp state={state} onChange={updateState} onClose={() => setIsCatchUpOpen(false)} onAsk={prompt => { void askAssistant(prompt); }} onOpenChat={openChatThread} onOpenTasks={() => navigateTab("tasks")} /></Suspense>}
 
@@ -2147,6 +2223,7 @@ export const App: React.FC = () => {
           <IrisVoiceOverlay
             isOpen={isVoiceOpen}
             onClose={closeVoice}
+            leaving={voiceLeaving}
             onOpenFullChat={() => setActiveTab("home")}
             conversation={conversation}
             state={state}

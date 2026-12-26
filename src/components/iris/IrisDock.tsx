@@ -32,7 +32,7 @@ const SUGGESTIONS: Record<string, string[]> = {
   events: ["What does tomorrow look like?", "Where do I have free time this week?"],
   habits: ["Which habits am I slipping on?", "How did my habits go this week?"],
   journal: ["What have I been writing about lately?", "Ask me a question to journal on"],
-  knowledge: ["What did I write about most recently?", "Which of my notes connect to each other?"],
+  knowledge: ["Take me to my most recent note", "Which of my notes connect to each other?"],
 };
 const NOTE_SUGGESTIONS = ["Summarize this note", "Turn this note into tasks"];
 
@@ -45,11 +45,13 @@ interface IrisDockProps {
   onOpenChange: (open: boolean) => void;
   viewing?: Viewing;
   onOpenChat: () => void;
+  /** A conversation to carry on with here: Iris just moved the app away from the chat it was in. */
+  follow?: { id: string; at: number } | null;
   onSaveNote: (note: KnowledgeItem) => void;
 }
 
 /** Iris on every page: her orb rests in the corner, and opens into a small panel to type or talk to her. */
-export function IrisDock({ conversation, state, visible, open: wantOpen, onOpenChange, viewing, onOpenChat, onSaveNote }: IrisDockProps) {
+export function IrisDock({ conversation, state, visible, open: wantOpen, onOpenChange, viewing, onOpenChat, follow, onSaveNote }: IrisDockProps) {
   const phone = useIsPhone();
   const wanted = wantOpen && visible;
   /** What is drawn. It follows `wanted` one step later, so the orb can be measured before it moves. */
@@ -151,6 +153,13 @@ export function IrisDock({ conversation, state, visible, open: wantOpen, onOpenC
     v?.stopSpeaking();
   }, []);
 
+  // Before the panel opens, so it opens on this conversation.
+  useLayoutEffect(() => {
+    if (!follow) return;
+    setThread(follow.id);
+    lastUsed.current = follow.at;
+  }, [follow]);
+
   // Opening and closing. The orb is measured where it is, and then moves from there to its new place.
   useLayoutEffect(() => {
     if (wanted === open) return;
@@ -193,7 +202,8 @@ export function IrisDock({ conversation, state, visible, open: wantOpen, onOpenC
   // An answer that lands while the panel is closed leaves a dot on the orb.
   const wasBusy = useRef(false);
   useEffect(() => {
-    if (wasBusy.current && !busy && !open && visible) setUnread(true);
+    // "Opened your note" needs no reading: the note is on screen.
+    if (wasBusy.current && !busy && !open && visible && last?.activity?.at(-1)?.kind !== "app") setUnread(true);
     wasBusy.current = busy;
   }, [busy]);
   useEffect(() => { if (!visible) setUnread(false); }, [visible]);

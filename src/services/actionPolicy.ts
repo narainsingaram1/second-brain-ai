@@ -9,7 +9,9 @@ export type ToolTier = "read" | "internal" | "external_reversible" | "external_i
 const READ = new Set(["list_resume_versions", "health_summary", "body_summary", "training_summary", "nutrition_summary", "search_foods", "search_exercises", "review_queue", "weak_spots", "whats_slipping", "week_digest", "plan_day", "suggest_note_filing", "email_suggestions", "list_deleted", "note_versions", "query_records", "read_record", "read_records", "search_records", "search_conversations", "recall_conversation", "search_memories",
   "list_calendar_events", "search_email", "read_email", "read_url", "web_search",
   // Saved logins: sites and partly hidden usernames only.
-  "vault_list"]);
+  "vault_list",
+  // These move what is on screen (open a note, switch pages). They change none of the user's data and leave the app nowhere else.
+  "open_in_app", "control_app"]);
 /** Actions outside Synapse that can be undone there (a draft is not sent; an event without guests notifies no one). */
 const EXTERNAL_REVERSIBLE = new Set(["create_email_draft", "create_calendar_event"]);
 const MEMORY = new Set(["remember_memory", "update_memory", "forget_memory", "organize_memory"]);

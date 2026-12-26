@@ -31,7 +31,9 @@ const READ = /* @__PURE__ */ new Set([
 	"read_email",
 	"read_url",
 	"web_search",
-	"vault_list"
+	"vault_list",
+	"open_in_app",
+	"control_app"
 ]);
 /** Actions outside Synapse that can be undone there (a draft is not sent; an event without guests notifies no one). */
 const EXTERNAL_REVERSIBLE = /* @__PURE__ */ new Set(["create_email_draft", "create_calendar_event"]);

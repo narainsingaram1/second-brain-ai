@@ -1,5 +1,6 @@
 import type { AgentStep, AIMessage } from "../types";
 import type { AgentExecutionResult } from "./agentDispatcher";
+import type { AppCommand } from "./appControl";
 import type { SavedRecord } from "./recordSync";
 import { apiFetch } from "./serverApi";
 import { providerBase } from "./providerTransport";
@@ -22,12 +23,16 @@ export interface RemoteTurn {
   voice?: boolean;
   /** The page the user is writing from, when that is not the chat. */
   viewing?: Viewing;
+  /** The app can be moved from this turn (see `onApp`). */
+  app?: boolean;
 }
 export interface RemoteHandlers {
   signal: AbortSignal;
   onProgress: (message: string) => void;
   onText: (text: string) => void;
   onStep?: (step: AgentStep) => void;
+  /** Something to open or switch on the user's screen. */
+  onApp?: (command: AppCommand) => void;
   /** A change the server saved: records with their new revisions, plus any changed preferences. */
   onSaved: (records: SavedRecord[], preferences: Record<string, unknown>, action: string, entityType: string, title: string) => void;
   /** An action waiting for the user's approval (set in a later step). */
@@ -67,6 +72,7 @@ export async function runRemoteTurn(turn: RemoteTurn, handlers: RemoteHandlers):
     if (event.type === "progress") handlers.onProgress(event.message);
     else if (event.type === "text") handlers.onText(event.text);
     else if (event.type === "step") handlers.onStep?.(event.step);
+    else if (event.type === "app") handlers.onApp?.(event.command);
     else if (event.type === "saved") handlers.onSaved(event.records, event.preferences, event.action, event.entityType, event.title);
     else if (event.type === "approval") handlers.onApproval?.(event.action);
     else if (event.type === "error") throw new Error(event.message);

@@ -2,6 +2,7 @@ import type { Viewing } from "../../src/utils/viewing";
 import type { AgentStep, AIMessage, BrainState } from "../../src/types";
 import { AutonomousBrainAgent, type AgentExecutionResult, type ExternalToolset } from "../../src/services/agentDispatcher";
 import { applyMutation, mutationRecords, type Mutation } from "../../src/services/brainTools";
+import type { AppCommand } from "../../src/services/appControl";
 import { applyBatch } from "../../src/services/batchChanges";
 import { applyMemoryChange, normalizeAgentMemory } from "../../src/services/agentMemory";
 import { learnFromTurn } from "../../src/services/memoryLearning";
@@ -55,6 +56,8 @@ export interface AgentRequest {
   voice?: boolean;
   /** The page of the app the user is writing from, when that is not the chat. */
   viewing?: Viewing;
+  /** The user has the app open, so this turn may move it. Off for text messages and routines. */
+  app?: boolean;
   /** Learn memories from the exchange afterwards (default true). Off for routines: the request is not the user's own words. */
   learn?: boolean;
   /** Limits for the turn, when they differ from a conversation's. */
@@ -68,6 +71,7 @@ export type AgentEvent =
   | { type: "progress"; message: string }
   | { type: "text"; text: string }
   | { type: "step"; step: AgentStep }
+  | { type: "app"; command: AppCommand }
   | { type: "saved"; records: SavedRecord[]; preferences: Record<string, unknown>; action: string; entityType: Mutation["type"] | "memory"; title: string }
   | { type: "done"; result: AgentExecutionResult };
 
@@ -144,6 +148,7 @@ async function runTurn(store: ServerStore, key: string, input: AgentRequest, emi
     excludeTools: input.excludeTools,
     voice: input.voice,
     viewing: input.viewing,
+    app: input.app ? command => emit({ type: "app", command }) : undefined,
     budget: input.budget,
     externalTools: combineToolsets(web ? webToolset(web, key, state.selectedModel, input.providerBase) : undefined, externalTools),
     retrieval: {

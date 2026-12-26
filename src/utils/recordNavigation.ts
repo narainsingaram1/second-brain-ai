@@ -1,5 +1,6 @@
 import type { BrainState } from "../types";
 import { findRecord, referenceTitle } from "./chatPresentation";
+import type { PaneTarget } from "./splitScreen";
 
 export interface RecordLocation {
   tab: string;
@@ -108,6 +109,10 @@ export function getRecordLocation(
       };
     }
 
+    case "routine":
+      return { tab: "routines", breadcrumb: "Routines", label: "Routine" };
+
+    case "document":
     case "course":
     case "deck":
     case "quiz": {
@@ -197,6 +202,25 @@ export function getRecordLocation(
   }
 }
 
+/** The page, and what is open on it, that shows a record. */
+export function recordPaneTarget(type: string, id: string, location: RecordLocation): PaneTarget {
+  return {
+    tab: location.tab,
+    ...(type === "knowledge" ? { noteId: id, folderId: location.folderId ?? null } : {}),
+    ...(location.panel && location.panel !== "study" && location.panel !== "tasks" ? { workspacePanel: location.panel } : {}),
+    ...(location.healthView ? { healthView: location.healthView } : {}),
+    ...(type === "course" ? { courseId: id } : {}),
+  };
+}
+
+/** Tells a page that is about to open which record to show (a deck, a quiz, a journal day). */
+export function markNavigation(type: string, id: string, title?: string, state?: BrainState | null): { type: string; id: string; title: string; location: RecordLocation } {
+  const location = getRecordLocation(state, type, id);
+  const detail = { type, id, title: title || referenceTitle(type, id, undefined, state), location };
+  (window as any).__synapse_last_record_navigation = { ...detail, time: Date.now() };
+  return detail;
+}
+
 /**
  * Global navigation event: switches view, opens right panel/tab, and scrolls/pulses target element.
  */
@@ -204,29 +228,10 @@ export function navigateToRecord(
   type: string,
   id: string,
   title?: string,
-  state?: BrainState | null
+  state?: BrainState | null,
+  extra: { keepVoice?: boolean } = {}
 ): void {
   if (typeof window === "undefined") return;
 
-  const location = getRecordLocation(state, type, id);
-  const resolvedTitle = title || referenceTitle(type, id, undefined, state);
-
-  (window as any).__synapse_last_record_navigation = {
-    type,
-    id,
-    title: resolvedTitle,
-    location,
-    time: Date.now(),
-  };
-
-  window.dispatchEvent(
-    new CustomEvent("synapse-navigate-to-record", {
-      detail: {
-        type,
-        id,
-        title: resolvedTitle,
-        location,
-      },
-    })
-  );
+  window.dispatchEvent(new CustomEvent("synapse-navigate-to-record", { detail: { ...markNavigation(type, id, title, state), ...extra } }));
 }

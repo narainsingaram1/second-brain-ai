@@ -29186,7 +29186,9 @@ const READ = /* @__PURE__ */ new Set([
 	"read_email",
 	"read_url",
 	"web_search",
-	"vault_list"
+	"vault_list",
+	"open_in_app",
+	"control_app"
 ]);
 /** Actions outside Synapse that can be undone there (a draft is not sent; an event without guests notifies no one). */
 const EXTERNAL_REVERSIBLE = /* @__PURE__ */ new Set(["create_email_draft", "create_calendar_event"]);
@@ -31119,6 +31121,149 @@ new Set(BROWSER_TOOLS.map((t) => t.function.name));
 	"- Follow-ups and \"continue\": your tabs stay open between messages, exactly as you left them (fields you filled stay filled). The context lists them under \"Browser tabs still open\". Pick up where you stopped with browser_look on that tab, not browser_open: reopening the page starts over and loses the progress. Only open a page afresh when it isn't among those tabs.",
 	"- You browse in the user's own Chrome, where they are already signed in. Never say you can't open a site because it needs a login or you lack their credentials: open it. Only if the page actually shows a sign-in form, ask the user to sign in in the Synapse tab group and tell you when they're done."
 ].join("\n");
+const REFERENCE_PATTERN = new RegExp(`\\[(${[
+	"task",
+	"habit",
+	"journal",
+	"knowledge",
+	"event",
+	"tracker",
+	"course",
+	"document",
+	"deck",
+	"quiz",
+	"health",
+	"workout",
+	"workout_plan",
+	"progress_photo",
+	"nutrition_log",
+	"custom_food"
+].join("|")}):([^\\]\\n]+)\\]`, "g");
+const APP_ACTIONS = [
+	"go_back",
+	"dark_mode",
+	"light_mode",
+	"close_split",
+	"swap_split",
+	"hide_sidebar",
+	"show_sidebar"
+];
+const RECORD_TYPES = [
+	"knowledge",
+	"folder",
+	"task",
+	"event",
+	"habit",
+	"journal",
+	"tracker",
+	"course",
+	"document",
+	"deck",
+	"quiz",
+	"routine",
+	"workspace",
+	"workout",
+	"workout_plan",
+	"health",
+	"progress_photo",
+	"nutrition_log",
+	"custom_food",
+	"conversation"
+];
+const PAGES = {
+	chat: {
+		tab: "home",
+		title: "Chat"
+	},
+	tasks: {
+		tab: "tasks",
+		title: "Tasks"
+	},
+	events: {
+		tab: "events",
+		title: "Events"
+	},
+	notes: {
+		tab: "knowledge",
+		title: "Notes"
+	},
+	habits: {
+		tab: "habits",
+		title: "Habits"
+	},
+	journal: {
+		tab: "journal",
+		title: "Journal"
+	},
+	routines: {
+		tab: "routines",
+		title: "Routines"
+	},
+	workspaces: {
+		tab: "workspaces",
+		title: "Workspaces"
+	},
+	settings: {
+		tab: "settings",
+		title: "Settings"
+	}
+};
+const PANELS = {
+	memory: {
+		panel: "memory",
+		title: "Memory"
+	},
+	catch_up: {
+		panel: "catch_up",
+		title: "Catch up"
+	},
+	activity: {
+		panel: "activity",
+		title: "Activity"
+	}
+};
+/** Pages that are a workspace of a certain kind. */
+const WORKSPACE_PAGES = {
+	career: "career",
+	courses: "academic",
+	health: "health"
+};
+const HEALTH_VIEWS = [
+	"today",
+	"nutrition",
+	"training",
+	"body",
+	"sleep",
+	"insights",
+	"trends",
+	"days"
+];
+const WORKSPACE_VIEWS = {
+	overview: "overview",
+	applications: "job_application",
+	leetcode: "leetcode",
+	notes: "notes"
+};
+const SETTINGS_VIEWS = [
+	"ai",
+	"general",
+	"permissions",
+	"automation",
+	"connections",
+	"data"
+];
+[
+	...Object.keys(WORKSPACE_VIEWS),
+	...HEALTH_VIEWS,
+	...SETTINGS_VIEWS
+];
+[...RECORD_TYPES], [
+	...Object.keys(PAGES),
+	...Object.keys(WORKSPACE_PAGES),
+	...Object.keys(PANELS)
+];
+[...APP_ACTIONS];
+new Set("a an and are at can could do for from go i in into is it me my of on onto open our page please pull show some take that the their them this to up us want was we where will with would you your about how what notes note folder task tasks event events chat".split(" "));
 [
 	"## Acting in apps on the user's Mac",
 	"You can use native Mac apps the user allowed (desktop_apps lists them). Look before acting; act only on refs from your latest look at that app.",
@@ -31139,24 +31284,6 @@ new RegExp([
 	String.raw`\b(?:doc|document|file|pdf|spreadsheet|sheet|deck|presentation|window|app)s? (?:that )?i(?: have|'ve| am|'m)? (?:got )?(?:open|opened|up|looking at|working on|viewing)\b`,
 	String.raw`\b(?:the|this|that|my) (?:open|opened) (?:doc|document|file|pdf|spreadsheet|window)\b|\bon my screen\b|\bopen on my\b`
 ].join("|"), "i");
-const REFERENCE_PATTERN = new RegExp(`\\[(${[
-	"task",
-	"habit",
-	"journal",
-	"knowledge",
-	"event",
-	"tracker",
-	"course",
-	"document",
-	"deck",
-	"quiz",
-	"health",
-	"workout",
-	"workout_plan",
-	"progress_photo",
-	"nutrition_log",
-	"custom_food"
-].join("|")}):([^\\]\\n]+)\\]`, "g");
 // src/services/toolRouting.ts
 /**
 * Tools for areas most messages never touch are sent only when the conversation is about them. Every tool not
@@ -31263,6 +31390,7 @@ new Map(AREA_NAMES.flatMap((area) => TOOL_AREAS[area].map((name) => [name, area]
 const DID = "(?:added|created|made|updated|changed|renamed|moved|rescheduled|pushed|marked|completed|checked off|deleted|removed|scheduled|saved|logged|recorded|set up|archived|organi[sz]ed|reorgani[sz]ed)";
 new RegExp(`\\bi(?:(?:'|’)ve| have)?\\s+(?:(?:also|now|just|already|went ahead and|gone ahead and)\\s+)*${DID}\\b`, "i"), new RegExp(`\\b(?:has|have|was|were) (?:now |also |all )?been ${DID}\\b|\\b(?:was|were) ${DID}\\b`, "i"), new RegExp(`\\b(?:all set|done|successfully)\\b[^.!?\\n]{0,80}\\b${DID}\\b`, "i");
 new Set(READ_TOOLS.map((t) => t.function.name));
+new Set(READ_TOOLS.find((t) => t.function.name === "search_records").function.parameters.properties.type.enum);
 new RegExp(`\\s?${REFERENCE_PATTERN.source}`, "g");
 new RegExp(`\\n?\\[${"What you did for this reply (your tool steps; not shown to the user)".replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:[^\\]]*\\]`, "g");
 [...MEMORY_CATEGORIES];
