@@ -105,8 +105,10 @@ export function supabaseAdminStore(url: string, anonKey: string, serviceKey: str
       return rows.map(r => account(r as LinkRow));
     },
     async reminderData(userId) {
-      const { data } = check(await admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false).in("collection", ["tasks", "events", "study.courses"]), "read reminders");
-      const of = <T,>(collection: string) => (data || []).filter(r => r.collection === collection).map(r => r.data as T);
+      // Read page by page: past the first page, tasks used to be missed and their reminders never went out.
+      const rows = await allRows("read reminders", (from, to) => admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false)
+        .in("collection", ["tasks", "events", "study.courses"]).order("collection").order("id").range(from, to));
+      const of = <T,>(collection: string) => (rows as { collection: string; data: unknown }[]).filter(r => r.collection === collection).map(r => r.data as T);
       return { tasks: of<Task>("tasks"), events: of<CalendarEvent>("events"), courses: of<Course>("study.courses") };
     },
     async reviewData(userId) {

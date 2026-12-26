@@ -1,9 +1,12 @@
 import { DialogBackdrop } from "./workspace/DialogBackdrop";
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { Task, JournalEntry, KnowledgeItem, Habit, BrainState } from "../types";
 import { normalizeTask } from "../utils/taskState";
 import { autoClassifyWithAI } from "../services/openrouter";
 import { getLocalDateString } from "../utils/habitStreaks";
+import { parseWhen } from "../utils/whenText";
+import { dayLabel, remindLabel } from "../utils/nudges";
+import { formatTime } from "../utils/events";
 import { readFile, readLink } from "../services/capture";
 import { ACCEPTED_CHAT_FILES } from "../utils/chatFiles";
 import { captureNote, linkIn, noteFromSource, type Captured } from "../utils/captureText";
@@ -55,7 +58,12 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
 
   // Field attributes for fast tuning
   const [priority, setPriority] = useState<"urgent" | "high" | "medium" | "low">("medium");
-  const [dueDate, setDueDate] = useState<string>("");
+  // The date, time and reminder are read from the words, until the user (or AI Refine) picks a date.
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
+  const when = useMemo(() => parseWhen(input), [input]);
+  const dueDate = pickedDate ?? when.dueDate ?? "";
+  // Picking another day moves the time and the reminder to it.
+  const dueTime = dueDate ? when.dueTime : undefined, remindAt = when.remindAt && dueDate ? `${dueDate}${when.remindAt.slice(10)}` : undefined;
   const [section, setSection] = useState<string>("Academic");
   const [mood, setMood] = useState<"ecstatic" | "great" | "neutral" | "tired" | "stressed">("great");
   const [frequency, setFrequency] = useState<"daily" | "weekdays" | "weekends">("daily");
@@ -95,7 +103,7 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
       // Reset state
       setInput("");
       setIsManualOverride(false);
-      setDueDate("");
+      setPickedDate(null);
       setPriority("medium");
       if (isRecording) {
         stopVoiceRecognition();
@@ -111,12 +119,15 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
     const hasUrl = /https?:\/\//i.test(input);
     const hasHabitWords = /\b(daily|every day|streak|habit|routine|drink water|workout daily|meditate daily|pages a day)\b/i.test(lower);
     const hasJournalWords = /\b(felt|feeling|today was|grateful|mood|tired|stressed|proud|wins|reflection|anxious|overwhelmed)\b/i.test(lower);
+    const reminding = /^\s*(please\s+)?(remind me|reminder|don'?t (let me )?forget)\b/i.test(input);
     const hasTaskWords = /\b(todo|finish|submit|due|call|email|send|buy|review|prepare|schedule|assignment|lab|homework|asap|urgent)\b/i.test(lower);
 
     let detected: ClassifiedType = "task";
     let conf = 75;
 
-    if (hasUrl) {
+    if (reminding) {
+      conf = 96;
+    } else if (hasUrl) {
       detected = "knowledge";
       conf = 95;
     } else if (hasHabitWords) {
@@ -132,22 +143,6 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
 
     setActiveType(detected);
     setConfidence(conf);
-
-    // Auto-extract date hints
-    const today = new Date();
-    if (/\btomorrow\b/i.test(lower)) {
-      const tom = new Date(today);
-      tom.setDate(tom.getDate() + 1);
-      setDueDate(getLocalDateString(tom));
-    } else if (/\btoday\b/i.test(lower) || /\btonight\b/i.test(lower)) {
-      setDueDate(getLocalDateString(today));
-    } else if (/\bfriday\b/i.test(lower)) {
-      const d = new Date(today);
-      const day = d.getDay();
-      const diff = (5 - day + 7) % 7 || 7;
-      d.setDate(d.getDate() + diff);
-      setDueDate(getLocalDateString(d));
-    }
 
     // Auto-extract priority hints
     if (/\b(urgent|asap|critical|emergency)\b/i.test(lower)) {
@@ -235,7 +230,7 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
         setActiveType(result.type);
         setIsManualOverride(true);
         if (result.priority) setPriority(result.priority);
-        if (result.dueDate) setDueDate(result.dueDate);
+        if (result.dueDate) setPickedDate(result.dueDate);
         if (result.section) setSection(result.section);
         if (result.mood) setMood(result.mood);
         if (result.frequency) setFrequency(result.frequency);
@@ -302,8 +297,10 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
     if (activeType === "task") {
       const newTask: Task = normalizeTask({
         id: `task-${Date.now()}`,
-        title: rawText,
+        title: when.title || rawText,
         dueDate: dueDate || todayStr,
+        dueTime,
+        remindAt,
         priority: priority,
         section: section || brainState.sections[0] || "Academic",
         status: "not_started",
@@ -311,11 +308,12 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
       });
       onAddTask(newTask);
       // Index immediately into Semantic Memory Vault
-      setToastMessage(`Captured Task: "${rawText.slice(0, 30)}..."`);
+      setToastMessage(remindAt ? `Reminder set for ${remindLabel(remindAt).replace(/^To/, "to")}` : `Captured Task: "${newTask.title.slice(0, 30)}${newTask.title.length > 30 ? "…" : ""}"`);
     } else if (activeType === "journal") {
       const newEntry: JournalEntry = {
         id: `journal-${Date.now()}`,
-        date: dueDate || todayStr,
+        // A day named in the entry is what it is about, not when it was written.
+        date: pickedDate || todayStr,
         title: rawText.slice(0, 45) + (rawText.length > 45 ? "..." : ""),
         content: rawText,
         mood: mood,
@@ -572,10 +570,13 @@ export const UniversalQuickCapture: React.FC<UniversalQuickCaptureProps> = ({
                   <input
                     type="date"
                     value={dueDate}
-                    onChange={(e) => setDueDate(e.target.value)}
+                    onChange={(e) => setPickedDate(e.target.value)}
                     className="bg-transparent text-[11px] font-semibold text-slate-700 dark:text-slate-300 focus:outline-none"
                   />
                 </div>
+
+                {(remindAt || dueTime) && <span className="capture-when" role="status">
+                  {remindAt ? `Reminder ${remindLabel(remindAt).replace(/^To/, "to")}` : `Due ${dayLabel(dueDate)} at ${formatTime(dueTime)}`}</span>}
 
                 {/* Section Selector */}
                 <select

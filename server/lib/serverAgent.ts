@@ -9,6 +9,7 @@ import { RecordSync, type SavedRecord } from "../../src/services/recordSync";
 import type { PreparedImage } from "../../src/utils/imageInput";
 import { HttpError } from "./http";
 import type { ServerStore } from "./store";
+import { inZone } from "./zone";
 import { combineToolsets, webToolset, type WebAccess } from "../../src/services/webTools";
 
 /** The saved workspace, loaded as the user, with defaults for collections that have no records yet. */
@@ -74,7 +75,10 @@ const recordTitle = (m: Mutation) => ("name" in m.record ? m.record.name : (m.re
  * revision checks as the browser; a record edited elsewhere during the turn is not overwritten. Each saved
  * change is audited and streamed back so the browser can show it at once.
  */
-export async function runServerAgent(store: ServerStore, key: string, input: AgentRequest, emit: (event: AgentEvent) => void, signal: AbortSignal, externalTools?: ExternalToolset, web?: WebAccess): Promise<void> {
+export function runServerAgent(...args: Parameters<typeof runTurn>): Promise<void> {
+  return inZone(args[2].timeZone, () => runTurn(...args));
+}
+async function runTurn(store: ServerStore, key: string, input: AgentRequest, emit: (event: AgentEvent) => void, signal: AbortSignal, externalTools?: ExternalToolset, web?: WebAccess): Promise<void> {
   const loading: AgentStep = { id: crypto.randomUUID(), kind: "prepare", label: "Opening your workspace", status: "running", startedAt: Date.now() };
   emit({ type: "step", step: loading });
   const { engine, workspace } = await loadWorkspace(store);

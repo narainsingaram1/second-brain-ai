@@ -1,7 +1,7 @@
 import type { BrainState } from "../types";
 import { legacyMemoryRecord, type AgentMemory } from "./agentMemory";
 import {
-  applyStoredRecord, assembleState, collectionRecords, createSerializer, diffRecords, preferencesOf, RECORD_COLLECTIONS, recordKey,
+  applyStoredRecord, applyStoredRecords, assembleState, collectionRecords, createSerializer, diffRecords, preferencesOf, RECORD_COLLECTIONS, recordKey,
   type RecordChange, type RecordCollection, type StoredRecord, type SyncedRecord,
 } from "./brainRecords";
 
@@ -151,9 +151,12 @@ export class RecordSync {
     }
   }
 
+  /** The open chat is a preference and can be large; like records, a value that is the same object is serialized once. */
+  private prefJson(value: unknown): string { return value && typeof value === "object" ? this.serialize(value) : JSON.stringify(value); }
+
   private async savePreferences(state: Partial<BrainState>) {
     const prefs = preferencesOf(state);
-    const json = new Map(Object.entries(prefs).map(([key, value]) => [key, JSON.stringify(value)]));
+    const json = new Map(Object.entries(prefs).map(([key, value]) => [key, this.prefJson(value)]));
     const changed = [...json].filter(([key, value]) => this.prefsJson.get(key) !== value).map(([key]) => key);
     if (!changed.length) return;
     // Only the changed fields go over the wire: every edit adds an audit entry, and sending all preferences
@@ -214,12 +217,14 @@ export class RecordSync {
     if (this.running || !current) return null; // A save started while reading; refresh again later.
     let next = current;
     this.lastRefreshConflicts = 0;
+    // Kept up to date as rows are applied. Rebuilding it after each one made catching up on many changes quadratic.
     const local = new Map<string, object>();
+    if (rows.length) indexLocal(next, local);
+    const apply: StoredRecord[] = [];
     for (const row of rows) {
       this.lastSeq = Math.max(this.lastSeq, row.seq);
       if (this.ownSeqs.delete(row.seq)) continue;
       const key = recordKey(row.collection, row.id);
-      if (!local.size) indexLocal(next, local); // Rebuilt lazily after each applied change.
       const item = local.get(key);
       const known = this.synced.get(key)?.json ?? null;
       const localJson = item ? this.serialize(item) : null;
@@ -227,9 +232,13 @@ export class RecordSync {
       const wasConflict = this.conflicted.has(key);
       if (!wasConflict && known !== localJson) continue;
       if (wasConflict) this.lastRefreshConflicts++;
-      next = this.applyRow(next, row);
-      local.clear();
+      const data = row.deleted ? null : row.data;
+      this.synced.set(key, { revision: row.revision, json: data ? this.serialize(data) : null });
+      this.conflicted.delete(key);
+      if (data) local.set(key, data); else local.delete(key);
+      apply.push(row);
     }
+    next = applyStoredRecords(next, apply);
     for (const [key, conflict] of this.conflicted) {
       if (conflict.current) next = this.applyRow(next, conflict.current);
       this.conflicted.delete(key);
@@ -296,7 +305,7 @@ export class RecordSync {
   hasUnsavedChanges(state: Partial<BrainState>): boolean {
     if (this.running || this.queued || this.conflicted.size) return true;
     if (diffRecords(state, this.synced, this.serialize).length) return true;
-    return Object.entries(preferencesOf(state)).some(([key, value]) => this.prefsJson.get(key) !== JSON.stringify(value));
+    return Object.entries(preferencesOf(state)).some(([key, value]) => this.prefsJson.get(key) !== this.prefJson(value));
   }
 }
 

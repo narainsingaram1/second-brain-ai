@@ -37,6 +37,8 @@ import "../taskMatrix.css";
 import "../taskList.css";
 import { TaskCalendarView } from "./TaskCalendarView";
 import { TaskSimpleView } from "./TaskSimpleView";
+import { LongList } from "./LongList";
+import { TaskRow, dueLabel, formatDueDateDisplay, type TaskRowActions } from "./TaskRow";
 
 interface TaskMatrixViewProps {
   tasks: Task[];
@@ -74,6 +76,8 @@ interface TaskMatrixViewProps {
   ) => void;
   /** A task a link just jumped to, so the phone list can open its group. */
   focusTaskId?: string;
+  /** A task another page linked to: lists draw far enough to show it. */
+  revealId?: string;
 }
 
 type PhoneViewMode = "today" | "main" | "calendar";
@@ -93,37 +97,7 @@ const STATUS_ORDER: Record<TaskStatus, number> = {
   completed: 3,
 };
 
-export const formatDueDateDisplay = (dueDate?: string) => {
-  if (!dueDate) return null;
-  const parts = dueDate.split("-");
-  if (parts.length < 3) return dueDate;
-  const year = parseInt(parts[0], 10);
-  const month = parseInt(parts[1], 10);
-  const day = parseInt(parts[2], 10);
-  if (isNaN(year) || isNaN(month) || isNaN(day)) return dueDate;
-  const months = [
-    "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
-  ];
-  const m = months[month - 1] || "";
-  const d = String(day).padStart(2, "0");
-  return `${m} ${d}`;
-};
-
-/** A short, relative due label: "Overdue · Nov 4", "Today", "Tomorrow", a weekday this week, or the date. */
-export function dueLabel(dueDate: string | undefined, todayStr: string, done = false): { text: string; tone: "none" | "overdue" | "today" | "soon" | "later" } {
-  if (!dueDate) return { text: "No date", tone: "none" };
-  const short = formatDueDateDisplay(dueDate)?.replace(/ 0(\d)$/, " $1") || dueDate;
-  if (done) return { text: short, tone: "later" };
-  const day = (value: string) => { const [y, m, d] = value.split("-").map(Number); return Date.UTC(y, (m || 1) - 1, d || 1) / 86_400_000; };
-  const diff = Math.round(day(dueDate) - day(todayStr));
-  if (Number.isNaN(diff)) return { text: short, tone: "later" };
-  if (diff < 0) return { text: `Overdue · ${short}`, tone: "overdue" };
-  if (diff === 0) return { text: "Today", tone: "today" };
-  if (diff === 1) return { text: "Tomorrow", tone: "soon" };
-  if (diff < 7) return { text: new Date(day(dueDate) * 86_400_000).toLocaleDateString("en-US", { weekday: "long", timeZone: "UTC" }), tone: "soon" };
-  return { text: short, tone: "later" };
-}
+export { dueLabel, formatDueDateDisplay };
 
 export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
   tasks,
@@ -147,6 +121,7 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
   onRenameSubsection,
   onMoveTask: _onMoveTask,
   focusTaskId,
+  revealId,
 }) => {
   // The phone opens on Today and remembers its own view, so a phone never inherits a big screen's choice.
   const phone = useIsPhone();
@@ -270,12 +245,6 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
     }
   };
 
-  const handleCheckboxClick = (e: React.MouseEvent, task: Task) => {
-    e.stopPropagation();
-    const isCompleted = (task.status || (task.completed ? "completed" : "not_started")) === "completed";
-    handleTaskStatusChange(task, isCompleted ? "not_started" : "completed");
-  };
-
   const handlePriorityChange = (task: Task, nextPriority: Task["priority"]) => {
     if (onSaveTask) {
       onSaveTask({ ...task, priority: nextPriority });
@@ -283,6 +252,16 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
       onEditTask({ ...task, priority: nextPriority });
     }
   };
+
+  // Rows are memoized, so they get one stable set of actions that always calls the latest handlers.
+  const handlers = useRef({ handleTaskStatusChange, handlePriorityChange, onEditTask, onDeleteTask });
+  handlers.current = { handleTaskStatusChange, handlePriorityChange, onEditTask, onDeleteTask };
+  const rowActions = useMemo<TaskRowActions>(() => ({
+    status: (task, next) => handlers.current.handleTaskStatusChange(task, next),
+    priority: (task, next) => handlers.current.handlePriorityChange(task, next),
+    edit: (task) => handlers.current.onEditTask(task),
+    remove: (id) => handlers.current.onDeleteTask(id),
+  }), []);
 
   // Counts for filter pills and summary (single pass)
   const { openCount, overdueCount, todayCount, upcomingCount, inProgressCount, completedCount } = useMemo(() => {
@@ -338,7 +317,11 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
         else groupedDisplayed.set(key, [task]);
       }
     }
+    const done = (t: Task) => (t.status || (t.completed ? "completed" : "not_started")) === "completed";
     const compare = (a: Task, b: Task) => {
+      // Finished tasks go below what's left, latest first, so months of them never bury today.
+      if (done(a) !== done(b)) return done(a) ? 1 : -1;
+      if (done(a) && sortBy === "dueDate") return (b.dueDate || "").localeCompare(a.dueDate || "");
       if (sortBy === "dueDate") {
         if (!a.dueDate && !b.dueDate) return 0;
         if (!a.dueDate) return 1;
@@ -594,6 +577,7 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
           onEditTask={onEditTask}
           onDeleteTask={onDeleteTask}
           onSaveTask={onSaveTask || onEditTask}
+          revealId={revealId}
         />
       ) : (
         <div className="task-sections-container tl">
@@ -828,70 +812,9 @@ export const TaskMatrixView: React.FC<TaskMatrixViewProps> = ({
 
                             {!isSubCollapsed && !isCompact && (
                               <ul className="tl-rows">
-                                {displayedTasks.map((task) => {
-                                  const status = task.status || (task.completed ? "completed" : "not_started");
-                                  const isCompleted = status === "completed";
-                                  const due = dueLabel(task.dueDate, todayStr, isCompleted);
-                                  const isQuietDate = due.tone === "none";
-                                  const isQuietStatus = status !== "in_progress";
-                                  const isQuietPriority = task.priority === "medium" || task.priority === "low";
-                                  return (
-                                    <li key={task.id} data-task-id={task.id} className={`tl-row ${isCompleted ? "is-done" : ""}`}>
-                                      <button
-                                        type="button"
-                                        onClick={(e) => handleCheckboxClick(e, task)}
-                                        className={`tl-check ${isCompleted ? "is-checked" : status === "in_progress" ? "is-progress" : ""}`}
-                                        aria-label={`${task.title}: mark as ${isCompleted ? "uncompleted" : "completed"}`}
-                                      >
-                                        {isCompleted && <Check size={10} strokeWidth={3.2} />}
-                                      </button>
-                                      <button type="button" className="tl-title" onClick={() => onEditTask(task)}>
-                                        <span className="tl-title-text">{task.title}</span>
-                                        {task.description && <span className="tl-desc">{task.description}</span>}
-                                      </button>
-                                      <div className="tl-meta">
-                                        <label className={`tl-select tl-priority is-${task.priority} ${isQuietPriority ? "is-quiet" : ""}`}>
-                                          <span className="tl-priority-bars" aria-hidden="true"><i /><i /><i /></span>
-                                          <span>{task.priority.charAt(0).toUpperCase() + task.priority.slice(1)}</span>
-                                          <select aria-label={`Priority for ${task.title}`} value={task.priority}
-                                            onChange={(e) => handlePriorityChange(task, e.target.value as Task["priority"])}>
-                                            <option value="low">Low</option>
-                                            <option value="medium">Medium</option>
-                                            <option value="high">High</option>
-                                            <option value="urgent">Urgent</option>
-                                          </select>
-                                        </label>
-                                        <label className={`tl-select tl-status is-${status} ${isQuietStatus ? "is-quiet" : ""}`}>
-                                          <span className="tl-status-dot" aria-hidden="true" />
-                                          <span>{status === "in_progress" ? "In progress" : status === "completed" ? "Done" : "To do"}</span>
-                                          <select aria-label={`Status for ${task.title}`} value={status}
-                                            onChange={(e) => handleTaskStatusChange(task, e.target.value as TaskStatus)}>
-                                            <option value="not_started">To do</option>
-                                            <option value="in_progress">In progress</option>
-                                            <option value="completed">Done</option>
-                                          </select>
-                                        </label>
-                                        <button
-                                          type="button"
-                                          className={`tl-due is-${due.tone} ${isQuietDate ? "is-quiet" : ""}`}
-                                          onClick={() => onEditTask(task)}
-                                          title={task.dueDate ? formatDueDateDisplay(task.dueDate) || undefined : "Set a due date"}
-                                        >
-                                          <Calendar size={12} aria-hidden="true" />
-                                          <span>{isQuietDate ? "Date" : due.text}</span>
-                                        </button>
-                                        <div className="tl-row-actions">
-                                          <button type="button" className="tl-ghost-icon" onClick={() => onEditTask(task)} aria-label={`Edit task ${task.title}`} title="Edit task">
-                                            <Pencil size={13} />
-                                          </button>
-                                          <button type="button" className="tl-ghost-icon is-danger" onClick={() => onDeleteTask(task.id)} aria-label={`Delete task ${task.title}`} title="Delete task">
-                                            <Trash2 size={13} />
-                                          </button>
-                                        </div>
-                                      </div>
-                                    </li>
-                                  );
-                                })}
+                                <LongList items={displayedTasks} revealId={revealId}>
+                                  {(task) => <TaskRow key={task.id} task={task} today={todayStr} actions={rowActions} />}
+                                </LongList>
                                 <li className="tl-add-li">
                                   <button type="button" className="tl-add-row" onClick={() => onAddTask(section, sub)}>
                                     <Plus size={14} aria-hidden="true" />

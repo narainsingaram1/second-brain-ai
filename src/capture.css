@@ -56,3 +56,4 @@
 .version-text h3 { margin-bottom: 10px; font-size: 17px; font-weight: 500; }
 .version-text pre { font: inherit; font-size: 14px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 640px) { .version-panes { grid-template-columns: 1fr; grid-template-rows: 150px minmax(0, 1fr); } .version-panes ul { border-right: 0; border-bottom: 1px solid var(--workspace-line); } }
+.capture-when { font-size: 12px; font-weight: 500; color: var(--workspace-ink); }

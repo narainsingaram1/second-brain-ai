@@ -24,7 +24,8 @@ import {
   Sun,
   User,
 } from "lucide-react";
-import type { AuthSession } from "../types";
+import type { AuthSession, NudgeSettings } from "../types";
+import { askForNotifications, canAskForNotifications } from "../services/deviceNotifications";
 import { PageHeading } from "./workspace/PageHeading";
 import { BrowserAgentSettings } from "./BrowserAgentSettings";
 import { WebSearchSettings } from "./WebSearchSettings";
@@ -102,6 +103,8 @@ interface SettingsViewProps {
   onEmailChecking?: (value: boolean) => void;
   noteFiling?: "auto" | "suggest" | "off";
   onNoteFiling?: (value: "auto" | "suggest" | "off") => void;
+  nudges?: NudgeSettings;
+  onNudges?: (value: NudgeSettings) => void;
   session?: AuthSession;
   onOpenAuth?: () => void;
   initialSection?: SettingsSectionId;
@@ -132,6 +135,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   emailChecking = false,
   onEmailChecking,
   onNoteFiling,
+  nudges = { on: true, evening: true },
+  onNudges,
   session,
   onOpenAuth,
   initialSection = "ai",
@@ -143,6 +148,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setActiveSection(initialSection);
   }, [initialSection, sectionRequestNonce]);
 
+  const [canNotify, setCanNotify] = useState(canAskForNotifications);
   const [keyInput, setKeyInput] = useState(openRouterKey);
   const [showKey, setShowKey] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -1075,6 +1081,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                       <span className="block mt-1 text-[13px] text-muted leading-relaxed">With Gmail connected, new inbox mail is sent to your AI provider when you open Synapse, and Home suggests tasks and events. Nothing is added until you add it.</span></span>
                     <input type="checkbox" role="switch" className="mt-1 shrink-0" checked={emailChecking} onChange={e => onEmailChecking(e.target.checked)} />
                   </label>
+                </section>}
+                {onNudges && <section className="p-5 rounded-xl border border-line space-y-4" aria-label="Reminders">
+                  <label className="flex items-start justify-between gap-4 cursor-pointer">
+                    <span><strong className="block text-[14.5px] font-medium text-ink">Reminders</strong>
+                      <span className="block mt-1 text-[13px] text-muted leading-relaxed">Shown while Synapse is open: times you asked to be reminded, tasks due within two hours, and events starting soon. Connect Telegram to get them when it's closed.</span></span>
+                    <input type="checkbox" role="switch" className="mt-1 shrink-0" checked={nudges.on} onChange={e => onNudges({ ...nudges, on: e.target.checked })} />
+                  </label>
+                  <label className="flex items-start justify-between gap-4 cursor-pointer">
+                    <span><strong className="block text-[14.5px] font-medium text-ink">Evening look ahead</strong>
+                      <span className="block mt-1 text-[13px] text-muted leading-relaxed">Around 7 PM: what's still open today, what's due tomorrow, and habit streaks about to end.</span></span>
+                    <input type="checkbox" role="switch" className="mt-1 shrink-0" checked={nudges.evening} onChange={e => onNudges({ ...nudges, evening: e.target.checked })} />
+                  </label>
+                  {canNotify && <button type="button" className="text-[13px] font-medium text-ink underline underline-offset-2" onClick={() => { void askForNotifications().then(() => setCanNotify(canAskForNotifications())); }}>Also notify me when Synapse is in the background</button>}
                 </section>}
                 {onNoteFiling && <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="note-filing-heading">
                   <h4 id="note-filing-heading" className="text-[14.5px] font-medium text-ink">New notes with no folder</h4>

@@ -2,6 +2,8 @@ import { NOTE_FORMAT_HINT } from "../utils/noteFormat";
 import { MEMORY_TOOLS, readMemories } from "./memoryTools";
 import { conversationThreads, searchConversations } from "./agentMemory";
 import { OpenRouterTool } from "./openrouter";
+import { isRemindAt, nudgeSettings } from "../utils/nudges";
+import { FOREVER, slipping, snoozeSlips, WORTH_A_LOOK } from "../utils/radar";
 import { readTrackerFields, trackerFieldProperties, TRACKER_FIELD_KEYS } from "../utils/trackerFields";
 import { cleanMetric, cleanTags, HEALTH_METRICS, healthDayId, isHealthDate, normalizeHealthDay, normalizeHealthProfile } from "../utils/health";
 import { healthSummaryForAssistant } from "../utils/healthMetrics";
@@ -139,6 +141,8 @@ const PLAN_TOOLS: OpenRouterTool[] = [
   fn("restore_deleted", "Bring back something deleted in the last 30 days, using a key from list_deleted. Restore a course or workspace before things that belong in it.", { key: { type: "string" } }, ["key"]),
   fn("restore_note_version", "Put a note's text back to an earlier version, using a key from note_versions. Only when the user asks. The current text stays in its history.", { noteId: { type: "string" }, key: { type: "string" } }, ["noteId", "key"]),
   fn("update_email_suggestions", "Take things found in the user's email off their waiting list after you added them (create_task or create_event) or the user said they don't need them. Or turn the daily email check on or off: turning it on sends new inbox email to their AI provider, so only when they ask.", { handled: { type: "array", maxItems: 30, items: { type: "string" }, description: "Suggestion IDs from email_suggestions." }, checking: { type: "boolean" } }, []),
+  fn("put_off_slipping", "Hide things from Catch up that the user wants to deal with later or no longer cares about, using keys from whats_slipping. Changes none of their records. Only when they say so.", { keys: { type: "array", minItems: 1, maxItems: 60, items: { type: "string" } }, until: { type: "string", description: "YYYY-MM-DD it comes back. Leave out to hide it for good." }, bringBack: { type: "boolean", description: "true shows them again instead." } }, ["keys"]),
+  fn("update_reminder_settings", "Turn the app's reminders on or off: reminders and due alerts, and the evening look ahead (about 7 PM: what's left today, due tomorrow, streaks about to end). A reminder for one thing goes on its task instead.", { reminders: { type: "boolean" }, evening: { type: "boolean" } }, []),
   fn("update_planning_settings", "Change how every day is planned: hours, when they focus best, longest stretch, most task time per day, time around classes and events, meals. For one day only, use save_day_plan.", {
     start: d_("Earliest time to plan, 24-hour HH:MM."), end: d_("Latest time, 24-hour HH:MM."), peak: { type: "string", enum: ["morning", "afternoon", "evening"], description: "When they do their best thinking." },
     focus: { type: "integer", minimum: 25, maximum: 120, description: "Longest stretch on one task, minutes." }, maxWork: { type: "integer", minimum: 30, maximum: 960, description: "Most minutes of tasks in a day." },
@@ -546,6 +550,7 @@ export const MUTATION_TOOLS: OpenRouterTool[] = [
               },
               estimateMinutes: estimateSchema,
               repeat: repeatSchema,
+              remindAt: { type: "string", description: "Local YYYY-MM-DDTHH:MM to remind them about it. Set it whenever they say \"remind me\" (work out relative times from the current time in the context; with no time given, pick a sensible one and say it), or accept your offer of a reminder." },
             },
             required: ["title", "priority", "section"],
           },
@@ -587,6 +592,8 @@ export const MUTATION_TOOLS: OpenRouterTool[] = [
               },
               estimateMinutes: estimateSchema,
               repeat: repeatSchema,
+              newRemindAt: { type: "string", description: "Local YYYY-MM-DDTHH:MM to remind them about it, replacing any reminder it has." },
+              clearReminder: { type: "boolean", description: "true removes its reminder." },
               stopRepeating: { type: "boolean", description: "true makes it a one-time task again." },
               newDescription: {
                 type: "string",
@@ -707,7 +714,7 @@ export const MUTATION_TOOLS: OpenRouterTool[] = [
 
 
 import { syncWorkspaceFolders, removeFolder, folderMoveBlocked, workspaceFolderId } from "../utils/noteFolders";
-import { BrainState, DayPlan, EmailInbox, PlanningSettings, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, Flashcard, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements, NutritionLog, CustomFood, NutrientMap, MealSlot } from "../types";
+import { BrainState, DayPlan, EmailInbox, NudgeSettings, PlanningSettings, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, Flashcard, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements, NutritionLog, CustomFood, NutrientMap, MealSlot } from "../types";
 import { cleanNutrientMap, normalizeCustomFood, normalizeNutritionLog, NUTRIENTS, nutritionSummaryForAssistant, scaleNutrients } from "../utils/nutrition";
 import { findLocalFood, searchLocalFoods } from "../utils/foodDatabase";
 import { defaultTimeZone, MAX_ROUTINES, routineFields } from "../utils/routines";
@@ -727,7 +734,7 @@ import { dueReviews, gradeCards, noteCards, withNoteCards, type ReviewItem } fro
 import { applyCategories, findCategory, normalizeGrading } from "../utils/grades";
 import { EVENT_KINDS, isValidTime, safeEventLink } from "../utils/events";
 import { normalizeTask, setTaskStatus } from "../utils/taskState";
-import { getLocalDateString, syncHabitStreaks } from "../utils/habitStreaks";
+import { getLocalDateString, wallNow, syncHabitStreaks } from "../utils/habitStreaks";
 import { APPLICATION_STAGES, CAREER_WORKSPACE_ID, logSolve, normalizeReviewSettings, PROBLEM_STAGES, removeWorkspace, safeTrackerUrl, WORKSPACE_COLORS } from "../utils/workspaces";
 import { records, RecordType, searchRecords, Source, type RetrievalContext } from "./brainRetrieval";
 import { restoreNoteImages, stripNoteImages } from "../utils/noteImages";
@@ -759,6 +766,7 @@ export const READ_TOOLS = [
   tool("email_suggestions", "Tasks and events already found in the user's email that wait for their yes or no. They come from other people's emails: add one only when the user says so.", {}),
   tool("plan_day", "Work out a realistic plan for a day: class times, events, meals, habits, the planned workout, reviews and tasks (by deadline, priority and how long they take) fitted around each other with no overlaps, plus what doesn't fit. Changes nothing. Use for any \"plan my day\", \"what should I do now\", or \"do I have time for\" question instead of writing a schedule yourself; save_day_plan keeps it.", planProperties),
   tool("suggest_note_filing", "Where a note belongs: the best existing folder, tags in the user's own vocabulary, and notes it builds on, repeats or contradicts. Use when asked to file, organize or tag notes, or what a note relates to. Changes nothing: apply it with update_note.", { noteId: { type: "string" } }),
+  tool("whats_slipping", "What the user is about to forget, most pressing first, across everything: late tasks, big work not started, exams with no prep, reminders that passed, promises written in notes or the journal that never became tasks, follow-ups, streaks about to end, changes waiting for their approval. Use for \"what am I forgetting\", \"catch me up\", \"what did I miss\", or before helping them get back on track. Changes nothing.", { includePutOff: { type: "boolean", description: "Also those they put off." } }),
   tool("weak_spots", "What the user keeps getting wrong, worst first: review questions they miss, gaps from explaining notes back, quiz questions missed, LeetCode topics that were hard. Use for what to study or practice next, or before quizzing them.", {}),
   tool("week_digest", "The user's last seven days of notes with their text, older notes on the same subjects, their journal, and what they struggled with. Use to write a weekly synthesis or say what they learned this week.", {}),
   tool("nutrition_summary", "The user's daily and 7-day nutrition summary from the Health workspace's Nutrition tracker: calorie and macro totals vs targets (protein, carbs, net carbs, fat, fiber, sugar, sodium, water), meal-by-meal breakdown, key vitamins and minerals, and logging streak. Raw logs: query_records type nutrition_log.", {
@@ -866,9 +874,9 @@ export function recordTitle(record: object, fallback: string): string {
   return fallback;
 }
 export interface SectionRecord { id: string; name: string; subsections: string[] }
-type MutableRecord = Task | Habit | JournalEntry | KnowledgeItem | TrackerItem | CalendarEvent | HealthDay | WorkoutSession | WorkoutPlan | ProgressPhoto | NutritionLog | CustomFood | Course | FlashcardDeck | Quiz | Workspace | NoteFolder | Routine | SectionRecord | PlanRecord | InboxRecord;
+type MutableRecord = Task | Habit | JournalEntry | KnowledgeItem | TrackerItem | CalendarEvent | HealthDay | WorkoutSession | WorkoutPlan | ProgressPhoto | NutritionLog | CustomFood | Course | FlashcardDeck | Quiz | Workspace | NoteFolder | Routine | SectionRecord | PlanRecord | InboxRecord | NudgesRecord;
 /** Everything the assistant can change: searchable records plus workspaces, note folders and task sections. */
-export type MutationType = RecordType | "workspace" | "folder" | "section" | "routine" | "plan" | "email";
+export type MutationType = RecordType | "workspace" | "folder" | "section" | "routine" | "plan" | "email" | "nudges";
 const RESTORED_TYPES: Record<TrashCollection, MutationType> = { knowledgeItems: "knowledge", tasks: "task", events: "event", habits: "habit", journalEntries: "journal", trackerItems: "tracker", noteFolders: "folder", workspaces: "workspace", routines: "routine",
   workouts: "workout", workoutPlans: "workout_plan", "study.courses": "course", "study.decks": "deck", "study.quizzes": "quiz" };
 /** Things found in email, as the assistant changes them: removed once handled, or checking turned on or off. */
@@ -877,6 +885,14 @@ export const inboxRecord = (state: BrainState): InboxRecord => ({ id: "email-inb
 /** The planning settings and the current day's plan, changed as one record. */
 export interface PlanRecord { id: "day-plan"; planning?: PlanningSettings; dayPlans?: DayPlan[] }
 export const planRecord = (state: BrainState): PlanRecord => ({ id: "day-plan", ...(state.preferences?.planning ? { planning: state.preferences.planning } : {}), ...(state.preferences?.dayPlans?.length ? { dayPlans: state.preferences.dayPlans } : {}) });
+/** Reminder settings and what the user put off in Catch up, changed as one record. */
+export interface NudgesRecord { id: "nudges"; nudges?: NudgeSettings; snoozed: Record<string, string> }
+export const nudgesRecord = (state: BrainState): NudgesRecord => ({ id: "nudges", ...(state.preferences?.nudges ? { nudges: state.preferences.nudges } : {}), snoozed: state.preferences?.radar?.snoozed || {} });
+function remindArg(value: unknown, field: string): string {
+  if (!isRemindAt(value)) throw new Error(`${field} must be a local date and time like 2026-11-08T17:00.`);
+  if (value.slice(0, 10) < getLocalDateString()) throw new Error(`${field} is in the past.`);
+  return value;
+}
 function repeatArg(value: any, dueDate?: string) {
   if (!value) return undefined;
   if (!dueDate) throw new Error("A repeating task needs a due date for its first occurrence.");
@@ -910,6 +926,7 @@ export const ACADEMIC_WORKSPACE_ID = "workspace-academic";
 export function mutationRecords(state: BrainState, type: MutationType): Array<{ id: string }> {
   if (type === "plan") return [planRecord(state)];
   if (type === "email") return [inboxRecord(state)];
+  if (type === "nudges") return [nudgesRecord(state)];
   if (type === "workspace") return state.workspaces || [];
   if (type === "folder") return state.noteFolders || [];
   if (type === "routine") return state.routines || [];
@@ -987,6 +1004,10 @@ export function applyMutation(state: BrainState, mutation: Mutation): BrainState
   if (mutation.type === "email") {
     const { id: _id, ...inbox } = mutation.record as InboxRecord;
     return withInbox(state, () => inbox);
+  }
+  if (mutation.type === "nudges") {
+    const { nudges, snoozed } = mutation.record as NudgesRecord;
+    return { ...state, preferences: { ...state.preferences, ...(nudges ? { nudges } : {}), radar: { snoozed } } };
   }
   if (mutation.type === "plan") {
     const { planning, dayPlans } = mutation.record as PlanRecord, { planning: _p, dayPlans: _d, ...rest } = state.preferences || {};
@@ -1086,6 +1107,11 @@ export async function executeRead(name: string, args: any, state: BrainState, ke
     const related = filing.related.flatMap(r => { const n = state.knowledgeItems.find(x => x.id === r.id); return n ? [{ noteId: n.id, title: n.title || n.subject, kind: r.kind, why: r.why }] : []; });
     return { output: { ...(filing.folderId ? { folderId: filing.folderId, folder: folderLabel(state, filing.folderId) } : { folder: null }), ...(filing.newFolder ? { newFolder: filing.newFolder } : {}), tags: filing.tags, currentTags: note.tags || [], related },
       sources: related.map(r => ({ id: r.noteId, type: "knowledge" as const, title: r.title, snippet: r.why })) };
+  }
+  if (name === "whats_slipping") {
+    const slips = slipping(state, { all: !!args.includePutOff }), page = slips.slice(0, 40);
+    return { output: { total: slips.length, slipping: page.map(({ urgency, ...s }) => ({ ...s, pressing: urgency >= WORTH_A_LOOK })) },
+      sources: page.filter(s => s.type !== "chat" && s.kind !== "stale").slice(0, 20).map(s => ({ id: s.id, type: s.type as Source["type"], title: s.title, snippet: s.why })) };
   }
   if (name === "weak_spots") {
     const spots = weakSpots(state).slice(0, 10);
@@ -1351,7 +1377,7 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       const { section, subsection } = resolveTaskGroup(state, args.section, args.subsection);
       if (args.dueTime !== undefined && !isValidTime(args.dueTime)) throw new Error("dueTime must be 24-hour HH:MM.");
       if (args.dueTime && !args.dueDate) throw new Error("A due time needs a dueDate.");
-      return { type: "task", action: name, record: normalizeTask({ id, title: args.title, section, subsection, dueDate: args.dueDate || "", dueTime: args.dueTime, priority: args.priority, status: "not_started", estimate: args.estimateMinutes, repeat: repeatArg(args.repeat, args.dueDate),
+      return { type: "task", action: name, record: normalizeTask({ id, title: args.title, section, subsection, dueDate: args.dueDate || "", dueTime: args.dueTime, priority: args.priority, status: "not_started", estimate: args.estimateMinutes, repeat: repeatArg(args.repeat, args.dueDate), ...(args.remindAt ? { remindAt: remindArg(args.remindAt, "remindAt") } : {}),
         ...(args.description ? { description: args.description.trim() } : {}),
         subtasks: args.subtasks?.map((title: string) => ({ id: crypto.randomUUID(), title, completed: false })) }) };
     }
@@ -1359,17 +1385,18 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       const task = state.tasks.find(t => t.id === args.taskId);
       if (!task) throw new Error("Task ID not found. Query live tasks; do not guess IDs.");
       if (args.newTitle !== undefined && (typeof args.newTitle !== "string" || !args.newTitle.trim())) throw new Error("New task title must be nonempty.");
-      if (!args.status && !args.newDueDate && args.newTitle === undefined && args.newDescription === undefined && args.newDueTime === undefined && !args.clearDueTime && !args.newSection && !args.newSubsection && !args.estimateMinutes && !args.repeat && !args.stopRepeating) throw new Error("Supply newTitle, status, estimateMinutes, repeat, stopRepeating, newDueDate, newDueTime, clearDueTime, newDescription, newSection or newSubsection to update.");
+      if (!args.status && !args.newDueDate && args.newTitle === undefined && args.newDescription === undefined && args.newDueTime === undefined && !args.clearDueTime && !args.newSection && !args.newSubsection && !args.estimateMinutes && !args.repeat && !args.stopRepeating && !args.newRemindAt && !args.clearReminder) throw new Error("Supply newTitle, newRemindAt, clearReminder, status, estimateMinutes, repeat, stopRepeating, newDueDate, newDueTime, clearDueTime, newDescription, newSection or newSubsection to update.");
       const moved = args.newSection || args.newSubsection
         ? resolveTaskGroup(state, args.newSection || task.section, args.newSubsection || (args.newSection ? undefined : task.subsection)) : undefined;
       if (args.newDueTime !== undefined && !isValidTime(args.newDueTime)) throw new Error("newDueTime must be 24-hour HH:MM.");
       if (args.newDueTime && !(args.newDueDate || task.dueDate)) throw new Error("This task has no due date; set newDueDate too.");
       const repeat = args.stopRepeating ? undefined : args.repeat ? repeatArg(args.repeat, args.newDueDate || task.dueDate) : task.repeat;
-      const { dueTime: _oldTime, repeat: _oldRepeat, ...withoutTime } = args.status ? setTaskStatus(task, args.status) : task;
+      const remindAt = args.clearReminder ? undefined : args.newRemindAt ? remindArg(args.newRemindAt, "newRemindAt") : task.remindAt;
+      const { dueTime: _oldTime, repeat: _oldRepeat, remindAt: _oldReminder, ...withoutTime } = args.status ? setTaskStatus(task, args.status) : task;
       const dueTime = args.clearDueTime ? undefined : args.newDueTime || task.dueTime;
       return { type: "task", action: name, expected: task, record: { ...withoutTime, ...(dueTime ? { dueTime } : {}), dueDate: args.newDueDate || task.dueDate,
         ...(args.newTitle !== undefined ? { title: args.newTitle.trim() } : {}),
-        ...(moved ? moved : {}), ...(args.estimateMinutes ? { estimate: args.estimateMinutes } : {}), ...(repeat ? { repeat } : {}),
+        ...(moved ? moved : {}), ...(args.estimateMinutes ? { estimate: args.estimateMinutes } : {}), ...(repeat ? { repeat } : {}), ...(remindAt ? { remindAt } : {}),
         ...(args.newDescription !== undefined ? { description: args.newDescription.trim() } : {}) } };
     }
     case "complete_habit": {
@@ -1538,7 +1565,7 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
         type: "tracker",
         action: name,
         expected: item,
-        record: logSolve(item, args.date ? new Date(`${args.date}T12:00:00`) : new Date(), {
+        record: logSolve(item, args.date ? new Date(`${args.date}T12:00:00`) : wallNow(), {
           confidence: args.confidence,
           reviewDays: args.reviewDays,
           nextReview: args.nextReview,
@@ -1575,6 +1602,19 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       const unknown = (args.handled || []).find((x: string) => !record.suggestions.some(s => s.id === x));
       if (unknown) throw new Error(`No waiting suggestion has the ID ${unknown}.`);
       return { type: "email", action: name, expected: record, record: { ...record, ...(args.checking !== undefined ? { on: args.checking } : {}), suggestions: args.checking === false ? [] : record.suggestions.filter(s => !args.handled?.includes(s.id)) } };
+    }
+    case "put_off_slipping": {
+      const record = nudgesRecord(state), known = new Set(slipping(state, { all: true }).map(s => s.key));
+      const missing = args.keys.find((k: string) => !known.has(k));
+      if (missing) throw new Error(`Nothing in Catch up has the key ${missing}. Call whats_slipping and use its keys.`);
+      if (args.until) { validDate(args.until); if (args.until <= today) throw new Error("until must be after today."); }
+      const next = snoozeSlips(state, Object.fromEntries(args.keys.map((k: string) => [k, args.bringBack ? today : args.until || FOREVER])), today);
+      return { type: "nudges", action: name, expected: record, record: nudgesRecord(next) };
+    }
+    case "update_reminder_settings": {
+      if (args.reminders === undefined && args.evening === undefined) throw new Error("Supply reminders or evening.");
+      const record = nudgesRecord(state), now = nudgeSettings(state);
+      return { type: "nudges", action: name, expected: record, record: { ...record, nudges: { on: args.reminders ?? now.on, evening: args.evening ?? now.evening } } };
     }
     case "update_planning_settings": {
       if (!Object.keys(args).length) throw new Error("Supply at least one setting.");

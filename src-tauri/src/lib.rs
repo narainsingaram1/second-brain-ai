@@ -214,6 +214,7 @@ pub fn run() {
 
     builder
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(approval::Approvals::default())
         .manage(desktop::DesktopState::default())
         .manage(vault::VaultState::default())

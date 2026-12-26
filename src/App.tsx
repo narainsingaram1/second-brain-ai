@@ -14,6 +14,7 @@ import { syncHabitStreaks, getLocalDateString } from "./utils/habitStreaks";
 import { tidyHistory, watchChanges } from "./services/localHistory";
 import { withInbox } from "./utils/emailInbox";
 import { rollRepeats } from "./utils/repeat";
+import { nudgeSettings } from "./utils/nudges";
 import { normalizeTask, setTaskStatus, toggleTaskCompleted } from "./utils/taskState";
 import { ChatWorkspace } from "./components/ChatWorkspace";
 import { Sidebar } from "./components/Sidebar";
@@ -90,6 +91,8 @@ const KnowledgeModal = lazy(() => import("./components/KnowledgeModal").then(m =
 const ManagedAccountModal = lazy(() => import("./components/ManagedAccountModal").then(m => ({ default: m.ManagedAccountModal })));
 const AuthModal = lazy(() => import("./components/AuthModal").then(m => ({ default: m.AuthModal })));
 const RecentlyDeleted = lazy(() => import("./components/RecentlyDeleted").then(m => ({ default: m.RecentlyDeleted })));
+const CatchUp = lazy(() => import("./components/catchup/CatchUp"));
+const Nudges = lazy(() => import("./components/catchup/Nudges").then(m => ({ default: m.Nudges })));
 const NoteFiler = lazy(() => import("./components/NoteFiler").then(m => ({ default: m.NoteFiler })));
 const BrowserCaptures = lazy(() => import("./components/BrowserCaptures").then(m => ({ default: m.BrowserCaptures })));
 const UniversalQuickCapture = lazy(() => import("./components/UniversalQuickCapture").then(m => ({ default: m.UniversalQuickCapture })));
@@ -104,6 +107,8 @@ const warmViews: Partial<Record<string, () => Promise<unknown>>> = {
   workspace: viewLoaders.workspace,
 };
 const EMPTY_ARRAY: never[] = [];
+/** The desktop app rewrites its whole file on every save, so it waits a little longer between them. Closing still saves at once. */
+const SAVE_EVERY_MS = "__TAURI_INTERNALS__" in window ? 1200 : 400;
 const prefetchPage = (tab: string) => {
   const destination = tab.startsWith("workspace") ? "workspace" : tab;
   void warmViews[destination]?.().catch(() => {});
@@ -450,11 +455,14 @@ export const App: React.FC = () => {
     setSplit(prev => ({ ...prev, ratio: clampSplitRatio(prev.ratio + (inc ? step : -step)) }));
   }, []);
 
+  /** The record last jumped to, so a long list draws far enough to show it. */
+  const [revealId, setRevealId] = useState<string>();
   const handleNavigateRef = useRef<(event: Event) => void>(() => {});
   useEffect(() => {
     const handleNavigate = (event: Event) => {
       const detail = (event as CustomEvent<{ type: string; id: string; title?: string; location?: RecordLocation; paneId?: string }>).detail;
       if (!detail) return;
+      setRevealId(detail.id);
       const loc = detail.location || getRecordLocation(state, detail.type, detail.id);
       const nextTarget: PaneTarget = {
         tab: loc.tab,
@@ -551,6 +559,12 @@ export const App: React.FC = () => {
   const isVoiceOpen = voiceOpen === true;
   const closeVoice = () => setIsVoiceOpen(open => open === null ? null : false);
   const [isAuditLogOpen, setIsAuditLogOpen] = useState(false);
+  const [isCatchUpOpen, setIsCatchUpOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setIsCatchUpOpen(true);
+    window.addEventListener("synapse-catch-up", open);
+    return () => window.removeEventListener("synapse-catch-up", open);
+  }, []);
 
   // Undo / Redo History Stack (30 rolling snapshots)
   const historyPast = useRef<BrainState[]>([]);
@@ -782,7 +796,7 @@ export const App: React.FC = () => {
   latestSaveState.current = state;
 
   // Sync state to storage & database. The first change saves immediately; further changes within
-  // 400 ms (typing, dragging, rapid toggles) are coalesced into one trailing write. If the page is hidden
+  // SAVE_EVERY_MS (typing, dragging, rapid toggles) are coalesced into one trailing write. If the page is hidden
   // or closed while a save is pending or in flight, a synchronous emergency copy is kept as well.
   const pendingSave = useRef<{ timer: number; userId?: string } | null>(null);
   const lastSaveAt = useRef(0);
@@ -810,12 +824,12 @@ export const App: React.FC = () => {
     // The cached copy is not saved; edits to it are saved once they are carried over onto the cloud copy.
     if (!state || hydrating) return;
     if (pendingSave.current && pendingSave.current.userId !== state.userId) flushSave();
-    if (!pendingSave.current && Date.now() - lastSaveAt.current > 400) {
+    if (!pendingSave.current && Date.now() - lastSaveAt.current > SAVE_EVERY_MS) {
       saveNow(state.userId);
       return;
     }
     if (pendingSave.current) window.clearTimeout(pendingSave.current.timer);
-    pendingSave.current = { timer: window.setTimeout(flushSave, 400), userId: state.userId };
+    pendingSave.current = { timer: window.setTimeout(flushSave, SAVE_EVERY_MS), userId: state.userId };
   }, [state, session, hydrating, flushSave, saveNow]);
   useEffect(() => {
     const onHide = () => {
@@ -1025,7 +1039,7 @@ export const App: React.FC = () => {
   const handleGenerateTasks = useCallback((newTasks: { title: string; priority?: string }[]) => {
     const current = latestSaveState.current;
     if (!current) return;
-    const today = new Date().toISOString().split("T")[0];
+    const today = getLocalDateString();
     newTasks.forEach((t) => {
       const sec = current.sections[0] || "Academic";
       const sub = current.subsections[sec]?.[0] || "General";
@@ -1679,6 +1693,7 @@ export const App: React.FC = () => {
               onRenameSubsection={handleRenameSubsection}
               onMoveTask={handleMoveTask}
               focusTaskId={navToast?.tab === "tasks" ? navToast.id : undefined}
+              revealId={revealId}
             />
           )}
           {tab === "habits" && (
@@ -1753,6 +1768,8 @@ export const App: React.FC = () => {
               onEmailChecking={on => setState(prev => prev ? withInbox(prev, inbox => ({ ...inbox, on, suggestions: on ? inbox.suggestions : [] })) : prev)}
               noteFiling={state.preferences?.noteFiling}
               onNoteFiling={value => setState(prev => prev ? { ...prev, preferences: { ...prev.preferences, noteFiling: value } } : prev)}
+              nudges={nudgeSettings(state)}
+              onNudges={nudges => setState(prev => prev ? { ...prev, preferences: { ...prev.preferences, nudges } } : prev)}
               onOpenMemory={() => { setSelectedMemoryId(undefined); setIsMemoryOpen(true); }}
               onExportBackup={handleExportBackup}
               workspaceControls={cloudEnabled ? <Suspense fallback={null}><CloudControls state={state} onImport={setState} /></Suspense> : undefined}
@@ -2001,7 +2018,8 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {!hydrating && <Suspense fallback={null}><BrowserCaptures notes={state.knowledgeItems} apiKey={state.openRouterKey} onSave={handleSaveKnowledge} /><NoteFiler state={state} onChange={updateState} /></Suspense>}
+      {!hydrating && <Suspense fallback={null}><BrowserCaptures notes={state.knowledgeItems} apiKey={state.openRouterKey} onSave={handleSaveKnowledge} /><NoteFiler state={state} onChange={updateState} /><Nudges state={state} onChange={updateState} /></Suspense>}
+      {isCatchUpOpen && <Suspense fallback={null}><CatchUp state={state} onChange={updateState} onClose={() => setIsCatchUpOpen(false)} onAsk={prompt => { void askAssistant(prompt); }} onOpenChat={openChatThread} onOpenTasks={() => navigateTab("tasks")} /></Suspense>}
 
       {/* Modals */}
       {isQuickCaptureOpen && (

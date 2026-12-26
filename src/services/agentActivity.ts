@@ -88,6 +88,9 @@ export function describeCall(name: string, args: Record<string, any>): { kind: A
     case "search_records": return { kind: "records", label: `Searching your ${args.type ? noun(args.type, true) : "records"} for ${quote(args.query)}` };
     case "read_record": return { kind: "records", label: `Reading a ${noun(args.type)}` };
     case "read_records": return { kind: "records", label: `Reading ${args.ids?.length || "several"} ${noun(args.type, (args.ids?.length || 2) > 1)}` };
+    case "whats_slipping": return { kind: "records", label: "Checking what's slipping" };
+    case "put_off_slipping": return { kind: "change", label: "Updating Catch up" };
+    case "update_reminder_settings": return { kind: "change", label: "Updating your reminders" };
     case "search_memories": return { kind: "memory", label: "Checking what I remember about you" };
     case "search_conversations": return { kind: "memory", label: `Searching past chats for ${quote(args.query)}` };
     case "recall_conversation": return { kind: "memory", label: "Rereading an earlier message" };

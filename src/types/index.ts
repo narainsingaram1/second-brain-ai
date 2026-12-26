@@ -508,6 +508,8 @@ export interface Task {
   estimate?: number;
   /** Finishing it creates the next one. */
   repeat?: TaskRepeat;
+  /** When to remind the user about it: local "YYYY-MM-DDTHH:MM". */
+  remindAt?: string;
 }
 /** days: weekly only, 0 = Sunday. monthDay keeps the 31st through shorter months. */
 export interface TaskRepeat { every: 'day' | 'week' | 'month'; interval?: number; days?: number[]; monthDay?: number; until?: string }
@@ -861,7 +863,12 @@ export interface BrainPreferences {
   planning?: PlanningSettings;
   /** Plans for today and the days ahead; past ones are dropped. */
   dayPlans?: DayPlan[];
+  /** Reminders inside the app. Missing means both are on. */
+  nudges?: NudgeSettings;
+  /** Things in Catch up the user put off (key to the date they come back). */
+  radar?: { snoozed: Record<string, string> };
 }
+export interface NudgeSettings { /** Reminders, due times and events. */ on: boolean; /** One look ahead in the evening: what's left today and due tomorrow. */ evening: boolean }
 /** A task or event an email seems to ask for. Added only when the user says so. */
 export interface EmailSuggestion {
   id: string;
@@ -926,7 +933,7 @@ export interface AuditLogEntry {
   timestamp: string;
   timeString: string;
   action: string;
-  entityType: 'task' | 'habit' | 'journal' | 'knowledge' | 'section' | 'tracker' | 'event' | 'course' | 'document' | 'deck' | 'quiz' | 'health' | 'workout' | 'workout_plan' | 'progress_photo' | 'nutrition_log' | 'custom_food' | 'workspace' | 'folder' | 'routine' | 'plan' | 'email';
+  entityType: 'task' | 'habit' | 'journal' | 'knowledge' | 'section' | 'tracker' | 'event' | 'course' | 'document' | 'deck' | 'quiz' | 'health' | 'workout' | 'workout_plan' | 'progress_photo' | 'nutrition_log' | 'custom_food' | 'workspace' | 'folder' | 'routine' | 'plan' | 'email' | 'nudges';
   entityTitle: string;
   details?: string;
   canUndo: boolean;

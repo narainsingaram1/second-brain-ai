@@ -8,6 +8,7 @@ import type { ServerStore } from "../lib/store";
 import { googleSession } from "../lib/google";
 import { validTimeZone } from "../lib/googleApi";
 import { googleToolset } from "../lib/googleTools";
+import { inZone } from "../lib/zone";
 
 /** JSON with object keys sorted, so records compare equal regardless of how the database ordered them. */
 const canonical = (value: unknown): string => JSON.stringify(value, (_, v) => v && typeof v === "object" && !Array.isArray(v)
@@ -20,6 +21,9 @@ const canonical = (value: unknown): string => JSON.stringify(value, (_, v) => v 
 export async function executeApproved(deps: Deps, store: ServerStore, id: string) {
   const action = await store.claimAction(id);
   const payload = action.payload as { tool?: string; args?: Record<string, unknown>; expected?: unknown; timeZone?: string };
+  return inZone(validTimeZone(payload.timeZone), () => runAction(deps, store, id, action, payload));
+}
+async function runAction(deps: Deps, store: ServerStore, id: string, action: Awaited<ReturnType<ServerStore["claimAction"]>>, payload: { tool?: string; args?: Record<string, unknown>; expected?: unknown; timeZone?: string }) {
   try {
     const tool = String(payload.tool || "");
     if (toolTier(tool, payload.args) !== "internal") {

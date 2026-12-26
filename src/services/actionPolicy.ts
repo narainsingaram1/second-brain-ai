@@ -6,7 +6,7 @@ import type { Mutation } from "./brainTools";
  */
 export type ToolTier = "read" | "internal" | "external_reversible" | "external_irreversible" | "browser";
 
-const READ = new Set(["list_resume_versions", "health_summary", "body_summary", "training_summary", "nutrition_summary", "search_foods", "search_exercises", "review_queue", "weak_spots", "week_digest", "plan_day", "suggest_note_filing", "email_suggestions", "list_deleted", "note_versions", "query_records", "read_record", "read_records", "search_records", "search_conversations", "recall_conversation", "search_memories",
+const READ = new Set(["list_resume_versions", "health_summary", "body_summary", "training_summary", "nutrition_summary", "search_foods", "search_exercises", "review_queue", "weak_spots", "whats_slipping", "week_digest", "plan_day", "suggest_note_filing", "email_suggestions", "list_deleted", "note_versions", "query_records", "read_record", "read_records", "search_records", "search_conversations", "recall_conversation", "search_memories",
   "list_calendar_events", "search_email", "read_email", "read_url", "web_search",
   // Saved logins: sites and partly hidden usernames only.
   "vault_list"]);
@@ -22,7 +22,7 @@ const INTERNAL = new Set(["create_task", "update_task", "delete_task", "complete
   "log_health_day", "update_health_day", "delete_health_day", "update_health_profile", "log_workout", "update_workout", "delete_workout",
   "create_workout_plan", "update_workout_plan", "delete_workout_plan", "log_progress_photo", "update_progress_photo", "delete_progress_photo",
   "log_food", "update_food_log", "delete_food_log", "create_custom_food", "update_custom_food", "delete_custom_food",
-  "create_routine", "update_routine", "delete_routine", "save_day_plan", "update_planning_settings", "update_email_suggestions", "restore_deleted", "restore_note_version"]);
+  "create_routine", "update_routine", "delete_routine", "save_day_plan", "update_planning_settings", "put_off_slipping", "update_reminder_settings", "update_email_suggestions", "restore_deleted", "restore_note_version"]);
 /** Every tool that changes the user's own data, for the coverage check. */
 export const INTERNAL_TOOLS: ReadonlySet<string> = INTERNAL;
 
@@ -76,7 +76,7 @@ export function approvalReason(tool: string, ctx: TurnContext, args: Record<stri
 }
 
 const LABELS: Record<string, string> = {
-  title: "Title", name: "Name", status: "Status", dueDate: "Due date", dueTime: "Due time", description: "Description", section: "Section",
+  remindAt: "Reminder", title: "Title", name: "Name", status: "Status", dueDate: "Due date", dueTime: "Due time", description: "Description", section: "Section",
   subsection: "Subsection", priority: "Priority", date: "Date", startTime: "Start", endTime: "End", location: "Location", content: "Content",
   progress: "Progress", targetDate: "Target date", completed: "Completed", notes: "Notes", transcript: "Transcript",
 };
@@ -122,6 +122,13 @@ export function describeMutation(tool: string, m: Mutation): { summary: string; 
   if (m.type === "email") {
     const before = m.expected as unknown as { on: boolean; suggestions: { id: string; title: string }[] }, after = m.record as unknown as typeof before;
     return { summary: before.on !== after.on ? `Turn checking email for to-dos ${after.on ? "on" : "off"}` : "Take suggestions from email off the list", details: before.suggestions.filter(s => !after.suggestions.some(x => x.id === s.id)).map(s => show(s.title)) };
+  }
+  if (m.type === "nudges") {
+    type Nudges = { nudges?: { on: boolean; evening: boolean }; snoozed: Record<string, string> };
+    const before = m.expected as unknown as Nudges, after = m.record as unknown as Nudges;
+    if (tool === "update_reminder_settings") return { summary: "Change your reminders", details: [`Reminders: ${after.nudges?.on ? "on" : "off"}`, `Evening look ahead: ${after.nudges?.evening ? "on" : "off"}`] };
+    const changed = new Set([...Object.keys(before.snoozed), ...Object.keys(after.snoozed)].filter(k => before.snoozed[k] !== after.snoozed[k])).size, back = Object.keys(after.snoozed).length < Object.keys(before.snoozed).length;
+    return { summary: `${back ? "Bring back" : "Put off"} ${changed} thing${changed === 1 ? "" : "s"} in Catch up`, details: [] };
   }
   if (m.type === "plan") {
     type Plan = { date: string; madeAt: string; blocks: { start: string; title: string }[] };

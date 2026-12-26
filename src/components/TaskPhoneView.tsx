@@ -3,6 +3,7 @@ import { Calendar, CalendarClock, CalendarX, Check, ChevronRight, RotateCcw, Tra
 import type { Task, TaskStatus } from "../types";
 import { haptic } from "../utils/haptics";
 import { getLocalDateString } from "../utils/habitStreaks";
+import { LongList } from "./LongList";
 import { PHONE_GROUPS, SWIPE_ACTIONS, SWIPE_COMPLETE, groupPhoneTasks, phoneDue, phoneGroup, rescheduleOptions, swipeOutcome, type PhoneGroup } from "../utils/phoneTasks";
 import { PhoneSheet, SheetRow } from "./PhoneSheet";
 
@@ -86,10 +87,10 @@ export function TaskPhoneView({ tasks, section, onEditTask, onSaveTask, onStatus
             )}
             {!closed && (
               <ul>
-                {list.map(task => (
+                <LongList items={list} revealId={focusId}>{task => (
                   <SwipeRow key={task.id} task={task} group={id} open={openRow === task.id} onOpen={open => setOpenRow(open ? task.id : "")}
                     onToggle={() => toggle(task)} onEdit={() => onEditTask(task)} onMove={() => { setOpenRow(""); setPicked(""); setMoving(task); }} onDelete={() => remove(task)} />
-                ))}
+                )}</LongList>
               </ul>
             )}
           </section>

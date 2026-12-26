@@ -86,6 +86,28 @@ export function applyStoredRecord<T extends Partial<BrainState>>(state: T, colle
   return { ...state, [collection]: next } as T;
 }
 
+/** Applies many records with one pass per collection. The result is the same as applying them one after another. */
+export function applyStoredRecords<T extends Partial<BrainState>>(state: T, rows: StoredRecord[]): T {
+  const groups = new Map<RecordCollection, StoredRecord[]>();
+  for (const row of rows) { const group = groups.get(row.collection); if (group) group.push(row); else groups.set(row.collection, [row]); }
+  let next = state;
+  for (const [collection, group] of groups) {
+    if (group.length < 3 || collection === "memory") {
+      for (const row of group) next = applyStoredRecord(next, collection, row.id, row.deleted ? null : row.data);
+      continue;
+    }
+    const key = studyKey(collection), list = ((key ? next.study?.[key] : (next as Record<string, unknown>)[collection]) || []) as Array<{ id: string }>;
+    const latest = new Map<string, object | null>();
+    // Deleted and added again moves to the new end, so the last row for a record decides and its place follows.
+    for (const row of group) { const data = row.deleted ? null : row.data; if (latest.get(row.id) === null) latest.delete(row.id); latest.set(row.id, data); }
+    const kept = list.flatMap(item => { if (!item || !latest.has(item.id)) return [item]; const data = latest.get(item.id)!; latest.delete(item.id); return data ? [data as { id: string }] : []; });
+    const added = [...latest.values()].filter((data): data is { id: string } => !!data);
+    const items = NEWEST_FIRST.has(collection) ? [...added.reverse(), ...kept] : [...kept, ...added];
+    next = (key ? { ...next, study: { courses: [], folders: [], documents: [], decks: [], quizzes: [], ...next.study, [key]: items } } : { ...next, [collection]: items }) as T;
+  }
+  return next;
+}
+
 export interface RecordChange { collection: RecordCollection; id: string; data: object | null; baseRevision: number; json: string | null }
 export interface SyncedRecord { revision: number; json: string | null }
 

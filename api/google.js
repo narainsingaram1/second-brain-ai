@@ -12,6 +12,7 @@ const READ = /* @__PURE__ */ new Set([
 	"search_exercises",
 	"review_queue",
 	"weak_spots",
+	"whats_slipping",
 	"week_digest",
 	"plan_day",
 	"suggest_note_filing",
@@ -114,6 +115,8 @@ const INTERNAL = /* @__PURE__ */ new Set([
 	"delete_routine",
 	"save_day_plan",
 	"update_planning_settings",
+	"put_off_slipping",
+	"update_reminder_settings",
 	"update_email_suggestions",
 	"restore_deleted",
 	"restore_note_version"
@@ -871,12 +874,12 @@ function supabaseAdminStore(url, anonKey, serviceKey, jwtSecret = "") {
 			return (await allRows("list linked accounts", (from, to) => links().select(LINK_COLUMNS).not("chat_id", "is", null).or("brief_enabled.eq.true,alerts_enabled.eq.true").order("user_id").range(from, to))).map((r) => account(r));
 		},
 		async reminderData(userId) {
-			const { data } = check(await admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false).in("collection", [
+			const rows = await allRows("read reminders", (from, to) => admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false).in("collection", [
 				"tasks",
 				"events",
 				"study.courses"
-			]), "read reminders");
-			const of = (collection) => (data || []).filter((r) => r.collection === collection).map((r) => r.data);
+			]).order("collection").order("id").range(from, to));
+			const of = (collection) => rows.filter((r) => r.collection === collection).map((r) => r.data);
 			return {
 				tasks: of("tasks"),
 				events: of("events"),

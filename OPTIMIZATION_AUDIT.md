@@ -10,6 +10,19 @@ the code; the reasoning is given). Severity:
 - **P1:** a large, repeated cost on a common path.
 - **P2:** a real cost that is bounded, rare, or small.
 
+## Update, 2026-12-26
+
+Measured on a synthetic workspace (1,500 tasks, 500 notes, 60 chats; 3.5 MB) with a production build.
+
+| Where | Problem | Before | After |
+|---|---|---|---|
+| Tasks page (`TaskMatrixView`, `LongList`, `TaskRow`) | Every task, finished ones included, was drawn at once | 67,432 page elements, 1.6 s main-thread block | 2,259 elements, no long task |
+| Sync refresh (`recordSync.ts`) | The local index was rebuilt after each remote change | 47 ms for 200 changes, growing quadratically | 0.7 ms |
+| Sync save (`recordSync.ts`) | All preferences, with the open chat, were serialized on every save | 0.68 ms | 0.46 ms |
+| Desktop saves (#5) | The whole file was rewritten up to every 400 ms while editing | 400 ms | 1.2 s apart; closing still saves at once |
+
+Rows #2, #3, #8 and #10 below were already fixed in the code. Still open: #9, #11, #12, and per-collection files for #5.
+
 ## System architecture and hot paths
 
 ```

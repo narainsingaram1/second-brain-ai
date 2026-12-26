@@ -39,11 +39,14 @@ function serverEnv() {
 		publicAppUrl: env.PUBLIC_APP_URL || (env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${env.VERCEL_PROJECT_PRODUCTION_URL}` : "")
 	};
 }
-// src/utils/habitStreaks.ts
+/** Now, on the user's own clock: its hours and date read as they would on their wall. Not a moment to store. */
+function wallNow() {
+	return /* @__PURE__ */ new Date();
+}
 /**
 * Returns today's date formatted as YYYY-MM-DD in the user's local timezone.
 */
-function getLocalDateString(d = /* @__PURE__ */ new Date()) {
+function getLocalDateString(d = wallNow()) {
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 // src/services/webTools.ts
@@ -242,6 +245,11 @@ function getSupabase() {
 function isValidTime(value) {
 	return typeof value === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(value);
 }
+function isValidDate(value) {
+	if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+	const d = /* @__PURE__ */ new Date(`${value}T12:00:00Z`);
+	return Number.isFinite(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
 /** "23:59" → "11:59 PM". */
 function formatTime(time) {
 	if (!isValidTime(time)) return "";
@@ -250,6 +258,11 @@ function formatTime(time) {
 }
 // src/utils/repeat.ts
 const weekdayOf = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00`)).getDay();
+function minutesLabel(minutes) {
+	if (minutes < 60) return `${minutes} min`;
+	const h = Math.floor(minutes / 60), m = minutes % 60;
+	return m ? `${h}h ${m}m` : `${h}h`;
+}
 /** The classes that meet on a date, in order. Outside a course's first and last day there are none. */
 function classesOn(state, date) {
 	const day = weekdayOf(date);
@@ -767,12 +780,12 @@ function supabaseAdminStore(url, anonKey, serviceKey, jwtSecret = "") {
 			return (await allRows("list linked accounts", (from, to) => links().select(LINK_COLUMNS).not("chat_id", "is", null).or("brief_enabled.eq.true,alerts_enabled.eq.true").order("user_id").range(from, to))).map((r) => account(r));
 		},
 		async reminderData(userId) {
-			const { data } = check(await admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false).in("collection", [
+			const rows = await allRows("read reminders", (from, to) => admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false).in("collection", [
 				"tasks",
 				"events",
 				"study.courses"
-			]), "read reminders");
-			const of = (collection) => (data || []).filter((r) => r.collection === collection).map((r) => r.data);
+			]).order("collection").order("id").range(from, to));
+			const of = (collection) => rows.filter((r) => r.collection === collection).map((r) => r.data);
 			return {
 				tasks: of("tasks"),
 				events: of("events"),
@@ -1738,6 +1751,385 @@ function reviewSummary(state, today = getLocalDateString()) {
 		label: [cards ? count(cards, "question") : "", problems ? count(problems, "LeetCode problem") : ""].filter(Boolean).join(" and ")
 	};
 }
+// src/utils/dayPlan.ts
+const STEP = 5;
+const GUESSES = [
+	[/\b(essay|paper|project|report|presentation|thesis|portfolio)\b/i, 120],
+	[/\b(midterm|final|exam|test)\b/i, 120],
+	[/\b(homework|hw|lab|problem set|pset|assignment|study|worksheet)\b/i, 90],
+	[/\b(read|chapter|review|quiz|watch|lecture|practice|draft|outline|write|prep|prepare|research)\b/i, 45],
+	[/\b(email|call|text|reply|respond|book|pay|submit|print|sign|register|renew|order|buy|schedule|rsvp|send|ask|check)\b/i, 15]
+];
+/** How long a task probably takes, from its words and steps, when the user hasn't said. */
+function guessMinutes(task) {
+	if (GUESSES[GUESSES.length - 1][0].test(task.title.trim().split(/\s+/)[0] || "")) return 15;
+	const word = GUESSES.find(([re]) => re.test(task.title))?.[1] ?? 30;
+	return Math.max(word, Math.min(180, (task.subtasks?.length || 0) * 20));
+}
+const isDone = (t) => t.status === "completed" || t.completed;
+/** What's left of a task, less for steps already ticked off. */
+function minutesLeft(task) {
+	const total = task.estimate || guessMinutes(task), steps = task.subtasks || [];
+	const left = steps.length ? total * (1 - steps.filter((s) => s.completed).length / steps.length) : total;
+	return Math.max(10, Math.ceil(left / STEP) * STEP);
+}
+function habitDueOn(habit, date) {
+	const day = weekdayOf(date), weekend = day === 0 || day === 6;
+	return habit.frequency === "daily" || habit.frequency === "weekends" === weekend;
+}
+const STREAK_WORTH_SAVING = 3;
+/** A moment on the user's own clock, "YYYY-MM-DDTHH:MM", with no time zone: it means that time wherever they are. */
+const isRemindAt = (value) => typeof value === "string" && value.length === 16 && value[10] === "T" && isValidDate(value.slice(0, 10)) && isValidTime(value.slice(11));
+/** Minutes on a clock that only ever compares wall times with wall times. */
+function wallMinutes$1(date, time) {
+	const [y, mo, d] = date.split("-").map(Number), [h, mi] = time.split(":").map(Number);
+	return Date.UTC(y, mo - 1, d, h, mi) / 6e4;
+}
+const shiftDay = (date, days) => new Date(Date.parse(`${date}T12:00:00Z`) + days * 864e5).toISOString().slice(0, 10);
+/** "today", "tomorrow", or "Mon, Dec 28". */
+const dayLabel = (date, today = getLocalDateString()) => date === today ? "today" : date === shiftDay(today, 1) ? "tomorrow" : (/* @__PURE__ */ new Date(`${date}T12:00:00Z`)).toLocaleDateString("en-US", {
+	weekday: "short",
+	month: "short",
+	day: "numeric",
+	timeZone: "UTC"
+});
+function untilLabel(minutes) {
+	if (minutes < 60) return `${Math.max(1, Math.round(minutes))} min`;
+	const hours = Math.floor(minutes / 60), rest = Math.round(minutes % 60);
+	return rest ? `${hours}h ${rest}m` : `${hours}h`;
+}
+const isOpenTask = (t) => t.status !== "completed" && !t.completed;
+/** Reminders the user asked for whose time has come. The key holds the time, so moving one makes it a new reminder. */
+function askedReminders(tasks, clock, late = 180) {
+	return tasks.flatMap((task) => {
+		if (!isOpenTask(task) || !isRemindAt(task.remindAt)) return [];
+		const since = clock.minutes - wallMinutes$1(task.remindAt.slice(0, 10), task.remindAt.slice(11));
+		return since >= 0 && since <= late ? [{
+			key: `remind:${task.id}:${task.remindAt}`,
+			task
+		}] : [];
+	});
+}
+const names = (items) => {
+	const shown = items.slice(0, 3).map((t) => t.length > 60 ? `${t.slice(0, 59)}…` : t);
+	return items.length > 3 ? `${shown.join(", ")} and ${items.length - 3} more` : shown.join(", ");
+};
+/** The evening look ahead: what is still open today, what tomorrow holds, and streaks about to end. Null when there is nothing. */
+function eveningLines(tasks, events, habits, date) {
+	const tomorrow = shiftDay(date, 1), open = tasks.filter(isOpenTask), day = (/* @__PURE__ */ new Date(`${date}T12:00:00Z`)).getUTCDay(), weekend = day === 0 || day === 6;
+	const left = open.filter((t) => t.dueDate === date), next = open.filter((t) => t.dueDate === tomorrow), ahead = events.filter((e) => e.date === tomorrow);
+	const streaks = habits.filter((h) => h.streak >= STREAK_WORTH_SAVING && !h.history?.[date] && (h.frequency === "daily" || h.frequency === "weekends" === weekend));
+	return [
+		left.length ? `Still open today: ${names(left.map((t) => t.title))}` : "",
+		next.length ? `Due tomorrow: ${names(next.map((t) => t.dueTime ? `${t.title} (${formatTime(t.dueTime)})` : t.title))}` : "",
+		ahead.length ? `Tomorrow: ${names(ahead.map((e) => e.startTime ? `${e.title} at ${formatTime(e.startTime)}` : e.title))}` : "",
+		streaks.length ? `Streaks to keep: ${names(streaks.map((h) => `${h.name} (${h.streak} days)`))}` : ""
+	].filter(Boolean);
+}
+// src/utils/radar.ts
+const STALE_DAYS = 14;
+const START_DAYS = 6;
+const EXAM_DAYS = 10;
+const JOURNAL_DAYS = 14;
+const MAX_PROMISES = 12;
+const daysBetween = (from, to) => Math.round((Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 864e5);
+const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const clip = (s, n) => s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s;
+const EXAM = /\b(exam|midterm|final exam|finals?|quiz|test|presentation|interview)\b/i;
+const PREP = /\b(study|studying|review|prep|prepare|practice|read|revise|outline|rehearse|slides?)\b/i;
+const COMMON = new Set("the and for with that this from have has had was were are you your our not but can will would should could need needs must about into over some more than then them they what when where which who how why out off all any its it's been being just also get got make made take done task todo note week day today tomorrow exam midterm final finals quiz test presentation interview study studying review prep prepare practice read revise".split(" "));
+const words = (s) => [...new Set((s.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter((w) => w.length > 2 && !COMMON.has(w)))];
+/** Finds whether something is already a task, without comparing every pair. */
+function taskIndex(tasks) {
+	const byWord = /* @__PURE__ */ new Map(), sizes = tasks.map((t, i) => {
+		const list = words(t.title);
+		for (const w of list) {
+			const at = byWord.get(w);
+			if (at) at.push(i);
+			else byWord.set(w, [i]);
+		}
+		return list.length;
+	});
+	const hits = (text) => {
+		const list = words(text), count = /* @__PURE__ */ new Map();
+		for (const w of list) for (const i of byWord.get(w) || []) count.set(i, (count.get(i) || 0) + 1);
+		return {
+			size: list.length,
+			count
+		};
+	};
+	return {
+		has(text) {
+			const { size, count } = hits(text);
+			return [...count].some(([i, n]) => n / Math.max(1, Math.min(size, sizes[i])) >= .6 && (n > 1 || Math.min(size, sizes[i]) === 1));
+		},
+		/** Tasks that share a telling word with the text and are about getting ready. */
+		preparing(text) {
+			return [...hits(text).count.keys()].some((i) => PREP.test(tasks[i].title));
+		}
+	};
+}
+const CHECKBOX = /^\s*(?:[-*+]|\d+[.)])\s+\[ \]\s+(.+)$/gm;
+const REST = "((?:[^.!?\\n;]|[.](?=\\S)|(?<=\\b(?:dr|mr|mrs|ms|prof|st|vs))[.])+)";
+const MENTION = new RegExp(`\\b(?:don'?t forget to|remember to|todo:|to-do:)\\s+${REST}`, "gi");
+const PROMISE = new RegExp(`\\b(?:i|i'?ve|we)\\s+(?:(?:still|really|also|just|do)\\s+)*(?:need to|have to|got to|gotta|must|should(?:\\s+(?:really|probably|definitely))?|promised to|said i(?:'d| would)|told \\w+ i(?:'d| would))\\s+(?!be\\b|have\\b|not\\b|feel\\b|stop\\b)${REST}`, "gi");
+const plain = (s) => s.replace(/!\[[^\]]*\]\([^)]*\)/g, "").replace(/\[\[(?:[^\]|]*\|)?([^\]]*)\]\]/g, "$1").replace(/\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/[*_`~=]+|<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+const sentence = (s) => {
+	const text = clip(plain(s).replace(/\s+(?:but|because|since|although|so that)\b.*$/i, "").replace(/[\s,:]+$/, ""), 90);
+	return text ? text[0].toUpperCase() + text.slice(1) : "";
+};
+const found = (text, pattern) => [...text.matchAll(pattern)].map((m) => sentence(m[1])).filter((s) => {
+	const n = s.split(" ").length;
+	return s.length > 3 && n <= 16;
+});
+function slipping(state, { now = wallNow(), all = false } = {}) {
+	const today = getLocalDateString(now), soon = shiftDay(today, 1), slips = [];
+	const open = state.tasks.filter((t) => !isDone(t)), index = taskIndex(state.tasks), rank = {
+		urgent: 9,
+		high: 6,
+		medium: 3,
+		low: 0
+	};
+	const stale = [];
+	for (const t of open) {
+		const late = t.dueDate ? daysBetween(t.dueDate, today) : 0, base = {
+			title: t.title,
+			type: "task",
+			id: t.id
+		};
+		if (late > STALE_DAYS) stale.push(t);
+		else if (late > 0) slips.push({
+			...base,
+			key: `overdue:${t.id}:${t.dueDate}`,
+			kind: "overdue",
+			why: late === 1 ? "Was due yesterday" : `${late} days late`,
+			urgency: 84 + rank[t.priority] - late
+		});
+		else if (isRemindAt(t.remindAt) && t.remindAt < `${today}T00:00`) slips.push({
+			...base,
+			key: `reminder:${t.id}:${t.remindAt}`,
+			kind: "reminder",
+			why: `You asked to be reminded ${dayLabel(t.remindAt.slice(0, 10), today)}`,
+			urgency: 78
+		});
+		else if (t.dueDate > today && -late <= START_DAYS && t.status === "not_started") {
+			const minutes = minutesLeft(t);
+			if (minutes >= 90 && -late <= Math.floor(minutes / 90)) slips.push({
+				...base,
+				key: `start:${t.id}:${t.dueDate}`,
+				kind: "start",
+				why: `About ${minutesLabel(minutes)} of work, due ${dayLabel(t.dueDate, today)}, not started`,
+				urgency: 74 + late * 3 + rank[t.priority]
+			});
+		} else if (!t.dueDate && !t.remindAt && (t.priority === "urgent" || t.priority === "high")) slips.push({
+			...base,
+			key: `undated:${t.id}`,
+			kind: "undated",
+			why: "Marked important, but has no date to bring it up",
+			urgency: 32 + rank[t.priority]
+		});
+	}
+	if (stale.length === 1) slips.push({
+		key: `overdue:${stale[0].id}:${stale[0].dueDate}`,
+		kind: "overdue",
+		title: stale[0].title,
+		why: `Was due ${dayLabel(stale[0].dueDate, today)}`,
+		urgency: 52,
+		type: "task",
+		id: stale[0].id
+	});
+	else if (stale.length) slips.push({
+		key: "stale",
+		kind: "stale",
+		title: `${stale.length} tasks more than two weeks late`,
+		why: clip(stale.sort((a, b) => b.dueDate.localeCompare(a.dueDate)).map((t) => t.title).slice(0, 3).join(", "), 110),
+		urgency: 54,
+		type: "task",
+		id: stale[0].id
+	});
+	const study = studyOf(state), prepDay = (date) => {
+		const day = shiftDay(date, -2);
+		return day > today ? day : daysBetween(today, date) > 1 ? soon : today;
+	};
+	for (const e of state.events || []) {
+		const left = daysBetween(today, e.date);
+		if (left < 1 || left > EXAM_DAYS || !EXAM.test(e.title) || index.preparing(e.title)) continue;
+		slips.push({
+			key: `exam:${e.id}:${e.date}`,
+			kind: "exam",
+			title: e.title,
+			why: `${left === 1 ? "Tomorrow" : `In ${left} days`}, with no prep planned`,
+			urgency: 88 - left * 3,
+			type: "event",
+			id: e.id,
+			task: {
+				title: `Prepare for ${e.title}`,
+				dueDate: prepDay(e.date),
+				estimate: 120
+			}
+		});
+	}
+	for (const c of study.courses) for (const item of c.grading?.items || []) {
+		if (!item.date || item.score !== void 0) continue;
+		const left = daysBetween(today, item.date), title = `${c.code || c.name} ${item.title}`;
+		if (left < 0 || left > EXAM_DAYS || index.has(title) || index.preparing(title) || (state.events || []).some((e) => e.date === item.date && words(`${e.title}`).some((w) => words(title).includes(w)))) continue;
+		slips.push({
+			key: `graded:${c.id}:${item.id}:${item.date}`,
+			kind: "graded",
+			title,
+			why: `In your grades for ${dayLabel(item.date, today)}, but not in your tasks or calendar`,
+			urgency: 82 - left * 3,
+			type: "course",
+			id: c.id,
+			task: {
+				title,
+				dueDate: item.date,
+				courseId: c.id
+			}
+		});
+	}
+	let promises = 0;
+	const cutoff = shiftDay(today, -45);
+	const notes = (state.knowledgeItems || []).filter((n) => {
+		return (n.updatedAt || n.createdAt || "").slice(0, 10) >= cutoff && n.content && !n.synthesis;
+	}).sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+	for (const n of notes) {
+		if (promises >= MAX_PROMISES) break;
+		if (n.source) continue;
+		const content = n.content, name = n.title || n.subject, boxes = content.includes("[ ]") ? found(content, CHECKBOX) : [];
+		const left = [.../* @__PURE__ */ new Set([...boxes, ...found(content, MENTION)])].filter((s) => !index.has(s));
+		if (!left.length) continue;
+		promises++;
+		const one = left.length === 1, edited = (n.updatedAt || n.createdAt || "").slice(0, 10);
+		slips.push({
+			key: `promise:${n.id}:${left.length}`,
+			kind: "promise",
+			title: one ? left[0] : `${left.length} things left to do in “${clip(name, 50)}”`,
+			why: one ? `From your note “${clip(name, 50)}”, not in your tasks` : clip(left.slice(0, 3).join(", "), 110),
+			urgency: 46 - Math.min(20, Math.round(daysBetween(edited, today) / 2)),
+			type: "knowledge",
+			id: n.id,
+			...one ? { task: {
+				title: left[0],
+				dueDate: soon
+			} } : {}
+		});
+	}
+	for (const j of state.journalEntries || []) {
+		const age = daysBetween(j.date, today);
+		if (age < 0 || age > JOURNAL_DAYS || promises >= 24) continue;
+		for (const title of /* @__PURE__ */ new Set([...found(j.content || "", MENTION), ...found(j.content || "", PROMISE)])) {
+			if (index.has(title)) continue;
+			promises++;
+			slips.push({
+				key: `promise:${j.id}:${title.toLocaleLowerCase()}`,
+				kind: "promise",
+				title,
+				why: `You wrote this in your journal ${age === 0 ? "today" : age === 1 ? "yesterday" : `${age} days ago`}`,
+				urgency: 48 - age,
+				type: "journal",
+				id: j.id,
+				task: {
+					title,
+					dueDate: soon
+				}
+			});
+		}
+	}
+	for (const h of state.habits) {
+		if (h.history?.[today]) continue;
+		if (h.streak >= 3 && habitDueOn(h, today)) {
+			if (now.getHours() >= 17) slips.push({
+				key: `streak:${h.id}:${today}`,
+				kind: "streak",
+				title: h.name,
+				why: `${plural(h.streak, "day")} in a row, not done yet today`,
+				urgency: Math.min(72, 55 + h.streak),
+				type: "habit",
+				id: h.id
+			});
+			continue;
+		}
+		const lapse = lapsed(h, today);
+		if (lapse) slips.push({
+			key: `habit:${h.id}:${lapse.last}`,
+			kind: "habit",
+			title: h.name,
+			why: `You were doing this regularly, last on ${dayLabel(lapse.last, today)}`,
+			urgency: 28,
+			type: "habit",
+			id: h.id
+		});
+	}
+	for (const t of state.trackerItems || []) {
+		if (t.kind !== "job_application" || ![
+			"applied",
+			"screening",
+			"onsite"
+		].includes(t.status)) continue;
+		const follow = field(t, "followUpDate"), applied = field(t, "appliedDate"), title = [t.title, t.subject].filter(Boolean).join(" at ");
+		if (follow && follow <= today) slips.push({
+			key: `follow:${t.id}:${follow}`,
+			kind: "follow_up",
+			title,
+			why: follow === today ? "Follow up today" : `Follow-up was due ${dayLabel(follow, today)}`,
+			urgency: 66,
+			type: "tracker",
+			id: t.id
+		});
+		else if (!follow && t.status === "applied" && applied && daysBetween(applied, today) >= 14 && daysBetween(applied, today) <= 45) slips.push({
+			key: `follow:${t.id}:${applied}`,
+			kind: "follow_up",
+			title,
+			why: `Applied ${daysBetween(applied, today)} days ago, no follow-up planned`,
+			urgency: 34,
+			type: "tracker",
+			id: t.id
+		});
+	}
+	const since = shiftDay(today, -14);
+	const chats = [{
+		id: state.conversationId || "",
+		messages: state.chatHistory || [],
+		updatedAt: today
+	}, ...(state.conversations || []).filter((c) => c.id !== state.conversationId && c.updatedAt >= since)];
+	for (const c of chats) {
+		const waiting = c.messages.flatMap((m) => (m.approvals || []).filter((a) => a.status === "pending"));
+		if (waiting.length) slips.push({
+			key: `approval:${waiting[0].id}`,
+			kind: "approval",
+			title: waiting.length === 1 ? clip(waiting[0].summary, 90) : `${waiting.length} changes waiting for your OK`,
+			why: "Iris won't do it until you approve it",
+			urgency: 64,
+			type: "chat",
+			id: c.id
+		});
+	}
+	for (const n of state.knowledgeItems || []) if (n.recording?.notesPending) slips.push({
+		key: `recording:${n.id}`,
+		kind: "recording",
+		title: n.title || n.subject,
+		why: "Recorded, but its notes were never written",
+		urgency: 51,
+		type: "knowledge",
+		id: n.id
+	});
+	const put = state.preferences?.radar?.snoozed || {};
+	return slips.filter((s) => all || !(put[s.key] > today)).sort((a, b) => b.urgency - a.urgency || a.title.localeCompare(b.title));
+}
+/** Done at least eight times in the month before, then nothing on the last five days it was due. */
+function lapsed(h, today) {
+	let missed = 0, done = 0, last = "";
+	for (let i = 1; i <= 40; i++) {
+		const day = shiftDay(today, -i);
+		if (h.history?.[day]) {
+			done++;
+			last ||= day;
+		} else if (!last && habitDueOn(h, day)) missed++;
+	}
+	return last && missed >= 5 && done >= 8 ? { last } : null;
+}
+// server/lib/reminders.ts
 /** Alerts wait until morning; a brief is only ever sent at the hour the user picked. */
 const QUIET_UNTIL_HOUR = 7;
 const ALERTS_PER_DAY = 12;
@@ -1778,11 +2170,6 @@ const shortDate = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00Z`)).toLo
 	day: "numeric",
 	timeZone: "UTC"
 });
-function until(minutes) {
-	if (minutes < 60) return `${Math.max(1, Math.round(minutes))} min`;
-	const hours = Math.floor(minutes / 60), rest = Math.round(minutes % 60);
-	return rest ? `${hours}h ${rest}m` : `${hours}h`;
-}
 function list(title, lines) {
 	if (!lines.length) return "";
 	return `${title}\n${lines.slice(0, BRIEF_ITEMS).map((l) => `• ${l}`).join("\n")}${lines.length > BRIEF_ITEMS ? `\n• and ${lines.length - BRIEF_ITEMS} more` : ""}`;
@@ -1801,6 +2188,7 @@ function dueReminders(tasks, events, prefs, now, more = {}) {
 			list("Overdue", overdue.map((t) => `${t.title} (${shortDate(t.dueDate)})`)),
 			list("Classes", classesOn({ study: { courses: more.courses || [] } }, clock.date).map((c) => `${c.title}, ${formatTime(c.start)}${c.location ? ` at ${c.location}` : ""}`)),
 			list("On your calendar", todayEvents.map((e) => e.startTime ? `${e.title}, ${formatTime(e.startTime)}` : e.title)),
+			list("Might slip", more.slipping || []),
 			more.review ? `To review\n• ${more.review}. Reply "quiz me" to do it here.` : ""
 		].filter(Boolean);
 		reminders.push({
@@ -1809,13 +2197,28 @@ function dueReminders(tasks, events, prefs, now, more = {}) {
 			text: sections.length ? `Good morning. Here's your day.\n\n${sections.join("\n\n")}` : "Good morning. Nothing due today and nothing overdue."
 		});
 	}
+	if (prefs.alertsEnabled) {
+		for (const { key, task } of askedReminders(tasks, clock)) reminders.push({
+			key,
+			asked: true,
+			text: `Reminder: ${task.title}${task.dueDate && task.dueDate !== clock.date ? ` (due ${shortDate(task.dueDate)})` : ""}`
+		});
+		if (clock.hour === 19) {
+			const lines = eveningLines(tasks, events, [], clock.date);
+			if (lines.length) reminders.push({
+				key: `evening:${clock.date}`,
+				asked: true,
+				text: `Before the day ends\n\n${lines.join("\n")}`
+			});
+		}
+	}
 	if (prefs.alertsEnabled && clock.hour >= QUIET_UNTIL_HOUR) {
 		for (const task of open) {
 			if (!task.dueTime) continue;
 			const left = minutesOf(task.dueDate, task.dueTime) - clock.minutes;
 			if (left > 0 && left <= 120) reminders.push({
 				key: `task:${task.id}:${task.dueDate}:${task.dueTime}`,
-				text: `Due in ${until(left)}: ${task.title}`
+				text: `Due in ${untilLabel(left)}: ${task.title}`
 			});
 		}
 		for (const event of events) {
@@ -1823,7 +2226,7 @@ function dueReminders(tasks, events, prefs, now, more = {}) {
 			const left = minutesOf(event.date, event.startTime) - clock.minutes;
 			if (left > 0 && left <= 30) reminders.push({
 				key: `event:${event.id}:${event.date}:${event.startTime}`,
-				text: `Starting in ${until(left)}: ${event.title}${event.location ? ` at ${event.location}` : ""}`
+				text: `Starting in ${untilLabel(left)}: ${event.title}${event.location ? ` at ${event.location}` : ""}`
 			});
 		}
 	}
@@ -1837,16 +2240,29 @@ async function runReminders(telegram, admin, now = /* @__PURE__ */ new Date()) {
 		const { tasks, events, courses } = await admin.reminderData(account.userId);
 		let due = dueReminders(tasks, events, account, now, { courses });
 		if (due.some((r) => r.brief) && admin.reviewData) {
-			const review = await admin.reviewData(account.userId).then((state) => reviewSummary(state, localClock(now, account.timeZone).date).label).catch(() => "");
-			if (review) due = dueReminders(tasks, events, account, now, {
+			const extras = await admin.reviewData(account.userId).then((state) => {
+				const { date, hour } = localClock(now, account.timeZone);
+				const slips = slipping({
+					...state,
+					tasks,
+					events,
+					habits: [],
+					journalEntries: []
+				}, { now: /* @__PURE__ */ new Date(`${date}T${String(hour).padStart(2, "0")}:00:00`) });
+				return {
+					review: reviewSummary(state, date).label,
+					slipping: slips.filter((s) => s.kind !== "overdue" && s.kind !== "stale" && s.urgency >= 40).slice(0, 4).map((s) => `${s.title}: ${s.why[0].toLowerCase()}${s.why.slice(1)}`)
+				};
+			}).catch(() => null);
+			if (extras) due = dueReminders(tasks, events, account, now, {
 				courses,
-				review
+				...extras
 			});
 		}
 		if (!due.length) continue;
 		let alertsLeft = ALERTS_PER_DAY - await admin.countNotifications(account.userId, (/* @__PURE__ */ new Date(now.getTime() - 864e5)).toISOString());
 		for (const reminder of due) {
-			if (!reminder.brief && alertsLeft <= 0) continue;
+			if (!reminder.brief && !reminder.asked && alertsLeft <= 0) continue;
 			if (!await admin.claimNotification(account.userId, reminder.key, reminder.text)) continue;
 			await telegram.send(account.chatId, reminder.text);
 			sent++;

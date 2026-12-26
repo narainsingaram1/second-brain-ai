@@ -1909,3 +1909,6 @@
     animation: none !important;
   }
 }
+.tl-reminder { display: inline-grid; place-items: center; width: 20px; color: var(--workspace-muted); }
+.tl-more { display: flex; justify-content: center; padding: 10px; }
+.tl-more button { font-size: 13px; color: var(--workspace-muted); text-decoration: underline; text-underline-offset: 2px; }

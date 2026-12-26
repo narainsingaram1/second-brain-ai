@@ -11,6 +11,7 @@ import {
   Pencil,
 } from "lucide-react";
 import { getLocalDateString } from "../utils/habitStreaks";
+import { LongList } from "./LongList";
 
 interface TaskSimpleViewProps {
   tasks: Task[];
@@ -22,6 +23,7 @@ interface TaskSimpleViewProps {
   onEditTask: (task: Task) => void;
   onDeleteTask: (taskId: string) => void;
   onSaveTask: (task: Task) => void;
+  revealId?: string;
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -69,6 +71,7 @@ export const TaskSimpleView: React.FC<TaskSimpleViewProps> = ({
   onEditTask,
   onDeleteTask,
   onSaveTask,
+  revealId,
 }) => {
   const todayStr = getLocalDateString();
 
@@ -307,7 +310,7 @@ export const TaskSimpleView: React.FC<TaskSimpleViewProps> = ({
 
               {!isCollapsed && !isCompact && (
                 <ul className="tl-rows">
-                  {group.tasks.map((task) => {
+                  <LongList items={group.tasks} revealId={revealId}>{(task) => {
                     const status = getStatus(task);
                     const isCompleted = status === "completed";
                     const due = checklistDueLabel(task.dueDate, task.dueTime, todayStr, isCompleted);
@@ -401,7 +404,7 @@ export const TaskSimpleView: React.FC<TaskSimpleViewProps> = ({
                         </div>
                       </li>
                     );
-                  })}
+                  }}</LongList>
                 </ul>
               )}
             </div>

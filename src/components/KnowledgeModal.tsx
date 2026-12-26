@@ -2,6 +2,7 @@ import { DialogBackdrop } from "./workspace/DialogBackdrop";
 import React, { useState, useEffect } from "react";
 import { KnowledgeItem, NoteFolder } from "../types";
 import { X, FileText, Trash2, Folder as FolderIcon, Tag } from "lucide-react";
+import { getLocalDateString } from "../utils/habitStreaks";
 
 interface KnowledgeModalProps {
   isOpen: boolean;
@@ -76,8 +77,8 @@ export const KnowledgeModal: React.FC<KnowledgeModalProps> = ({
       summary: snippet,
       folderId,
       status: item?.status || "Synthesized",
-      startDate: item?.startDate || new Date().toISOString().split("T")[0],
-      endDate: item?.endDate || new Date().toISOString().split("T")[0],
+      startDate: item?.startDate || getLocalDateString(),
+      endDate: item?.endDate || getLocalDateString(),
       domain: item?.domain || "General",
       coverGradient: item?.coverGradient || "bg-blue-600",
       itemCount: item?.itemCount || 1,

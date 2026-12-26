@@ -1,6 +1,6 @@
 import type { BrainState, DayPlan, Habit, PlanBlock, PlanningSettings, Task } from "../types";
 import { eventTimeLabel, isValidTime } from "./events";
-import { getLocalDateString } from "./habitStreaks";
+import { getLocalDateString, wallNow } from "./habitStreaks";
 import { classesOn, normalizeEstimate, shiftDate, weekdayOf } from "./repeat";
 import { reviewSummary } from "./review";
 
@@ -137,7 +137,7 @@ class Gaps {
 const PARTS = { morning: [0, 720], afternoon: [720, 1020], evening: [1020, 1440] } as const;
 
 export function buildDay(state: BrainState, request: PlanRequest): PlannedDay {
-  const { date, now = new Date(), pins = [], skip = [], first = [] } = request, settings = planningOf(state);
+  const { date, now = wallNow(), pins = [], skip = [], first = [] } = request, settings = planningOf(state);
   const today = getLocalDateString(now), skipped = new Set(skip);
   const { blocks: fixed, allDay } = fixedBlocks(state, date, request.busy);
   const set = fixed.filter((b) => !skipped.has(b.ref));
@@ -232,7 +232,7 @@ export function buildDay(state: BrainState, request: PlanRequest): PlannedDay {
 
 /** A saved plan as it stands: blocks for things finished, deleted or no longer on the calendar are marked or dropped. */
 export interface LiveBlock extends PlanBlock { done: boolean; past: boolean }
-export function liveBlocks(state: BrainState, plan: DayPlan, busy: BusyTime[] | undefined, now = new Date()): LiveBlock[] {
+export function liveBlocks(state: BrainState, plan: DayPlan, busy: BusyTime[] | undefined, now = wallNow()): LiveBlock[] {
   const today = getLocalDateString(now), minute = plan.date < today ? 1440 : plan.date > today ? -1 : now.getHours() * 60 + now.getMinutes();
   // Calendars change after a plan is made, so set times always come from the calendar as it is now.
   const fixed = fixedBlocks(state, plan.date, busy).blocks.filter((b) => !plan.skip.includes(b.ref));
@@ -257,7 +257,7 @@ export function planDrift(blocks: LiveBlock[]): { slipped: LiveBlock[]; clashes:
 
 /** Plans a day, or the rest of one: what already happened stays, and so do blocks the user placed. */
 export function planDay(state: BrainState, request: PlanRequest, previous?: DayPlan): DayPlan & { unplaced: Unplaced[]; allDay: string[] } {
-  const now = request.now || new Date(), before = previous?.date === request.date ? previous : undefined;
+  const now = request.now || wallNow(), before = previous?.date === request.date ? previous : undefined;
   const live = before ? liveBlocks(state, before, request.busy, now) : [];
   const history = live.filter((b) => b.past && b.done && b.kind !== "class" && b.kind !== "event").map(({ done: _d, past: _p, ...b }) => b);
   const pins = [...(request.pins || []), ...live.filter((b) => b.pinned && !b.past && !b.done && !request.pins?.some((p) => p.ref === b.ref)).map(({ done: _d, past: _p, ...b }) => b)];

@@ -1,6 +1,7 @@
 import { DialogBackdrop } from "./workspace/DialogBackdrop";
 import React, { useEffect, useId, useRef, useState } from "react";
 import { Task, TaskRepeat, TaskStatus } from "../types";
+import { deviceClock, isRemindAt, remindIn, remindLabel, shiftDay } from "../utils/nudges";
 import { minutesLabel, repeatLabel, weekdayOf } from "../utils/repeat";
 import "../plan.css";
 import { normalizeTask } from "../utils/taskState";
@@ -130,6 +131,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [estimate, setEstimate] = useState(0);
   const [repeat, setRepeat] = useState<TaskRepeat | undefined>();
+  const [remindAt, setRemindAt] = useState("");
 
   // Reset the form whenever the dialog opens or targets another task.
   useEffect(() => {
@@ -149,6 +151,7 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     setConfirmDelete(false);
     setEstimate(task?.estimate || 0);
     setRepeat(task?.repeat);
+    setRemindAt(task?.remindAt || "");
     // Section lists change identity on unrelated edits; only reopen or retarget resets the form.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, task?.id]);
@@ -201,10 +204,19 @@ export const TaskModal: React.FC<TaskModalProps> = ({
       status,
       estimate: estimate || undefined,
       repeat: dueDate ? repeat : undefined,
+      remindAt: isRemindAt(remindAt) ? remindAt : undefined,
       subtasks: task?.subtasks || [],
     }));
     onClose();
   };
+
+  // Times worth one tap. Anything else goes in the field beside them.
+  const reminders = [
+    { label: "In an hour", at: remindIn(60) },
+    ...(deviceClock().hour < 17 ? [{ label: "This evening", at: `${today}T18:00` }] : []),
+    { label: "Tomorrow morning", at: `${shiftDay(today, 1)}T09:00` },
+    ...(dueDate > shiftDay(today, 1) ? [{ label: "Day before", at: `${shiftDay(dueDate, -1)}T18:00` }] : []),
+  ];
 
   const quickDates = [
     { label: "Today", date: dateFromToday(0) },
@@ -336,6 +348,17 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 <button key={q.label} type="button" aria-pressed={dueDate === q.date} onClick={() => setDueDate(q.date)}>{q.label}</button>
               ))}
               <button type="button" aria-pressed={!dueDate} onClick={() => { setDueDate(""); setDueTime(""); }}>No date</button>
+            </div>
+
+            <div className="task-field">
+              <div className="task-label-row">
+                <label htmlFor={field("remind")} className="task-label">Remind me</label>
+                {remindAt && <button type="button" className="task-link" onClick={() => setRemindAt("")}>Remove</button>}
+              </div>
+              <input id={field("remind")} type="datetime-local" value={remindAt} onChange={(e) => setRemindAt(e.target.value.slice(0, 16))} className="task-input" />
+            </div>
+            <div className="task-quick" role="group" aria-label="Quick reminder times">
+              {reminders.map((r) => <button key={r.label} type="button" title={remindLabel(r.at)} aria-pressed={remindAt === r.at} onClick={() => setRemindAt(r.at)}>{r.label}</button>)}
             </div>
 
             <div className="task-pair">

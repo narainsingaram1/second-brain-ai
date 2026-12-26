@@ -1,5 +1,5 @@
 import type { BrainState, Flashcard, KnowledgeItem, TrackerItem } from "../types";
-import { getLocalDateString } from "./habitStreaks";
+import { getLocalDateString, wallNow } from "./habitStreaks";
 import { courseLabel, normalizeCards, reviewCard, studyOf, withStudy, type Grade } from "./study";
 import { isWeakCard, weakSpots } from "./weakSpots";
 import { CAREER_WORKSPACE_ID, field, logSolve } from "./workspaces";
@@ -108,7 +108,7 @@ export function reviewSummary(state: BrainState, today = getLocalDateString()): 
 }
 
 /** Records an answer: the card, or the problem's next revisit, moves by how it went. */
-export function applyReview(state: BrainState, item: ReviewItem, grade: Grade, now = new Date()): BrainState {
+export function applyReview(state: BrainState, item: ReviewItem, grade: Grade, now = wallNow()): BrainState {
   if (item.kind === "problem") {
     const settings = (id?: string) => state.workspaces?.find((w) => w.id === (id || CAREER_WORKSPACE_ID))?.reviewSettings;
     return { ...state, trackerItems: (state.trackerItems || []).map((t) => (t.id === item.sourceId
@@ -118,8 +118,8 @@ export function applyReview(state: BrainState, item: ReviewItem, grade: Grade, n
 }
 
 /** Grades cards of one note or deck by card ID. A note's own "last edited" date doesn't move: only its schedule did. */
-export function gradeCards(state: BrainState, source: CardSource, grades: Map<string, Grade>, now = new Date()): BrainState {
+export function gradeCards(state: BrainState, source: CardSource, grades: Map<string, Grade>, now = wallNow()): BrainState {
   const graded = (cards: Flashcard[]) => cards.map((c) => (grades.has(c.id) ? reviewCard(c, grades.get(c.id)!, now) : c));
   if (source.kind === "note") return { ...state, knowledgeItems: state.knowledgeItems.map((n) => (n.id === source.id ? withNoteCards(n, graded(noteCards(n))) : n)) };
-  return withStudy(state, (s) => ({ decks: s.decks.map((d) => (d.id === source.id ? { ...d, cards: graded(d.cards), updatedAt: now.toISOString() } : d)) }));
+  return withStudy(state, (s) => ({ decks: s.decks.map((d) => (d.id === source.id ? { ...d, cards: graded(d.cards), updatedAt: new Date().toISOString() } : d)) }));
 }

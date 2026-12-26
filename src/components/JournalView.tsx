@@ -46,6 +46,7 @@ import {
   type LinkTargetType,
 } from "../utils/noteLinks";
 import { navigateToRecord } from "../utils/recordNavigation";
+import { getLocalDateString } from "../utils/habitStreaks";
 
 interface JournalViewProps {
   entries: JournalEntry[];
@@ -137,7 +138,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
   onOpenSettings,
   onSaveKnowledge,
 }) => {
-  const todayStr = new Date().toISOString().split("T")[0];
+  const todayStr = getLocalDateString();
 
   // The journal reflects saved entries only.
   const allMergedEntries = entries || [];
@@ -554,7 +555,7 @@ export const JournalView: React.FC<JournalViewProps> = ({
 
   const handleSaveSynthesisToNotes = () => {
     if (!currentEntry.aiReflection || !onSaveKnowledge) return;
-    const today = new Date().toISOString().split("T")[0];
+    const today = getLocalDateString();
     const note: KnowledgeItem = {
       id: `kn-journal-${Date.now()}`,
       subject: `Synthesis: ${currentEntry.title || currentEntry.date}`,

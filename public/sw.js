@@ -33,3 +33,8 @@ self.addEventListener("fetch", event => {
   if (request.mode === "navigate") { if (!/^\/(vault|approval)(\.html)?$/.test(url.pathname)) event.respondWith(page(request)); }
   else if (url.pathname.startsWith("/assets/")) event.respondWith(file(request));
 });
+// A reminder was tapped: bring Synapse forward, or open it.
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  event.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(open => open[0] ? open[0].focus() : self.clients.openWindow("/")));
+});

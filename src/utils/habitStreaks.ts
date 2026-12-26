@@ -1,9 +1,23 @@
 import { Habit } from "../types";
 
+let clockZone: (() => string | undefined) | undefined;
+/** On the server, says whose time zone the work under way is for. In the app the device's own clock is right. */
+export function setClockZone(source: () => string | undefined): void { clockZone = source; }
+/** Now, on the user's own clock: its hours and date read as they would on their wall. Not a moment to store. */
+export function wallNow(): Date {
+  const zone = clockZone?.();
+  if (!zone) return new Date();
+  try {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date());
+    const n = (type: string) => Number(parts.find((p) => p.type === type)?.value);
+    return new Date(n("year"), n("month") - 1, n("day"), n("hour"), n("minute"), n("second"));
+  } catch { return new Date(); }
+}
+
 /**
  * Returns today's date formatted as YYYY-MM-DD in the user's local timezone.
  */
-export function getLocalDateString(d: Date = new Date()): string {
+export function getLocalDateString(d: Date = wallNow()): string {
   const year = d.getFullYear();
   const month = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");

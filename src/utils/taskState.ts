@@ -1,5 +1,7 @@
 import { Task, TaskStatus } from "../types";
 import { isValidTime } from "./events";
+import { getLocalDateString } from "./habitStreaks";
+import { isRemindAt } from "./nudges";
 import { normalizeEstimate, normalizeRepeat } from "./repeat";
 
 /**
@@ -33,7 +35,7 @@ export function normalizeTask(raw: Partial<Task> & { id: string; title: string }
     id: raw.id,
     title: raw.title,
     description: raw.description,
-    dueDate: raw.dueDate ?? new Date().toISOString().split("T")[0],
+    dueDate: raw.dueDate ?? getLocalDateString(),
     // A time only means something with a date.
     ...(raw.dueDate !== "" && isValidTime(raw.dueTime) ? { dueTime: raw.dueTime } : {}),
     priority: raw.priority || "medium",
@@ -46,6 +48,7 @@ export function normalizeTask(raw: Partial<Task> & { id: string; title: string }
     stage: raw.stage,
     domain: raw.domain,
     ...(normalizeEstimate(raw.estimate) ? { estimate: normalizeEstimate(raw.estimate) } : {}),
+    ...(isRemindAt(raw.remindAt) ? { remindAt: raw.remindAt } : {}),
     // Repeating needs a date to count from.
     ...(raw.dueDate !== "" && normalizeRepeat(raw.repeat) ? { repeat: normalizeRepeat(raw.repeat) } : {}),
   };
