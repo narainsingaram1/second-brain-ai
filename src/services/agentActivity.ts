@@ -87,6 +87,11 @@ export function describeCall(name: string, args: Record<string, any>): { kind: A
     case "create_file": return { kind: "write", label: `Writing ${args.title ? quote(args.title) : "a file"}` };
     case "update_file": return { kind: "write", label: args.note ? `Editing the file: ${clip(args.note, 60)}` : "Editing the file" };
     case "run_code": return { kind: "code", label: args.purpose ? clip(args.purpose, 80) : "Running code" };
+    case "use_page": {
+      const steps = Array.isArray(args.steps) ? args.steps : [], first = steps[0] || {}, page = args.page ? ` on ${String(args.page).replace(/_/g, " ")}` : "";
+      return { kind: "page", label: !steps.length ? `Looking at the ${args.page ? String(args.page).replace(/_/g, " ") : "page"}` : steps.length > 1 ? `Doing ${steps.length} things${page || " on the page"}`
+        : first.action === "scroll" ? "Scrolling the page" : `Using ${quote(first.action === "key" ? first.value : first.target)}${page}` };
+    }
     case "query_records": {
       const range = args.dateFrom && args.dateTo ? ` from ${args.dateFrom} to ${args.dateTo}` : args.dateFrom ? ` from ${args.dateFrom}` : args.dateTo ? ` through ${args.dateTo}` : "";
       return { kind: "records", label: `Looking through your ${noun(args.type, true)}${range}${args.text ? ` mentioning ${quote(args.text)}` : ""}` };
@@ -134,6 +139,10 @@ export function describeResult(name: string, args: Record<string, any>, output: 
   switch (name) {
     case "open_in_app": return output.opened ? { label: `Opened ${quote(output.opened)}`, ...(output.where ? { detail: output.where } : {}) }
       : { label: `Looked for ${quote(args.query)}`, detail: "Several things fit", items: titles(output.candidates) };
+    case "use_page": {
+      const did = Array.isArray(output.did) ? output.did.map(String) : [];
+      return { ...(did.length ? { label: did.length > 1 ? `Did ${did.length} things on the page` : did[0], ...(did.length > 1 ? { items: did } : {}) } : { label: "Looked at the page" }), ...(output.failed ? { detail: clip(output.failed, 200) } : {}) };
+    }
     case "control_app": return { label: commandDone({ do: "control", action: args.action as AppAction }) };
     case "create_file": return output.record?.title ? { label: `Wrote ${quote(output.record.title)}`, detail: output.record.holds } : {};
     case "update_file": return output.record?.title ? { label: `Edited ${quote(output.record.title)}`, detail: args.note || output.record.holds } : {};

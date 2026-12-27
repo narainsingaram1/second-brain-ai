@@ -84,6 +84,11 @@ test('a server turn moves the app through the stream, after the changes it shows
     const plain = await turn(routes, 'open my essay task');
     assert.ok(!bodies[0].tools.some(t => t.function.name === 'open_in_app'));
     assert.ok(!plain.some(e => e.type === 'app'));
+
+    // Pressing something on the page can't happen here: the turn goes back to the app, with what was saved so far.
+    provide(toolCall('create_note', { title: 'Follow-ups', content: 'Wait a week.' }), toolCall('use_page', { page: 'notes', steps: [{ action: 'press', target: 'Knowledge graph' }], done: true }));
+    const handed = (await turn(routes, 'add a note on follow-ups and go to the graph', [], { app: true, page: true })).at(-1).result;
+    assert.equal(handed.handOff, true); assert.equal(handed.actions.length, 1); assert.equal(handed.actions[0].record.title, 'Follow-ups');
   } finally { await db.close(); }
 });
 

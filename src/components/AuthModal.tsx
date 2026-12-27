@@ -171,7 +171,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
   return (
     <DialogBackdrop onClose={onClose} label="Account access" className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-md animate-fade-in">
-      <div className="workspace-dialog bg-panel rounded-4xl border border-line shadow-2xl w-full max-w-md max-h-[calc(100dvh-24px)] overflow-hidden flex flex-col">
+      <div data-iris-off="The account: only the user signs in or out." className="workspace-dialog bg-panel rounded-4xl border border-line shadow-2xl w-full max-w-md max-h-[calc(100dvh-24px)] overflow-hidden flex flex-col">
         {/* Modal Header */}
         <div className="px-4 sm:px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2.5">

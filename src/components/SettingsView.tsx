@@ -670,7 +670,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     model={isModelValid ? modelToSave : undefined}
                   />
                 ) : (
-                  <div className="space-y-2.5">
+                  <div className="space-y-2.5" data-iris-off="API keys: the user enters these.">
                     <label htmlFor="provider-api-key" className="settings-field-label">
                       Provider API key
                     </label>

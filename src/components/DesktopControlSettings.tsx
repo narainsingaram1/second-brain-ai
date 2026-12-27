@@ -33,7 +33,7 @@ export function DesktopControlSettings() {
     finally { setBusy(""); void refresh(); }
   };
 
-  return <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="desktop-control-heading">
+  return <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="desktop-control-heading" data-iris-off="Mac app access: only the user decides what the assistant may do.">
     <div>
       <h4 id="desktop-control-heading" className="text-[14.5px] font-medium text-ink flex items-center gap-2">
         <Monitor className="w-4 h-4 text-muted" aria-hidden="true" />

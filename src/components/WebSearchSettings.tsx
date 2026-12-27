@@ -21,7 +21,7 @@ export function WebSearchSettings() {
   };
   const toggleReader = () => { const next = !reader; setReaderEnabled(next); setReader(next); };
 
-  return <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="web-search-heading">
+  return <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="web-search-heading" data-iris-off="Search keys: the user enters these.">
     <div>
       <h4 id="web-search-heading" className="text-[14.5px] font-medium text-ink flex items-center gap-2">
         <Globe className="w-4 h-4 text-muted" aria-hidden="true" />

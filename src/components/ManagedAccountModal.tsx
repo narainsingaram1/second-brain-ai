@@ -53,6 +53,7 @@ export function ManagedAccountModal({ isOpen, onClose, session }: ManagedAccount
   return (
     <div className="workspace-overlay fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-md animate-fade-in">
       <section
+        data-iris-off="The account: only the user signs in or out."
         role="dialog"
         aria-modal="true"
         aria-labelledby="account-title"

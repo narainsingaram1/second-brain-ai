@@ -7,7 +7,7 @@ import { AiOrb, orbStateFor } from "./AiOrb";
 
 const ICONS: Record<AgentStepKind, typeof Brain> = {
   think: Brain, prepare: Database, records: Search, web: Globe, email: Mail, calendar: CalendarDays, change: SquarePen,
-  memory: BookMarked, image: ImageIcon, approval: ShieldCheck, write: PenLine, plan: ListChecks, browser: MousePointerClick, desktop: Monitor, ask: MessageCircleQuestion, app: PanelsTopLeft, code: SquareTerminal,
+  memory: BookMarked, image: ImageIcon, approval: ShieldCheck, write: PenLine, plan: ListChecks, browser: MousePointerClick, desktop: Monitor, ask: MessageCircleQuestion, app: PanelsTopLeft, code: SquareTerminal, page: MousePointerClick,
 };
 
 export function duration(ms: number): string {

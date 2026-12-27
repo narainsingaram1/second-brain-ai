@@ -56,7 +56,7 @@ function Dialog({ state, onChange, checking, error, onCheck, onClose }: { state:
   const add = (s: EmailSuggestion) => onChange((prev) => acceptSuggestion(prev, edited(s), groupFor(prev, s)));
   const stop = () => { onChange((prev) => withInbox(prev, (i) => ({ ...i, on: false, suggestions: [] }))); onClose(); };
   return <DialogBackdrop label="From your email" onClose={onClose} className="ws-overlay">
-    <div className="ws-dialog learn-dialog">
+    <div className="ws-dialog learn-dialog" data-iris-untrusted>
       <div className="ws-dialog-heading">
         <div><h2>From your email</h2>
           <p>Nothing is added until you add it. Your email itself is never changed.</p></div>

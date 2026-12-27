@@ -59,6 +59,8 @@ export interface AgentRequest {
   viewing?: Viewing;
   /** The user has the app open, so this turn may move it. Off for text messages and routines. */
   app?: boolean;
+  /** The app can work its own page (use_page), so a turn that needs that is handed back to it. */
+  page?: boolean;
   /** Learn memories from the exchange afterwards (default true). Off for routines: the request is not the user's own words. */
   learn?: boolean;
   /** Limits for the turn, when they differ from a conversation's. */
@@ -151,6 +153,7 @@ async function runTurn(store: ServerStore, key: string, input: AgentRequest, emi
     voice: input.voice,
     viewing: input.viewing,
     app: input.app ? command => emit({ type: "app", command }) : undefined,
+    canHandOff: input.page,
     budget: input.budget,
     externalTools: combineToolsets(web ? webToolset(web, key, state.selectedModel, input.providerBase) : undefined, externalTools),
     retrieval: {

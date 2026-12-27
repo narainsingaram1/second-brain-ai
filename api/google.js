@@ -151,6 +151,7 @@ function toolTier(name, args = {}) {
 	if (READ.has(name)) return "read";
 	if (name.startsWith("browser_")) return "browser";
 	if (name.startsWith("desktop_")) return "browser";
+	if (name === "use_page") return "browser";
 	if (MEMORY.has(name) || INTERNAL.has(name) || name === "apply_changes") return "internal";
 	if (name === "create_calendar_event" && Array.isArray(args.attendees) && args.attendees.length) return "external_irreversible";
 	if (EXTERNAL_REVERSIBLE.has(name)) return "external_reversible";

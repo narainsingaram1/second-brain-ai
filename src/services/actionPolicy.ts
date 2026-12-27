@@ -44,6 +44,8 @@ export function toolTier(name: string, args: Record<string, unknown> = {}): Tool
   if (name.startsWith("browser_")) return "browser";
   // Native Mac apps: the same live model. Rust classifies each step and asks the user itself.
   if (name.startsWith("desktop_")) return "browser";
+  // Pressing things on the app's own page: checked control by control and asked live too (utils/pageMatch.ts).
+  if (name === "use_page") return "browser";
   // A batch of the user's own changes (apply_changes); each change in it is checked on its own.
   if (MEMORY.has(name) || INTERNAL.has(name) || name === "apply_changes") return "internal";
   if (name === "create_calendar_event" && Array.isArray(args.attendees) && args.attendees.length) return "external_irreversible";

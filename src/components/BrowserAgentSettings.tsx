@@ -41,7 +41,7 @@ export function BrowserAgentSettings() {
   };
   const toggle = () => { const next = !enabled; setBrowserAgentEnabled(next); setEnabled(next); };
 
-  return <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="browser-agent-heading">
+  return <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="browser-agent-heading" data-iris-off="Browser access: only the user decides what the assistant may do.">
     <div>
       <h4 id="browser-agent-heading" className="text-[14.5px] font-medium text-ink flex items-center gap-2">
         <MousePointerClick className="w-4 h-4 text-muted" aria-hidden="true" />

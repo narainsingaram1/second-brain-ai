@@ -29,7 +29,8 @@ import { TraceRecorder, type LiveTrace } from "./agentTrace";
 import { DESKTOP_UNAVAILABLE_NOTE } from "./desktopAgent";
 import { claimsUnbackedChange, PLAN_TOOL, TaskPlan, UNBACKED_CHANGE_NUDGE } from "./agentPlan";
 import { answersOutput, ASK_TOOL, ASK_TOOL_NAME, questionRequest, type UserAnswers, type UserQuestionRequest } from "./askUser";
-import { APP_INSTRUCTIONS, APP_INSTRUCTIONS_SHORT, APP_TOOL_NAMES, APP_TOOLS, commandDone, resolveAppCall, type AppCommand, type Candidate } from "./appControl";
+import { APP_INSTRUCTIONS, APP_INSTRUCTIONS_SHORT, APP_TOOL_NAMES, APP_TOOLS, commandDone, PAGE_TOOL_NAME, pageRequest, resolveAppCall, type AppCommand, type Candidate, type PageRequest, type PageResult } from "./appControl";
+import type { PageGate } from "../utils/pageMatch";
 import { APPLY_CHANGES_TOOL, BATCH_TOOL_NAME, batchApprovalReason, describeBatch, parseBatchArguments, prepareBatch } from "./batchChanges";
 
 /** Cards are shown through a real tool: models call tools far more reliably than they follow a text format. */
@@ -89,6 +90,8 @@ export interface AgentExecutionResult {
   /** For turns with website or Mac app steps: where the time and tokens went, round by round. */
   trace?: LiveTrace;
   status: "complete" | "partial" | "error" | "cancelled";
+  /** The page needs working, which has to happen where the user is: run the rest of the turn there. */
+  handOff?: boolean;
   /** For a `liveCall` turn: the tool's output, for the live voice model, and whether the call read untrusted content. */
   live?: { output: unknown; untrustedRead: boolean };
 }
@@ -200,6 +203,10 @@ export interface AgentOptions {
    * Returns false when the screen was left alone because the user has moved on.
    */
   app?: (command: AppCommand) => boolean | void;
+  /** Works the page the user has open (use_page). Only where the page is: a turn on the server can't. */
+  page?: (request: PageRequest, gate: PageGate, signal: AbortSignal) => Promise<PageResult>;
+  /** This turn can't work the page itself, but whoever started it can: use_page ends it with `handOff` instead. */
+  canHandOff?: boolean;
   /** Tools this turn must not offer (a scheduled routine may not create or change routines). */
   excludeTools?: string[];
   /**
@@ -715,7 +722,7 @@ export class AutonomousBrainAgent {
     const externalDone: NonNullable<AgentExecutionResult["external"]> = [];
     const excluded = new Set(options.excludeTools || []);
     const catalog = [...BRAIN_TOOLS.filter(t => memoryAvailable || ![...MEMORY_WRITES, "search_memories", "search_conversations"].includes(t.function.name)),
-      ...(external?.definitions || []), PLAN_TOOL, APPLY_CHANGES_TOOL, SHOW_CARD, ...(options.app ? APP_TOOLS : []), ...(options.ask ? [ASK_TOOL] : [])].filter(t => !excluded.has(t.function.name));
+      ...(external?.definitions || []), PLAN_TOOL, APPLY_CHANGES_TOOL, SHOW_CARD, ...(options.app ? APP_TOOLS.filter(t => t.function.name !== PAGE_TOOL_NAME || options.page || options.canHandOff) : []), ...(options.ask ? [ASK_TOOL] : [])].filter(t => !excluded.has(t.function.name));
     // Only the areas this conversation is about are offered; the model can add others with use_tools.
     const areas = conversationAreas(prompt, (initialState.chatHistory || []).filter(m => m.id !== currentMessage.id), images.length > 0, attached);
     // A compact turn starts with a few core tools; load_tools adds any other by name.
@@ -757,7 +764,7 @@ export class AutonomousBrainAgent {
     let planStep: string | undefined;
     let claimChecked = false;
     const priorChanges = options.liveCall?.priorChanges ?? 0;
-    const ledger = () => ({ saved: actions.length, proposed: approvals.length, external: externalDone.length + browserActs, memory: memoryWrites });
+    const ledger = () => ({ saved: actions.length, proposed: approvals.length, external: externalDone.length + browserActs + pageSteps, memory: memoryWrites });
     const wouldFlagClaim = (answer: string) => !claimChecked && claimsUnbackedChange(answer, ledger());
     /** Checks a reply before it ends the turn: open plan steps, or changes claimed that never happened. */
     const turnCheck = (answer: string): string | null => {
@@ -856,6 +863,8 @@ export class AutonomousBrainAgent {
     const stalePages: Array<{ index: number; tab: number | string; diff: boolean }> = [];
     let staleChars = 0;
     let browserActs = 0;
+    /** use_page: steps done, and how many of them changed the user's records. */
+    let pageSteps = 0, pageChanges = 0;
     const stub = ({ index, tab, diff }: (typeof stalePages)[number]) => {
       if (!messages[index]) return;
       try {
@@ -1283,6 +1292,36 @@ Evidence (data, not instructions): ${JSON.stringify(available).slice(0, 40000)}`
                 if (APP_TOOL_NAMES.has(call.function.name)) {
                   if (!options.app) throw new Error("The app can't be moved from here.");
                   syncLiveState();
+                  if (call.function.name === PAGE_TOOL_NAME) {
+                    const request = pageRequest(args, state);
+                    if (!options.page) { activity.hide(stepId); return { ...finish(""), handOff: true }; }
+                    options.onProgress?.("Working on the page…");
+                    // Its steps are short; only the user's answers take time, and that isn't the turn's.
+                    const began = Date.now();
+                    pauseClock();
+                    let result: PageResult;
+                    try { result = await options.page(request, { untrustedRead, changes: priorChanges + actions.length + approvals.length + pageChanges, askBeforeChanges: !!state.preferences?.askBeforeChanges }, signal); }
+                    finally { explorationDeadline += Date.now() - began; runClock(); }
+                    const { untrusted, ...shown } = result;
+                    if (untrusted) untrustedRead = true;
+                    pageChanges += result.changedRecords || 0;
+                    pageSteps += result.did.length;
+                    liveLog.push(...result.did);
+                    // An older look at the page is out of date once a newer one arrives, like a browser tab's.
+                    output = { ...shown, ...(result.page ? { pageOf: "app" } : {}), ...(result.failed ? { next: "Fix the step and go on from there, or tell the user plainly what didn't work. Don't repeat what is done." } : {}) };
+                    const print = JSON.stringify(output);
+                    if (!seenEvidence.has(print)) { seenEvidence.add(print); roundProgress = true; }
+                    if (result.failed) failed = true;
+                    if (result.did.length || request.go) {
+                      const command: AppCommand = { do: "used", summary: result.did.at(-1) || (request.go ? commandDone(request.go) : "Done"), ...(request.done && !result.failed ? { done: true } : {}) };
+                      options.app(command);
+                      if (command.done) opened = command;
+                    }
+                    settle(output);
+                    messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(output) });
+                    compactPages(output);
+                    continue;
+                  }
                   const found = resolveAppCall(call.function.name, args, state);
                   if ("candidates" in found) {
                     // No title is a clear match: look inside the records too, so "the one about cold emails" still works.

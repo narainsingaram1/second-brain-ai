@@ -5,7 +5,10 @@ import { followSubsectionRename } from "./utils/study";
 import { authSession as managedAuthSession, localManagedUser, managedAuthEnabled } from "./services/managedAuth";
 import { cloudEnabled, cloudHasUnsavedChanges, cloudStatus, refreshCloud, REMOTE_CHANGE_EVENT } from "./services/cloudSync";
 import { useBrainConversation, type AppCommandDetail } from "./hooks/useBrainConversation";
+import { createPortal } from "react-dom";
+import { BrowserConfirmCard } from "./components/BrowserConfirmCard";
 import { APP_COMMAND_EVENT } from "./services/appControl";
+import type { HomeTool } from "./components/review/ReviewDialogs";
 import { revealPassage } from "./utils/revealText";
 import { viewingOf } from "./utils/viewing";
 import { currentStudioFile, openStudioFile } from "./utils/studioPanel";
@@ -97,6 +100,7 @@ const KnowledgeModal = lazy(() => import("./components/KnowledgeModal").then(m =
 const ManagedAccountModal = lazy(() => import("./components/ManagedAccountModal").then(m => ({ default: m.ManagedAccountModal })));
 const AuthModal = lazy(() => import("./components/AuthModal").then(m => ({ default: m.AuthModal })));
 const RecentlyDeleted = lazy(() => import("./components/RecentlyDeleted").then(m => ({ default: m.RecentlyDeleted })));
+const ReviewDialogs = lazy(() => import("./components/review/ReviewDialogs").then(m => ({ default: m.ReviewDialogs })));
 const CatchUp = lazy(() => import("./components/catchup/CatchUp"));
 const Nudges = lazy(() => import("./components/catchup/Nudges").then(m => ({ default: m.Nudges })));
 const NoteFiler = lazy(() => import("./components/NoteFiler").then(m => ({ default: m.NoteFiler })));
@@ -1287,6 +1291,12 @@ export const App: React.FC = () => {
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [state, conversation.busy, conversation.startNew, isVoiceOpen]);
 
+  /** Iris is about to press something that needs a yes: the question is in her panel, so it opens. */
+  const pageQuestion = conversation.browserConfirm?.app ? conversation.browserConfirm.id : undefined;
+  useEffect(() => { if (pageQuestion && !chatVisibleRef.current && !isVoiceOpen && !document.querySelector("[aria-modal=true]")) setIsIrisOpen(true); }, [pageQuestion]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** What Home offers, opened by Iris while Home itself isn't on screen. */
+  const [homeTool, setHomeTool] = useState<HomeTool | null>(null);
+
   /** Carries out what Iris opens or switches (services/appControl.ts). Only the screen changes, never the data. */
   const beforeIris = useRef<{ primary: PaneTarget; split: SplitState } | null>(null);
   const previousTab = useRef<string | null>(null);
@@ -1294,6 +1304,16 @@ export const App: React.FC = () => {
   const runAppCommand = ({ command, conversationId, voice }: AppCommandDetail) => {
     const here = { primary: primaryTargetRef.current, split: splitRef.current };
     const showPrimary = ({ tab, ...meta }: PaneTarget) => { setActiveEditKnowledge(null); setNotesFolder(null); setActiveTab(tab); setPrimaryMeta(meta); bumpPane(0); };
+    if (command.do === "used") {
+      // She worked the page herself. Once that was all, it is left in view.
+      if (voice) setVoiceLeaving(true); else if (command.done) setIsIrisOpen(false);
+      return;
+    }
+    if (command.do === "control" && (command.action === "start_review" || command.action === "plan_day" || command.action === "week_review")) {
+      setHomeTool(command.action === "start_review" ? "review" : command.action === "plan_day" ? "plan" : "synthesis");
+      if (voice) setVoiceLeaving(true); else setIsIrisOpen(false);
+      return;
+    }
     if (command.do === "control") {
       if (command.action === "dark_mode" || command.action === "light_mode") handleSetTheme(command.action === "dark_mode" ? "dark" : "light");
       else if (command.action === "hide_sidebar" || command.action === "show_sidebar") setIsSidebarCollapsed(command.action === "hide_sidebar");
@@ -2129,6 +2149,8 @@ export const App: React.FC = () => {
       {!hydrating && <Suspense fallback={null}><BrowserCaptures notes={state.knowledgeItems} apiKey={state.openRouterKey} onSave={handleSaveKnowledge} /><NoteFiler state={state} onChange={updateState} /><Nudges state={state} onChange={updateState} /></Suspense>}
       {!hydrating && <Suspense fallback={null}><IrisDock conversation={conversation} state={state} visible={!chatVisible && !isVoiceOpen} open={isIrisOpen} onOpenChange={setIsIrisOpen} follow={irisThread}
         viewing={viewingOf(focusedTab, focusedTarget)} onOpenChat={() => { if (conversation.openId) openChatThread(conversation.openId); }} onSaveNote={handleSaveKnowledge} /></Suspense>}
+      {pageQuestion && !isVoiceOpen && document.querySelector("[aria-modal=true]") && createPortal(<div className="iris-ask"><BrowserConfirmCard request={conversation.browserConfirm!} onAnswer={conversation.answerBrowserConfirm!} /></div>, document.body)}
+      {homeTool && <Suspense fallback={null}><ReviewDialogs open={homeTool} setOpen={setHomeTool} state={state} onChange={updateState} /></Suspense>}
       {isCatchUpOpen && <Suspense fallback={null}><CatchUp state={state} onChange={updateState} onClose={() => setIsCatchUpOpen(false)} onAsk={prompt => { void askAssistant(prompt); }} onOpenChat={openChatThread} onOpenTasks={() => navigateTab("tasks")} /></Suspense>}
 
       {/* Modals */}

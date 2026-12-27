@@ -23,7 +23,7 @@ export function SavedLoginsSettings() {
 
   const open = async () => { try { await vaultCall("vault_open"); setMessage(""); } catch (e) { setMessage(String(e)); } };
 
-  return <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="saved-logins-heading">
+  return <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="saved-logins-heading" data-iris-off="Saved logins: only the user manages these.">
     <div>
       <h4 id="saved-logins-heading" className="text-[14.5px] font-medium text-ink flex items-center gap-2">
         <KeyRound className="w-4 h-4 text-muted" aria-hidden="true" />

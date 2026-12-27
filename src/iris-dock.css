@@ -20,6 +20,9 @@
   pointer-events: none;
 }
 .iris-dock[data-open] > * { pointer-events: auto; }
+/* Her question about a window that is open, in front of it: her panel is behind. */
+.iris-ask { position: fixed; right: max(20px, env(safe-area-inset-right)); bottom: max(20px, env(safe-area-inset-bottom)); z-index: 10000; width: min(400px, calc(100vw - 40px)); }
+.iris-ask .approval-card { margin: 0; background: var(--workspace-surface, Canvas); box-shadow: 0 18px 50px rgba(0, 0, 0, .35); }
 
 .iris-dock-orb { position: relative; z-index: 1; display: grid; place-items: center; width: var(--disc); height: var(--disc); flex: none; }
 .iris-dock-orb::before {
