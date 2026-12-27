@@ -84,7 +84,7 @@ test('a screen that was left alone is reported as an error, not as opened', asyn
 });
 
 test('the tools and their instructions exist only where the user has the app open', async () => {
-  const on = await run('hi', [reply('Hey.')]), off = await run('hi', [reply('Hey.')], { app: undefined });
+  const on = await run('hi', [reply('Hey.')], { page: async () => ({ did: [] }) }), off = await run('hi', [reply('Hey.')], { app: undefined });
   for (const { function: { name } } of APP_TOOLS) { assert.ok(names(on.requests[0]).includes(name)); assert.ok(!names(off.requests[0]).includes(name)); }
   assert.match(JSON.stringify(on.requests[0].messages[0]), /Operating the app/); assert.doesNotMatch(JSON.stringify(off.requests[0].messages[0]), /Operating the app/);
   const body = { message: { id: 'm', role: 'user', content: 'hi', timestamp: '' } };

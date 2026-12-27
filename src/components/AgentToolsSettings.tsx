@@ -24,7 +24,7 @@ export function AgentToolsSettings() {
   };
   const config = JSON.stringify({ mcpServers: { synapse: { command: status.command, args: status.args } } }, null, 2);
 
-  return <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="agent-tools-heading">
+  return <section className="p-5 rounded-xl border border-line space-y-3" aria-labelledby="agent-tools-heading" data-iris-off="Agent tools: only the user decides what the assistant may do.">
     <div>
       <h4 id="agent-tools-heading" className="text-[14.5px] font-medium text-ink flex items-center gap-2">
         <Plug className="w-4 h-4 text-muted" aria-hidden="true" />

@@ -29286,6 +29286,7 @@ function toolTier(name, args = {}) {
 	if (READ.has(name)) return "read";
 	if (name.startsWith("browser_")) return "browser";
 	if (name.startsWith("desktop_")) return "browser";
+	if (name === "use_page") return "browser";
 	if (MEMORY.has(name) || INTERNAL.has(name) || name === "apply_changes") return "internal";
 	if (name === "create_calendar_event" && Array.isArray(args.attendees) && args.attendees.length) return "external_irreversible";
 	if (EXTERNAL_REVERSIBLE.has(name)) return "external_reversible";
@@ -31139,6 +31140,7 @@ const REFERENCE_PATTERN = new RegExp(`\\[(${[
 	"nutrition_log",
 	"custom_food"
 ].join("|")}):([^\\]\\n]+)\\]`, "g");
+/** The last three open what Home offers, from anywhere: in a conversation, Home's own buttons aren't on screen. */
 const APP_ACTIONS = [
 	"go_back",
 	"dark_mode",
@@ -31146,7 +31148,19 @@ const APP_ACTIONS = [
 	"close_split",
 	"swap_split",
 	"hide_sidebar",
-	"show_sidebar"
+	"show_sidebar",
+	"start_review",
+	"plan_day",
+	"week_review"
+];
+const PAGE_ACTIONS = [
+	"press",
+	"type",
+	"choose",
+	"turn_on",
+	"turn_off",
+	"key",
+	"scroll"
 ];
 const RECORD_TYPES = [
 	"knowledge",
@@ -31263,6 +31277,58 @@ const SETTINGS_VIEWS = [
 	...Object.keys(PANELS)
 ];
 [...APP_ACTIONS];
+Object.keys({
+	...PAGES,
+	...WORKSPACE_PAGES,
+	...PANELS
+}), [...PAGE_ACTIONS];
+`${Object.entries({
+	tasks: [
+		"Sections",
+		"Calendar",
+		"Checklist",
+		"All",
+		"Upcoming",
+		"In progress",
+		"Completed",
+		"Sort tasks by",
+		"Add task"
+	],
+	events: [
+		"Upcoming",
+		"Today",
+		"Past",
+		"New event"
+	],
+	notes: [
+		"New note",
+		"Record",
+		"New folder",
+		"Cards",
+		"List",
+		"Knowledge graph",
+		"Search notes"
+	],
+	habits: ["New habit"],
+	routines: ["New routine"],
+	journal: [
+		"Reflect with Iris",
+		"Save entry",
+		"Previous day"
+	],
+	"health, view training": [
+		"Start workout",
+		"Add exercise",
+		"Finish",
+		"Exercises"
+	],
+	"an open course": [
+		"Materials",
+		"Flashcards",
+		"Quizzes",
+		"Grades"
+	]
+}).map(([page, names]) => `${page}: ${names.join(", ")}`).join("; ")}`;
 new Set("a an and are at can could do for from go i in into is it me my of on onto open our page please pull show some take that the their them this to up us want was we where will with would you your about how what notes note folder task tasks event events chat".split(" "));
 [
 	"## Acting in apps on the user's Mac",

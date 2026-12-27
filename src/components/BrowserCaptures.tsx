@@ -83,7 +83,7 @@ export function BrowserCaptures({ notes, apiKey, onSave }: { notes: KnowledgeIte
   }, [last]);
 
   if (!notices.length) return null;
-  return <div className="capture-notices" role="status">
+  return <div className="capture-notices" role="status" data-iris-untrusted>
     {notices.map((n) => <div key={n.id} className="capture-notice">
       <BookmarkCheck size={16} aria-hidden="true" />
       <span><strong>{n.text}</strong><small>{n.detail}</small></span>

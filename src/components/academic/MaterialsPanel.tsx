@@ -226,7 +226,7 @@ function DocumentPreview({ doc, userId, onClose, onAsk, onGenerate, onDelete, on
   }, [doc.id, userId]);
   return (
     <DialogBackdrop label={`Preview ${doc.name}`} onClose={onClose} className="ws-overlay">
-      <div className="ws-dialog ac-preview">
+      <div className="ws-dialog ac-preview" data-iris-untrusted>
         <div className="ws-dialog-heading">
           <div>
             <h2>{doc.name}</h2>

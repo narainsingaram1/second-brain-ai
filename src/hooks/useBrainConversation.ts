@@ -25,7 +25,8 @@ import type { OpenRouterTool } from "../services/openrouter";
 import type { BrowserConfirmRequest } from "../services/browserAgent";
 import type { UserAnswers, UserQuestionRequest } from "../services/askUser";
 import type { ActivityToast } from "../services/toolRouter";
-import { APP_COMMAND_EVENT, type AppCommand } from "../services/appControl";
+import { APP_COMMAND_EVENT, doneSoFar, joinTurns, needsPage, type AppCommand, type PageRequest, type PageResult } from "../services/appControl";
+import type { PageGate } from "../utils/pageMatch";
 import type { Viewing } from "../utils/viewing";
 import { hasNativeApproval, nativeConfirm, withdrawNative } from "../services/nativeApproval";
 
@@ -160,6 +161,9 @@ interface RunView {
   agentToasts: ActivityToast[];
 }
 const EMPTY_RUN: RunView = { browserConfirm: null, userQuestion: null, agentToasts: [] };
+/** What the user would call their data, to see whether a press on a page changed any. */
+const USER_RECORDS = ["tasks", "habits", "journalEntries", "knowledgeItems", "events", "trackerItems", "workspaces", "study", "healthDays", "workouts", "workoutPlans",
+  "progressPhotos", "nutritionLogs", "customFoods", "routines", "sections", "subsections", "noteFolders", "agentMemory", "preferences"] as const satisfies readonly (keyof BrainState)[];
 export function useBrainConversation(
   state: BrainState | null,
   setState: Dispatch<SetStateAction<BrainState | null>>,
@@ -561,9 +565,11 @@ export function useBrainConversation(
       }),
     );
     /** Something the assistant opens or switches. The app shell carries it out (after this change has been drawn). */
+    let movedAt = 0;
     const moveApp = (command: AppCommand): boolean => {
       // Whoever is reading another chat by now isn't pulled away from it.
       if (signal.aborted || !isCurrent() || currentOpenId() !== runId) return false;
+      if (command.do !== "used") movedAt = Date.now();
       setTimeout(() => window.dispatchEvent(new CustomEvent<AppCommandDetail>(APP_COMMAND_EVENT, { detail: { command, conversationId: runId, voice: !!voiceSession.current } })), 0);
       return true;
     };
@@ -573,7 +579,7 @@ export function useBrainConversation(
     const turn: RemoteTurn = {
       message: user, chatHistory: leanHistory, conversationId: initial.conversationId, model: options.model || initial.selectedModel,
       visionModel: getVisionModel(), visionAlways: getVisionAlways() || undefined, temporary: privateChat, images: images.length ? images : undefined,
-      timeZone, ...(options.voice ? { voice: true } : {}), ...(viewing ? { viewing } : {}), app: true,
+      timeZone, ...(options.voice ? { voice: true } : {}), ...(viewing ? { viewing } : {}), app: true, page: true,
     };
     // Work on websites runs here, where the browser extension is; the rest may run on the server.
     // In Chrome, the extension's bridge on this page; in the desktop app, Chrome through Rust (native messaging).
@@ -648,6 +654,16 @@ export function useBrainConversation(
       confirmResolvers.current.set(runId, done);
       patchRun(runId, { browserConfirm: request });
     });
+    /** Presses and types on the page the user has open. Anything risky waits on a card in this conversation. */
+    const workPage = async (request: PageRequest, gate: PageGate, stepSignal: AbortSignal): Promise<PageResult> => {
+      if (!isCurrent() || currentOpenId() !== runId || request.go && !moveApp(request.go)) throw new Error("The user has moved on to another chat, so their screen was left alone. Say so.");
+      const { operatePage } = await import("../services/pageControl");
+      return operatePage(request, gate, {
+        signal: stepSignal, moved: Date.now() - movedAt < 1500,
+        confirm: async (label, reason) => await askInChat({ id: crypto.randomUUID(), label, reason, site: "Synapse", tabId: -1, app: true }, stepSignal) === true,
+        records: () => USER_RECORDS.map(key => latest.current?.[key]),
+      });
+    };
     // Every browser step passes the router: policy, rate limits, text carried between sites, audit.
     // Native Mac apps, in the desktop app, when the request is about one and the user allowed some.
     const desktopMod = hasNativeApproval() ? await import("../services/desktopAgent") : null;
@@ -729,8 +745,9 @@ export function useBrainConversation(
       // A turn with its own chat provider (voice through Groq) uses a key held on this device, so it runs here.
       // So does a turn carrying the user's recording: it goes straight to the provider, not through a saved turn.
       // A live voice tool call runs here too: the voice session's model is waiting on its output.
-      const remote = !options.chatProvider && !options.audio && !options.liveCall && await runsOnServer();
-      const local = remote ? null : await Promise.all([
+      // And one that will work the page in front of the user, which only this app can do.
+      const remote = !options.chatProvider && !options.audio && !options.liveCall && !needsPage(prompt, initial.chatHistory) && await runsOnServer();
+      const loadHere = () => Promise.all([
         import("../services/agentDispatcher"),
         import("../services/batchChanges"),
         import("../services/brainTools"),
@@ -741,10 +758,12 @@ export function useBrainConversation(
       ]).then(([{ AutonomousBrainAgent }, { applyBatch }, tools, webMod, googleTools, filesMod, searchPrefs]) => ({
         AutonomousBrainAgent, applyBatch, tools, webMod, googleTools, filesMod, webSearchAccess: searchPrefs?.webSearchAccess ?? (() => ({})),
       }));
+      let local = remote ? null : await loadHere();
       signal.throwIfAborted();
-      const result = local ? await local.AutonomousBrainAgent.execute(
+      /** Runs the turn in this app. `before` is what the server already did of it, when it handed the rest over. */
+      const runHere = (local: Awaited<ReturnType<typeof loadHere>>, before?: AgentExecutionResult) => local.AutonomousBrainAgent.execute(
         prompt,
-        initial,
+        before ? { ...initial, ...latest.current!, chatHistory: initial.chatHistory, conversationId: initial.conversationId, openRouterKey: initial.openRouterKey, selectedModel: initial.selectedModel } : initial,
         initial.openRouterKey,
         options.model || initial.selectedModel,
         {
@@ -756,6 +775,8 @@ export function useBrainConversation(
           signal,
           viewing,
           app: moveApp,
+          page: workPage,
+          ...(before ? { channelNote: [options.channelNote, options.voice ? IRIS_VOICE_CHANNEL_NOTE : "", doneSoFar(before)].filter(Boolean).join("\n\n") } : {}),
           temporary: privateChat,
           currentMessage: user,
           persistImage: async (attachmentNumber) => {
@@ -899,7 +920,14 @@ export function useBrainConversation(
             );
           },
         },
-      ) : await runOnServer();
+      );
+      let result = local ? await runHere(local) : await runOnServer();
+      if (result.handOff && isCurrent()) {
+        // The page is here, not on the server: go on from what it did.
+        signal.throwIfAborted();
+        local = await loadHere();
+        result = joinTurns(result, await runHere(local, result));
+      }
       if (isCurrent() && live() && result.status !== "cancelled") await finishReveal(result.queryAnswer);
       const [recordTitle, actionPolicyMod] = await Promise.all([
         local?.tools.recordTitle ?? (isCurrent() && result.actions.length

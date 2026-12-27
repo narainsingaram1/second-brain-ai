@@ -12,7 +12,7 @@ const STEP_ORBS: Record<AgentStepKind, OrbState> = {
   think: "solving", plan: "weaving", write: "composing",
   prepare: "searching", records: "searching", memory: "searching", web: "searching",
   email: "connecting", calendar: "connecting",
-  browser: "working", desktop: "working", app: "working",
+  browser: "working", desktop: "working", app: "working", page: "working",
   change: "shaping", image: "shaping",
   approval: "breathing", ask: "breathing",
 };

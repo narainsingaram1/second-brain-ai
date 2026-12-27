@@ -38,7 +38,7 @@ export function ServerKeyField({ localKey, onUseKey, base, model, onKeyInputChan
     finally { setBusy(false); }
   };
 
-  return <div className="space-y-2">
+  return <div className="space-y-2" data-iris-off="API keys: the user enters these.">
     <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5"><Lock className="w-4 h-4 text-[var(--workspace-success)]" />AI provider key</label>
     {!status && !error && <p className="text-xs text-muted flex items-center gap-2"><RefreshCw className="w-3 h-3 animate-spin" />Checking secure storage…</p>}
     {status?.configured && !replacing && <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-line bg-raised p-3 text-xs">

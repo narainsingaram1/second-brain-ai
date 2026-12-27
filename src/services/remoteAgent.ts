@@ -25,6 +25,8 @@ export interface RemoteTurn {
   viewing?: Viewing;
   /** The app can be moved from this turn (see `onApp`). */
   app?: boolean;
+  /** This app can work its own page, so the server may hand a turn that needs it back (see `handOff` on the result). */
+  page?: boolean;
 }
 export interface RemoteHandlers {
   signal: AbortSignal;

@@ -17,6 +17,7 @@ const PREF_KEY = "synapse.browserAgent";
 
 export interface BrowserConfirmRequest { id: string; label: string; site: string; tabId: number; /** Why the app (not the page) asks: policy or text carried between sites. */ reason?: string;
   /** The page with the target boxed, when the extension's precise mode could take one. Shown to the user only. */ screenshot?: string;
+  /** A button on Synapse's own page rather than a website. */ app?: boolean;
   /** Answered in the desktop app's approval window; the chat only shows that it is waiting. */ native?: boolean;
   /** The extension's pause for this step (in the desktop app, an opaque handle that only Rust can redeem). */ grant?: string }
 

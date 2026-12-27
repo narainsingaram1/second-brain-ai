@@ -6,6 +6,7 @@ import { AgentAuditLog, type AuditEntry } from "../services/agentAudit";
 /** What always waits for the user's go-ahead, whatever the settings below say. Enforced in code, not by the model. */
 const ALWAYS_ASKS = [
   "Deleting tasks, notes, courses or any other record",
+  "Pressing a button in Synapse that deletes, resets or overwrites something",
   "Sending email or calendar invitations",
   "Buying, paying, sending, posting, booking or submitting on a website",
   "Sending, deleting or quitting in a Mac app, and typing in Terminal",
@@ -46,7 +47,7 @@ export function PermissionsSettings({ askBeforeChanges, onAskBeforeChanges }: { 
   const [showLog, setShowLog] = useState(false);
   const recent = useMemo(() => showLog ? new AgentAuditLog().entries().filter(e => e.approval !== "auto").slice(-12).reverse() : [], [showLog]);
 
-  return <section className="p-5 rounded-xl border border-line space-y-4" aria-labelledby="permissions-heading">
+  return <section className="p-5 rounded-xl border border-line space-y-4" aria-labelledby="permissions-heading" data-iris-off="Permissions: only the user decides what the assistant may do.">
     <div>
       <h4 id="permissions-heading" className="text-[14.5px] font-medium text-ink flex items-center gap-2">
         <ShieldCheck className="w-4 h-4 text-[var(--workspace-success)]" aria-hidden="true" />

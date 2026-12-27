@@ -203,7 +203,7 @@ export function IrisDock({ conversation, state, visible, open: wantOpen, onOpenC
   const wasBusy = useRef(false);
   useEffect(() => {
     // "Opened your note" needs no reading: the note is on screen.
-    if (wasBusy.current && !busy && !open && visible && last?.activity?.at(-1)?.kind !== "app") setUnread(true);
+    if (wasBusy.current && !busy && !open && visible && !/^(app|page)$/.test(last?.activity?.at(-1)?.kind || "")) setUnread(true);
     wasBusy.current = busy;
   }, [busy]);
   useEffect(() => { if (!visible) setUnread(false); }, [visible]);

@@ -84,6 +84,11 @@ export function describeCall(name: string, args: Record<string, any>): { kind: A
     }
     case "open_in_app": return { kind: "app", label: `Opening ${args.query ? quote(args.query) : args.page ? `the ${String(args.page).replace(/_/g, " ")} page` : "it"}` };
     case "control_app": return { kind: "app", label: "Adjusting the app" };
+    case "use_page": {
+      const steps = Array.isArray(args.steps) ? args.steps : [], first = steps[0] || {}, page = args.page ? ` on ${String(args.page).replace(/_/g, " ")}` : "";
+      return { kind: "page", label: !steps.length ? `Looking at the ${args.page ? String(args.page).replace(/_/g, " ") : "page"}` : steps.length > 1 ? `Doing ${steps.length} things${page || " on the page"}`
+        : first.action === "scroll" ? "Scrolling the page" : `Using ${quote(first.action === "key" ? first.value : first.target)}${page}` };
+    }
     case "query_records": {
       const range = args.dateFrom && args.dateTo ? ` from ${args.dateFrom} to ${args.dateTo}` : args.dateFrom ? ` from ${args.dateFrom}` : args.dateTo ? ` through ${args.dateTo}` : "";
       return { kind: "records", label: `Looking through your ${noun(args.type, true)}${range}${args.text ? ` mentioning ${quote(args.text)}` : ""}` };
@@ -131,6 +136,10 @@ export function describeResult(name: string, args: Record<string, any>, output: 
   switch (name) {
     case "open_in_app": return output.opened ? { label: `Opened ${quote(output.opened)}`, ...(output.where ? { detail: output.where } : {}) }
       : { label: `Looked for ${quote(args.query)}`, detail: "Several things fit", items: titles(output.candidates) };
+    case "use_page": {
+      const did = Array.isArray(output.did) ? output.did.map(String) : [];
+      return { ...(did.length ? { label: did.length > 1 ? `Did ${did.length} things on the page` : did[0], ...(did.length > 1 ? { items: did } : {}) } : { label: "Looked at the page" }), ...(output.failed ? { detail: clip(output.failed, 200) } : {}) };
+    }
     case "control_app": return { label: commandDone({ do: "control", action: args.action as AppAction }) };
     case "query_records": return { detail: output.countOnly ? undefined : `Found ${count(output.total ?? 0, noun(args.type), noun(args.type, true))}`, items: titles(output.records) };
     case "search_records": return { detail: `${count(output.results?.length ?? 0, "match", "matches")}`, items: titles(output.results) };

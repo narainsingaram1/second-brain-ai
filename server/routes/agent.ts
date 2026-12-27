@@ -46,6 +46,7 @@ export function parseAgentRequest(body: Record<string, unknown>): AgentRequest {
     providerBase: text(body.providerBase, 300),
     viewing: cleanViewing(body.viewing),
     ...(body.app === true ? { app: true } : {}),
+    ...(body.app === true && body.page === true ? { page: true } : {}),
     ...(body.voice === true ? { voice: true, channelNote: IRIS_VOICE_CHANNEL_NOTE, excludeTools: VOICE_EXCLUDED_TOOLS } : {}),
   };
 }
