@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Where Iris's pages and Python run. The app loads this in an iframe with sandbox="allow-scripts", so it has no
+     origin: no cookies, no storage, no way to reach the app or the account. The policy below also takes away the
+     network, except the Python runtime's own folder. Pages run one frame further in, so they can't navigate away. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: https://cdn.jsdelivr.net/pyodide/v0.29.0/full/; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; worker-src blob:; connect-src https://cdn.jsdelivr.net/pyodide/v0.29.0/full/; frame-src 'none'; form-action 'none'; base-uri 'none'">
+<meta name="robots" content="noindex">
+<title>Sandbox</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:transparent}iframe{display:block;width:100%;height:100%;border:0}</style>
+</head>
+<body>
+<script id="page-shim" type="text/plain">
+(function () {
+  var store = function () { var m = {}; return { getItem: function (k) { return Object.prototype.hasOwnProperty.call(m, k) ? m[k] : null; }, setItem: function (k, v) { m[k] = String(v); }, removeItem: function (k) { delete m[k]; }, clear: function () { m = {}; }, key: function (i) { return Object.keys(m)[i] || null; }, get length() { return Object.keys(m).length; } }; };
+  ["localStorage", "sessionStorage"].forEach(function (n) { try { Object.defineProperty(window, n, { value: store(), configurable: true }); } catch (e) {} });
+  var sent = 0, tell = function (message, line) { if (sent++ < 5) parent.postMessage({ type: "page-error", message: String(message).slice(0, 500), line: line || 0 }, "*"); };
+  window.addEventListener("error", function (e) { tell(e.message, e.lineno); });
+  window.addEventListener("unhandledrejection", function (e) { tell((e.reason && e.reason.message) || e.reason); });
+  document.addEventListener("securitypolicyviolation", function (e) { tell("Blocked: this page has no internet access (" + e.violatedDirective + " " + String(e.blockedURI).slice(0, 120) + ")"); });
+})();
+</script>
+<script id="python-worker" type="text/plain">
+const BASE = "https://cdn.jsdelivr.net/pyodide/v0.29.0/full/";
+let python;
+const say = (type, data) => postMessage({ type, ...data });
+async function start() {
+  say("status", { message: "Starting Python" });
+  importScripts(BASE + "pyodide.js");
+  const py = await loadPyodide({ indexURL: BASE, env: { MPLBACKEND: "AGG", MATPLOTLIBRC: "/tmp/matplotlibrc", HOME: "/home/pyodide" } });
+  py.FS.writeFile("/tmp/matplotlibrc", ["figure.figsize: 8, 4.6", "figure.dpi: 160", "savefig.dpi: 160", "font.size: 11", "axes.spines.top: False", "axes.spines.right: False", "axes.edgecolor: cccccc",
+    "axes.labelcolor: 555555", "axes.titleweight: bold", "axes.titlelocation: left", "axes.titlepad: 14", "axes.grid: True", "axes.grid.axis: y", "axes.axisbelow: True", "grid.color: e6e6e6", "grid.linewidth: 0.8", "xtick.color: 555555", "ytick.color: 555555",
+    "lines.linewidth: 2", "legend.frameon: False", "axes.prop_cycle: cycler('color', ['257de0', 'f47230', '00b894', 'f2a600', 'ee7fac', '008a17', '6a4ce2', 'ec4647'])"].join("\n"));
+  return py;
+}
+const walk = (fs, dir) => fs.readdir(dir).filter(n => n !== "." && n !== "..").flatMap(n => { const path = dir + "/" + n, stat = fs.stat(path); return fs.isDir(stat.mode) ? walk(fs, path) : [{ path, size: stat.size, time: +stat.mtime }]; });
+const wipe = (fs, dir) => fs.readdir(dir).filter(n => n !== "." && n !== "..").forEach(n => { const path = dir + "/" + n; if (fs.isDir(fs.stat(path).mode)) { wipe(fs, path); fs.rmdir(path); } else fs.unlink(path); });
+onmessage = async ({ data }) => {
+  const { id, code, files } = data;
+  let printed = "";
+  const line = text => { if (printed.length < 60000) printed += text + "\n"; };
+  try {
+    python = python || start();
+    const py = await python, fs = py.FS;
+    py.setStdout({ batched: line }); py.setStderr({ batched: line });
+    fs.mkdirTree("/files"); fs.chdir("/"); wipe(fs, "/files");
+    for (const f of files) { const path = "/files/" + f.name, at = path.lastIndexOf("/"); fs.mkdirTree(path.slice(0, at)); fs.writeFile(path, new Uint8Array(f.bytes)); }
+    fs.chdir("/files");
+    const before = new Map(walk(fs, "/files").map(f => [f.path, f.time + ":" + f.size]));
+    await py.loadPackagesFromImports(code, { messageCallback: m => { const got = /^Loading (.+)$/.exec(m); if (got) say("status", { message: "Loading " + got[1].split(",").slice(0, 3).join(", ") }); }, errorCallback: () => {} });
+    say("started", { id });
+    const globals = py.globals.get("dict")();
+    globals.set("__name__", "__main__");
+    // Figures are collected after the run, so plt.show() has nothing to warn about.
+    py.runPython('import warnings; warnings.filterwarnings("ignore", message=".*non-interactive.*")');
+    let value = "", error = "";
+    try { const out = await py.runPythonAsync(code, { globals, filename: "code.py" }); if (out !== undefined && out !== null) { value = String(out); if (out.destroy) out.destroy(); } }
+    catch (e) { error = String(e.message || e); }
+    const drew = walk(fs, "/files").some(f => /\.(png|jpe?g|svg|webp)$/i.test(f.path) && before.get(f.path) !== f.time + ":" + f.size);
+    // Code that saved its own pictures doesn't get them twice.
+    try { await py.runPythonAsync(`
+import sys as _s
+if "matplotlib.pyplot" in _s.modules:
+    _p = _s.modules["matplotlib.pyplot"]
+    for _i, _n in enumerate([] if ${drew ? "True" : "False"} else _p.get_fignums(), 1):
+        _p.figure(_n).savefig(f"/files/figure-{_i}.png", bbox_inches="tight", facecolor="white")
+    _p.close("all")
+`); } catch (e) { line("A figure could not be saved: " + String(e.message || e).split("\n").filter(Boolean).pop()); }
+    globals.destroy();
+    const made = walk(fs, "/files").filter(f => before.get(f.path) !== f.time + ":" + f.size).slice(0, 20).map(f => ({ name: f.path.slice(7), size: f.size, ...(f.size <= 8000000 ? { bytes: fs.readFile(f.path).slice().buffer } : {}) }));
+    postMessage({ type: "result", id, printed, value: value.slice(0, 20000), error, made }, made.flatMap(m => m.bytes ? [m.bytes] : []));
+  } catch (e) {
+    python = undefined;
+    say("result", { id, printed, value: "", error: "Python could not start: " + String(e && e.message || e), broken: true, made: [] });
+  }
+};
+</script>
+<script>
+"use strict";
+const app = window.parent;
+let frame, worker;
+const tell = (message, transfer) => app.postMessage(message, "*", transfer || []);
+addEventListener("message", event => {
+  const data = event.data || {};
+  if (frame && event.source === frame.contentWindow) { if (data.type === "page-error") tell({ type: "page-error", message: String(data.message), line: Number(data.line) || 0 }); return; }
+  if (self.origin !== "null" || event.source !== app) return;
+  if (data.type === "page") {
+    if (frame) frame.remove();
+    frame = document.createElement("iframe");
+    frame.setAttribute("sandbox", "allow-scripts allow-pointer-lock");
+    frame.title = "Page";
+    const shim = "<script>" + document.getElementById("page-shim").textContent + "<\/script>", html = String(data.html), head = /<head[^>]*>/i.exec(html);
+    // The shim shares the first line, so line numbers in errors still match the file.
+    const inline = shim.replace(/\n\s*/g, " ");
+    frame.srcdoc = head ? html.slice(0, head.index + head[0].length) + inline + html.slice(head.index + head[0].length) : (/^\s*<!doctype/i.test(html) ? html.replace(/^\s*<!doctype[^>]*>/i, m => m + inline) : "<!doctype html>" + inline + html);
+    document.body.append(frame);
+  } else if (data.type === "run") {
+    if (!worker) {
+      worker = new Worker(URL.createObjectURL(new Blob([document.getElementById("python-worker").textContent], { type: "text/javascript" })));
+      worker.onmessage = e => tell(e.data, (e.data.made || []).flatMap(m => m.bytes ? [m.bytes] : []));
+      worker.onerror = e => { tell({ type: "crashed", message: e.message || "Python stopped" }); worker = undefined; };
+    }
+    worker.postMessage({ id: data.id, code: data.code, files: data.files });
+  } else if (data.type === "stop" && worker) { worker.terminate(); worker = undefined; }
+});
+// Loaded anywhere but in a sandboxed frame (opened directly, or framed by another site), it does nothing.
+if (self.origin === "null") tell({ type: "ready" });
+</script>
+</body>
+</html>

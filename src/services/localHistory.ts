@@ -11,7 +11,7 @@ const MAX_TRASH = 400, MAX_VERSIONS = 40, VERSION_GAP_MS = 10 * 60_000;
 const DB = "synapse_history_v1";
 
 export const TRASH_COLLECTIONS = { knowledgeItems: "Note", tasks: "Task", events: "Event", habits: "Habit", journalEntries: "Journal entry", trackerItems: "Tracker entry", noteFolders: "Folder", workspaces: "Workspace", routines: "Routine",
-  workouts: "Workout", workoutPlans: "Training plan", "study.courses": "Course", "study.decks": "Flashcard deck", "study.quizzes": "Quiz" } as const;
+  workouts: "Workout", workoutPlans: "Training plan", studioFiles: "File", "study.courses": "Course", "study.decks": "Flashcard deck", "study.quizzes": "Quiz" } as const;
 export type TrashCollection = keyof typeof TRASH_COLLECTIONS;
 interface Rec { id: string; title?: string; name?: string; subject?: string; courseId?: string; workspaceId?: string }
 export interface TrashEntry { key: string; user: string; collection: TrashCollection; id: string; title: string; at: string; /** Things deleted in the same moment, such as a course and its decks. */ batch: string; record: Rec }

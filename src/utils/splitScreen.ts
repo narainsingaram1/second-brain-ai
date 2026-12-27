@@ -11,6 +11,8 @@ export interface PaneTarget {
   folderId?: string | null;
   workspacePanel?: WorkspacePanelId;
   courseId?: string | null;
+  /** The file open on the Files page. */
+  fileId?: string | null;
   healthView?: HealthViewId;
   settingsSection?: SettingsSectionId;
 }
@@ -34,7 +36,7 @@ const SPLIT_SESSION_KEY = "synapse_split_state_v1";
 const SPLIT_LAST_TARGET_KEY = "synapse_split_last_target_v1";
 const VALID_TABS = new Set([
   "home", "copilot", "tasks", "events", "routines",
-  "knowledge", "habits", "journal", "settings", "workspaces", "workspace-new",
+  "knowledge", "habits", "journal", "settings", "workspaces", "workspace-new", "files",
 ]);
 const VALID_WS_PANELS = new Set<WorkspacePanelId>(["overview", "leetcode", "job_application", "notes"]);
 const VALID_HEALTH_VIEWS = new Set<HealthViewId>([
@@ -63,6 +65,7 @@ export function normalizePaneTarget(raw: unknown, fallback: PaneTarget = { tab: 
     target.workspacePanel = input.workspacePanel as WorkspacePanelId;
   }
   if (typeof input.courseId === "string" && input.courseId) target.courseId = input.courseId;
+  if (typeof input.fileId === "string" && input.fileId) target.fileId = input.fileId;
   if (typeof input.healthView === "string" && VALID_HEALTH_VIEWS.has(input.healthView as HealthViewId)) {
     target.healthView = input.healthView as HealthViewId;
   }
@@ -198,6 +201,7 @@ export function sanitizePaneTarget(target: PaneTarget, state: BrainState | null 
     }
     return target;
   }
+  if (target.tab === "files" && target.fileId && !(state.studioFiles || []).some(f => f.id === target.fileId)) return { tab: "files" };
   if (target.tab === "knowledge") {
     let next = target;
     if (target.noteId && !(state.knowledgeItems || []).some(n => n.id === target.noteId)) {
@@ -225,6 +229,7 @@ const PAGE_LABELS: Record<string, string> = {
   settings: "Settings",
   workspaces: "Workspaces",
   "workspace-new": "Workspaces",
+  files: "Files",
 };
 
 const HEALTH_LABELS: Record<HealthViewId, string> = {
@@ -251,6 +256,10 @@ export interface PaneLabel {
 }
 
 export function getPaneLabel(target: PaneTarget, state?: BrainState | null): PaneLabel {
+  if (target.tab === "files" && target.fileId) {
+    const file = state?.studioFiles?.find(f => f.id === target.fileId);
+    if (file) return { primary: file.title, secondary: "Files" };
+  }
   if (target.tab === "knowledge") {
     if (target.noteId) {
       const note = state?.knowledgeItems?.find(n => n.id === target.noteId);
@@ -296,5 +305,6 @@ export function paneTargetKey(target: PaneTarget): string {
     target.courseId || "",
     target.folderId || "",
     target.noteId || "",
+    target.fileId || "",
   ].join("|");
 }

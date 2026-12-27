@@ -1,4 +1,6 @@
 import type { Mutation } from "./brainTools";
+import type { StudioFile } from "../types";
+import { FILE_KIND_LABELS, fileSummary } from "../utils/studioFiles";
 
 /**
  * Which assistant actions may run on their own and which wait for the user. The model cannot approve
@@ -10,6 +12,8 @@ const READ = new Set(["list_resume_versions", "health_summary", "body_summary", 
   "list_calendar_events", "search_email", "read_email", "read_url", "web_search",
   // Saved logins: sites and partly hidden usernames only.
   "vault_list",
+  // Runs in a sandbox with no network and no way back into the app; it only ever returns results.
+  "run_code",
   // These move what is on screen (open a note, switch pages). They change none of the user's data and leave the app nowhere else.
   "open_in_app", "control_app"]);
 /** Actions outside Synapse that can be undone there (a draft is not sent; an event without guests notifies no one). */
@@ -24,7 +28,8 @@ const INTERNAL = new Set(["create_task", "update_task", "delete_task", "complete
   "log_health_day", "update_health_day", "delete_health_day", "update_health_profile", "log_workout", "update_workout", "delete_workout",
   "create_workout_plan", "update_workout_plan", "delete_workout_plan", "log_progress_photo", "update_progress_photo", "delete_progress_photo",
   "log_food", "update_food_log", "delete_food_log", "create_custom_food", "update_custom_food", "delete_custom_food",
-  "create_routine", "update_routine", "delete_routine", "save_day_plan", "update_planning_settings", "put_off_slipping", "update_reminder_settings", "update_email_suggestions", "restore_deleted", "restore_note_version"]);
+  "create_routine", "update_routine", "delete_routine", "save_day_plan", "update_planning_settings", "put_off_slipping", "update_reminder_settings", "update_email_suggestions", "restore_deleted", "restore_note_version",
+  "create_file", "update_file", "delete_file"]);
 /** Every tool that changes the user's own data, for the coverage check. */
 export const INTERNAL_TOOLS: ReadonlySet<string> = INTERNAL;
 
@@ -89,7 +94,7 @@ const show = (value: unknown) => {
 };
 const recordName = (m: Mutation) => ("name" in m.record ? m.record.name : (m.record as { title?: string }).title) || (m.record as { date?: string }).date || "Untitled";
 const NOUNS: Record<string, string> = { task: "task", habit: "habit", journal: "journal entry", knowledge: "note", tracker: "tracker entry", event: "event", health: "health day", workout: "workout", workout_plan: "training plan", progress_photo: "progress photo", nutrition_log: "food log", custom_food: "custom food", course: "course", deck: "flashcard deck", quiz: "quiz", document: "document",
-  workspace: "workspace", folder: "note folder", section: "section", routine: "routine" };
+  workspace: "workspace", folder: "note folder", section: "section", routine: "routine", file: "file" };
 const SECTION_SUMMARIES: Record<string, (before: string, after: string) => string> = {
   create_section: (_, a) => `Add section "${a}"`, rename_section: (b, a) => `Rename section "${b}" to "${a}"`, delete_section: b => `Delete section "${b}"`,
   rename_subsection: b => `Rename a subsection in "${b}"`, delete_subsection: b => `Delete a subsection in "${b}"`,
@@ -105,6 +110,18 @@ function describeCards(tool: string, m: Mutation): { summary: string; details: s
     : after.filter(c => JSON.stringify(c) !== JSON.stringify(before.find(b => b.id === c.id)));
   return { summary: `${CARD_CHANGES[tool]} ${changed.length} review question${changed.length === 1 ? "" : "s"} ${tool === "create_note_cards" ? "to" : tool === "delete_note_cards" ? "from" : "in"} "${recordName(m)}"`,
     details: changed.slice(0, 10).map(c => show(c.front)) };
+}
+
+/** Changes to a file, by how much of it changes rather than its whole text. */
+function describeFile(m: Mutation): { summary: string; details: string[] } {
+  const before = m.expected as StudioFile | undefined, after = m.record as StudioFile, kind = FILE_KIND_LABELS[after.kind].toLowerCase();
+  if (!before) return { summary: `Create ${kind} "${after.title}"`, details: [fileSummary(after)].filter(Boolean) };
+  const old = before.content.split("\n"), now = after.content.split("\n"), had = new Set(old), has = new Set(now);
+  const added = now.filter(l => l.trim() && !had.has(l)), gone = old.filter(l => l.trim() && !has.has(l));
+  return { summary: `Change ${kind} "${before.title}"`, details: [
+    ...(before.title !== after.title ? [`Title: ${show(before.title)} → ${show(after.title)}`] : []), ...(before.theme !== after.theme ? [`Theme: ${show(before.theme)} → ${show(after.theme)}`] : []),
+    ...gone.slice(0, 4).map(l => `Removes: ${show(l)}`), ...added.slice(0, 4).map(l => `Adds: ${show(l)}`),
+    ...(gone.length > 4 || added.length > 4 ? [`${gone.length} lines removed and ${added.length} added in all. The earlier version is kept.`] : [])] };
 }
 
 /** One-line summary and field-level details of exactly what a change will do. */
@@ -139,6 +156,7 @@ export function describeMutation(tool: string, m: Mutation): { summary: string; 
     if (tool === "update_planning_settings") return { summary: "Change how your days are planned", details: Object.entries(planning || {}).filter(([k, v]) => v !== (m.expected as { planning?: Record<string, unknown> } | undefined)?.planning?.[k]).map(([k, v]) => `${k}: ${show(v)}`) };
     return dayPlan ? { summary: `Plan ${dayPlan.date}`, details: dayPlan.blocks.slice(0, 20).map(b => `${b.start} ${show(b.title)}`) } : { summary: "Clear the day's plan", details: [] };
   }
+  if (m.type === "file" && !m.remove) return describeFile(m);
   if (CARD_CHANGES[tool]) return describeCards(tool, m);
   if (m.remove && m.type === "workspace") return { summary: `Delete workspace "${recordName(m)}"`, details: ["Removes the workspace with all of its tracker entries, or its courses with their decks, quizzes and grades."] };
   if (m.remove && m.type === "course") return { summary: `Delete course "${recordName(m)}"`, details: ["Removes the course with its flashcard decks, quizzes and grades. Tasks stay."] };

@@ -9,9 +9,10 @@ import { bestScore, courseLabel, courseTasks, dueCards, studyOf } from "../utils
 import { gradingForAssistant } from "../utils/grades";
 import { cachedDocumentText } from "./studyDocuments";
 import { providerFetch } from "./providerTransport";
+import { fileForAssistant } from "./fileTools";
 import { hasInlineImages, hideNoteImages } from "../utils/noteImages";
 
-export type RecordType = "task" | "habit" | "journal" | "knowledge" | "tracker" | "event" | "course" | "document" | "deck" | "quiz" | "health" | "workout" | "workout_plan" | "progress_photo" | "nutrition_log" | "custom_food";
+export type RecordType = "task" | "habit" | "journal" | "knowledge" | "tracker" | "event" | "course" | "document" | "deck" | "quiz" | "health" | "workout" | "workout_plan" | "progress_photo" | "nutrition_log" | "custom_food" | "file";
 
 function trackerDate(item: TrackerItem): string | undefined {
   if (item.kind === "job_application" && typeof item.fields.appliedDate === "string") return item.fields.appliedDate;
@@ -134,6 +135,7 @@ export function recordProse(type: RecordType, d: any): string {
         `Per 100g: ${Math.round(n.calories || 0)} kcal · P ${n.proteinG || 0}g · C ${n.carbsG || 0}g · F ${n.fatG || 0}g${n.sodiumMg ? ` · Sodium ${Math.round(n.sodiumMg)}mg` : ""}`
       );
     }
+    case "file": return lines(`File (${d.kind}): ${d.title}`, d.kind === "page" ? plain(String(d.content).replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "")) : d.content);
     case "tracker": {
       const fields = Object.entries(d.fields || {}).filter(([, v]) => (typeof v === "string" && v.trim() && !/^https?:/i.test(v)) || typeof v === "number")
         .map(([k, v]) => `${k.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/_/g, " ")}: ${v}`);
@@ -257,6 +259,7 @@ export function records(state: BrainState, type?: RecordType, ctx?: RetrievalCon
     ...(want("progress_photo") ? state.progressPhotos || [] : []).map(data => ({ type: "progress_photo" as const, title: `${poseLabel(data.pose)} photo (${data.date})`, date: data.date, data, source: data as unknown })),
     ...(want("nutrition_log") ? state.nutritionLogs || [] : []).map(data => ({ type: "nutrition_log" as const, title: `${data.name} (${data.meal})`, date: data.date, data, source: data as unknown })),
     ...(want("custom_food") ? state.customFoods || [] : []).map(data => ({ type: "custom_food" as const, title: data.name, date: undefined, data, source: data as unknown })),
+    ...(want("file") ? state.studioFiles || [] : []).map(file => ({ type: "file" as const, title: file.title, date: file.updatedAt.slice(0, 10), data: fileForAssistant(file) as Record<string, unknown> & { id: string }, source: file as unknown })),
     ...(want("tracker") ? state.trackerItems || [] : []).map(data => ({
       type: "tracker" as const,
       title: data.title,
@@ -271,8 +274,8 @@ export function records(state: BrainState, type?: RecordType, ctx?: RetrievalCon
     const data = { ...r.data };
     return { ...r, id: r.data.id, data,
       // Computed only when read: a search needs the prose, a read needs the JSON, a list needs neither.
-      // Document text is read as prose after its metadata, not as one escaped JSON string.
-      get text() { return r.type === "document"
+      // Document and file text is read as prose after its metadata, not as one escaped JSON string.
+      get text() { return r.type === "document" || r.type === "file"
         ? `${JSON.stringify({ ...data, content: undefined })}\n\n${(data as { content?: string }).content ?? "[Text not loaded on this device.]"}`
         : JSON.stringify(data); },
       get index() { return recordProse(r.type, source); },

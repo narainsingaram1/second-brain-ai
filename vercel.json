@@ -7,13 +7,30 @@
   "cleanUrls": true,
   "rewrites": [
     {
-      "source": "/((?!api/).*)",
+      "source": "/((?!api/|studio-sandbox).*)",
       "destination": "/index.html"
     }
   ],
   "headers": [
     {
-      "source": "/(.*)",
+      "source": "/studio-sandbox(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "no-referrer"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "sandbox allow-scripts allow-pointer-lock"
+        }
+      ]
+    },
+    {
+      "source": "/((?!studio-sandbox).*)",
       "headers": [
         {
           "key": "X-Content-Type-Options",

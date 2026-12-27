@@ -14,6 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { AppliedAction, BrainState } from "../types";
+import { FileCard } from "./studio/FileCard";
 import { getRecordLocation, navigateToRecord } from "../utils/recordNavigation";
 
 const TYPE_ICONS: Record<string, LucideIcon> = {
@@ -69,12 +70,16 @@ const SHOWN_DETAILS = 3;
  * What the assistant changed, one row per record. Each row says where the record lives and opens it in
  * the app in one click; the app then offers a way straight back to the chat.
  */
-export function ActionPreviewCard({ actions, state }: { actions: AppliedAction[]; state?: BrainState | null }) {
+export function ActionPreviewCard({ actions: all, state }: { actions: AppliedAction[]; state?: BrainState | null }) {
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set());
-  if (!actions.length) return null;
+  if (!all.length) return null;
+  // A file gets a card of its own, one however many times it was changed in the turn.
+  const files = [...new Map(all.filter(a => a.type === "file").map(a => [a.id, a])).values()].map(a => all.find(b => b.id === a.id && b.action === "create_file" && !a.remove) || a);
+  const actions = all.filter(a => a.type !== "file");
 
-  return (
-    <ul className="action-list" aria-label="Changes made by assistant">
+  return <>
+    {files.map(a => <FileCard key={a.id} action={a} state={state} />)}
+    {actions.length > 0 && <ul className="action-list" aria-label="Changes made by assistant">
       {actions.map((action, index) => {
         const Icon = TYPE_ICONS[action.type] || FileText;
         const verb = actionVerb(action);
@@ -126,6 +131,6 @@ export function ActionPreviewCard({ actions, state }: { actions: AppliedAction[]
           </li>
         );
       })}
-    </ul>
-  );
+    </ul>}
+  </>;
 }

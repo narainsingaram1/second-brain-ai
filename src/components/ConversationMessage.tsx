@@ -31,6 +31,10 @@ import {
   splitInlineMathAndCode,
 } from "../utils/math";
 import { MarkdownView } from "./MarkdownView";
+import { ChartFigure } from "./studio/DocumentView";
+import { MermaidDiagram } from "./academic/StudyDiagram";
+import { parseChart } from "../utils/chartSpec";
+import "../studio.css";
 import { MathFormula } from "./MathFormula";
 import { InlineRecordReference, RecordPreview, SourceReferences } from "./SourceReferences";
 import { UsageMeta } from "./UsageMeta";
@@ -237,6 +241,8 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
   const cardsSetState = cards?.setState;
   const cardsChange = cards?.change;
   const renderFence = useCallback((language: string, code: string, complete: boolean, block: number) => {
+    if (language === "chart") { const chart = complete ? parseChart(code) : null; return chart ? <ChartFigure chart={chart} /> : complete ? undefined : null; }
+    if (language === "mermaid" && complete) return <MermaidDiagram code={code} />;
     if (language !== IRIS_UI_FENCE) return undefined;
     return (
       <IrisCard

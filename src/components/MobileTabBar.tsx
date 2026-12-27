@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Activity, BookOpen, Briefcase, CalendarDays, CheckSquare, ChevronRight, FileText, Flame, FolderOpen,
-  GraduationCap, HeartPulse, Moon, MoreHorizontal, Repeat, Settings2, Sun, UserRound, type LucideIcon,
+  GraduationCap, HeartPulse, Moon, MoreHorizontal, Repeat, Settings2, Shapes, Sun, UserRound, type LucideIcon,
 } from "lucide-react";
 import type { Workspace } from "../types";
 import { haptic } from "../utils/haptics";
@@ -25,6 +25,7 @@ const tabs: { id: string; label: string; Icon?: LucideIcon }[] = [
 ];
 
 const morePages: { id: string; label: string; Icon: LucideIcon; tint: string }[] = [
+  { id: "files", label: "Files", Icon: Shapes, tint: "#0a84ff" },
   { id: "events", label: "Events", Icon: CalendarDays, tint: "#ff453a" },
   { id: "routines", label: "Routines", Icon: Repeat, tint: "#30d158" },
   { id: "journal", label: "Journal", Icon: BookOpen, tint: "#ff9f0a" },

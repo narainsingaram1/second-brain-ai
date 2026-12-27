@@ -2,7 +2,7 @@ import { AIMessage, BrainState } from "../types";
 import { plainIrisUi, repairLeakedToolCalls } from "./irisUi";
 
 export type ChatSource = NonNullable<AIMessage["sources"]>[number];
-export const REFERENCE_TYPES = ["task", "habit", "journal", "knowledge", "event", "tracker", "course", "document", "deck", "quiz", "health", "workout", "workout_plan", "progress_photo", "nutrition_log", "custom_food"] as const;
+export const REFERENCE_TYPES = ["task", "habit", "journal", "knowledge", "event", "tracker", "course", "document", "deck", "quiz", "health", "workout", "workout_plan", "progress_photo", "nutrition_log", "custom_food", "file"] as const;
 export const REFERENCE_PATTERN = new RegExp(`\\[(${REFERENCE_TYPES.join("|")}):([^\\]\\n]+)\\]`, "g");
 export function findRecord(state: BrainState | null | undefined, type: string, id: string) {
   if (!state) return undefined;
@@ -23,6 +23,7 @@ export function findRecord(state: BrainState | null | undefined, type: string, i
     case "progress_photo": return state.progressPhotos?.find(r => r.id === id);
     case "nutrition_log": return state.nutritionLogs?.find(r => r.id === id);
     case "custom_food": return state.customFoods?.find(r => r.id === id);
+    case "file": return state.studioFiles?.find(r => r.id === id);
     default: return undefined;
   }
 }

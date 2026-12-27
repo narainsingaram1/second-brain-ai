@@ -1,10 +1,13 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { AgentStep } from "../types";
+import type { FileDraft } from "../utils/fileDraft";
 
 export interface LiveReply {
   draft: { id: string; content: string } | null;
   activity: AgentStep[];
   progress: string;
+  /** A file the assistant is writing right now. */
+  file?: FileDraft | null;
 }
 
 const EMPTY_REPLY: LiveReply = { draft: null, activity: [], progress: "" };

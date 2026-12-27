@@ -5,6 +5,7 @@ import { LINKABLE_TYPES, resolveWikiTarget, type LinkTargetType } from "../utils
 import { extractSelectionTextWithMath, isEscaped, matchBlockMathAtStart, splitInlineMathAndCode } from "../utils/math";
 import { HighlightedCode } from "./HighlightedCode";
 import { MathFormula } from "./MathFormula";
+import { StudioImage } from "./studio/DocumentView";
 import type { BrainState } from "../types";
 
 interface MarkdownViewProps {
@@ -41,6 +42,7 @@ type MarkdownBlock =
   | { kind: "task"; key: string; lineNum: number; checked: boolean; tokens: InlineToken[] }
   | { kind: "bullet"; key: string; tokens: InlineToken[] }
   | { kind: "numbered"; key: string; number: string; tokens: InlineToken[] }
+  | { kind: "image"; key: string; src: string; alt: string }
   | { kind: "paragraph"; key: string; tokens: InlineToken[] };
 
 const INLINE_REGEX = new RegExp(
@@ -292,6 +294,9 @@ export function parseMarkdownBlocks(content: string, cache?: { prefix?: Markdown
       }
     }
 
+    // Only images the app stored itself: a picture from the web would tell its server that it was looked at.
+    const image = /^!\[([^\]]*)\]\((synapse-img:[a-f0-9]{32}\.\w+)\)$/.exec(trimmed);
+    if (image) { blocks.push({ kind: "image", key: `image-${lineIndex}`, alt: image[1], src: image[2] }); continue; }
     if (!trimmed) { blocks.push({ kind: "empty", key: `empty-${lineIndex}` }); continue; }
     if (trimmed === "---" || trimmed === "***" || trimmed === "___") { blocks.push({ kind: "hr", key: `hr-${lineIndex}` }); continue; }
     if (line.startsWith("# ")) { blocks.push({ kind: "heading", key: `h1-${lineIndex}`, level: 1, tokens: tokenizeInline(line.slice(2)) }); continue; }
@@ -498,6 +503,8 @@ const MarkdownViewInner: React.FC<MarkdownViewProps> = ({
             </table>
           </div>
         );
+      case "image":
+        return <figure key={block.key} className="markdown-image"><StudioImage src={block.src} alt={block.alt} />{block.alt && <figcaption>{block.alt}</figcaption>}</figure>;
       case "empty":
         return (<div key={block.key} className="h-2.5" />);
       case "hr":

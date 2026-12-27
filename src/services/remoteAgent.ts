@@ -6,6 +6,7 @@ import { apiFetch } from "./serverApi";
 import { providerBase } from "./providerTransport";
 import type { PreparedImage } from "../utils/imageInput";
 import type { Viewing } from "../utils/viewing";
+import { draftReader, type DraftEvent, type FileDraft } from "../utils/fileDraft";
 
 export interface RemoteTurn {
   message: AIMessage;
@@ -31,6 +32,8 @@ export interface RemoteHandlers {
   onProgress: (message: string) => void;
   onText: (text: string) => void;
   onStep?: (step: AgentStep) => void;
+  /** A file as it is being written on the server. */
+  onDraft?: (draft: FileDraft | null) => void;
   /** Something to open or switch on the user's screen. */
   onApp?: (command: AppCommand) => void;
   /** A change the server saved: records with their new revisions, plus any changed preferences. */
@@ -68,10 +71,12 @@ export async function runRemoteTurn(turn: RemoteTurn, handlers: RemoteHandlers):
     const error = await response.json().catch(() => ({}));
     throw new Error(error?.error || `The assistant is unavailable (HTTP ${response.status}).`);
   }
+  const drafts = draftReader();
   for await (const event of readEvents(response.body)) {
     if (event.type === "progress") handlers.onProgress(event.message);
     else if (event.type === "text") handlers.onText(event.text);
     else if (event.type === "step") handlers.onStep?.(event.step);
+    else if (event.type === "draft") handlers.onDraft?.(drafts(event as DraftEvent));
     else if (event.type === "app") handlers.onApp?.(event.command);
     else if (event.type === "saved") handlers.onSaved(event.records, event.preferences, event.action, event.entityType, event.title);
     else if (event.type === "approval") handlers.onApproval?.(event.action);

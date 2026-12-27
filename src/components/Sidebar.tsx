@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CheckSquare, ChevronRight, FileText, FolderOpen, Layers, MessageCircle, PanelLeftClose, PanelLeftOpen, Plus, Settings2, X } from "lucide-react";
+import { CheckSquare, ChevronRight, FileText, FolderOpen, Layers, MessageCircle, PanelLeftClose, PanelLeftOpen, Plus, Shapes, Settings2, X } from "lucide-react";
 import type { Workspace } from "../types";
 import { PageBrowser } from "./PageBrowser";
 
@@ -22,6 +22,7 @@ interface SidebarProps {
 const shortcuts = [
   { id: "tasks", label: "Tasks", Icon: CheckSquare },
   { id: "knowledge", label: "Notes", Icon: FileText },
+  { id: "files", label: "Files", Icon: Shapes },
   { id: "workspaces", label: "Workspaces", Icon: FolderOpen },
 ];
 

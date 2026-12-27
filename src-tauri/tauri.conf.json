@@ -31,7 +31,7 @@
         "media-src": "'self' data: blob:",
         "connect-src": "'self' ipc: http://ipc.localhost https: wss: http://localhost:* http://127.0.0.1:*",
         "worker-src": "'self' blob:",
-        "frame-src": "'none'",
+        "frame-src": "https://iris-second-brain.narainsingaram7.workers.dev",
         "object-src": "'none'",
         "base-uri": "'self'",
         "form-action": "'self'"

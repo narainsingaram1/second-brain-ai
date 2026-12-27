@@ -27,6 +27,8 @@ import type { UserAnswers, UserQuestionRequest } from "../services/askUser";
 import type { ActivityToast } from "../services/toolRouter";
 import { APP_COMMAND_EVENT, type AppCommand } from "../services/appControl";
 import type { Viewing } from "../utils/viewing";
+import type { FileDraft } from "../utils/fileDraft";
+import { openSavedFile } from "../utils/studioPanel";
 import { hasNativeApproval, nativeConfirm, withdrawNative } from "../services/nativeApproval";
 
 type BrowserAnswer = boolean | "deny_site";
@@ -519,6 +521,12 @@ export function useBrainConversation(
       activityChanged = true;
       queueReplyUpdate();
     };
+    /** A file as it is written, shown beside the chat until the saved one takes its place. */
+    const onDraft = (file: FileDraft | null) => { if (isCurrent() && live()) liveReplies.update(runId, { file }); };
+    const fileSaved = (id: string) => {
+      onDraft(null);
+      if (currentOpenId() === runId && !voiceSession.current) openSavedFile(id);
+    };
     const onText = (text: string) => {
       options.onText?.(text);
       if (!isCurrent() || text === streamedText) return;
@@ -668,7 +676,10 @@ export function useBrainConversation(
     // Saved logins (macOS app): the assistant can see which sites have one, never a password.
     const vaultMod = hasNativeApproval() ? await import("../services/vaultAgent") : null;
     const vault = !!(vaultMod && vaultMod.needsVault(prompt));
-    const remoteMod = !browser && !desktop && !vault && isServerHeldKey(initial.openRouterKey) && usesRecordStorage()
+    // Python runs on this device, so a turn that may need it does too.
+    const codeMod = options.externalTools || options.voice || options.liveCall ? null : await import("../services/codeTool");
+    const runsCode = !!codeMod?.needsCode(prompt, initial.chatHistory, user);
+    const remoteMod = !browser && !desktop && !vault && !runsCode && isServerHeldKey(initial.openRouterKey) && usesRecordStorage()
       ? await import("../services/remoteAgent")
       : null;
     const runsOnServer = async () => !!(remoteMod && (await serverFeatures()).agent
@@ -682,6 +693,7 @@ export function useBrainConversation(
         signal,
         onText,
         onStep,
+        onDraft,
         onApp: command => { moveApp(command); },
         onProgress: message => { if (isCurrent() && live()) liveReplies.update(runId, { progress: message }); options.onProgress?.(message); },
         onSaved: (records, preferences, action, entityType, title) => {
@@ -694,6 +706,8 @@ export function useBrainConversation(
             entityType: entityType as AuditLogEntry["entityType"], entityTitle: title, canUndo: true };
           publish({ ...next, auditLog: [audit, ...(next.auditLog || [])].slice(0, 100) });
           saved++;
+          const file = records.find(r => r.collection === "studioFiles" && r.data);
+          if (file) fileSaved(file.id);
         },
         });
       } catch (error) {
@@ -775,6 +789,8 @@ export function useBrainConversation(
             browser && router && browserAgentMod && local.filesMod ? router.wrap(browserAgentMod.browserToolset(browser, { confirm: router.confirm, files: local.filesMod.browserFiles(() => latest.current, () => user) })) : undefined,
             desktop && router && desktopMod ? router.wrap(desktopMod.desktopToolset()) : undefined,
             vault && vaultMod ? vaultMod.vaultToolset() : undefined,
+            codeMod?.codeToolset({ state: () => latest.current || initial, messages: () => [...initial.chatHistory, user] },
+              message => { if (isCurrent() && live()) liveReplies.update(runId, { progress: message }); }, storeNoteImage),
             local.googleTools),
           ...(browser || desktop ? { budget: BROWSER_BUDGET } : {}),
           // Turns that run here can ask the user live; Telegram and server turns ask in the reply instead.
@@ -791,6 +807,7 @@ export function useBrainConversation(
           },
           onText,
           onStep,
+          onDraft,
           onProgress: (message) => {
             if (isCurrent() && live()) liveReplies.update(runId, { progress: message });
             options.onProgress?.(message);
@@ -841,6 +858,8 @@ export function useBrainConversation(
                 let shown = saved;
                 try { shown = apply(latest.current!); } catch { /* Saved state is still correct. */ }
                 publish(shown);
+                const file = mutations.find(m => m.type === "file" && !m.remove);
+                if (file) fileSaved(file.record.id);
               },
             );
           },
@@ -895,6 +914,7 @@ export function useBrainConversation(
                   };
                 } catch { /* Saved state is still correct. */ }
                 publish(shown);
+                if (mutation.type === "file" && !mutation.remove) fileSaved(mutation.record.id);
               },
             );
           },

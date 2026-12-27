@@ -819,7 +819,7 @@ const KG_PER_LB = .45359237;
 const fromUnit = (value, unit) => unit === "lb" ? value * KG_PER_LB : value;
 const DATE$2 = /^\d{4}-\d{2}-\d{2}$/;
 const num = (v, lo, hi, digits = 3) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v * 10 ** digits) / 10 ** digits : void 0;
-const text = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : void 0;
+const text$1 = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : void 0;
 const SET_KINDS = [
 	"warmup",
 	"working",
@@ -843,31 +843,31 @@ function normalizeSet(value) {
 function normalizeWorkoutExercise(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const e = value;
-	const name = text(e.name, 80), exerciseId = text(e.exerciseId, 120);
+	const name = text$1(e.name, 80), exerciseId = text$1(e.exerciseId, 120);
 	if (!name || !exerciseId) return void 0;
 	const out = {
-		id: text(e.id, 80) || crypto.randomUUID(),
+		id: text$1(e.id, 80) || crypto.randomUUID(),
 		exerciseId,
 		name,
 		sets: (Array.isArray(e.sets) ? e.sets : []).slice(0, 50).map(normalizeSet).filter((s) => !!s)
 	};
-	const note = text(e.note, 1e3);
+	const note = text$1(e.note, 1e3);
 	if (note) out.note = note;
 	return out;
 }
 function normalizeWorkout(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const w = value;
-	const id = text(w.id, 200), date = typeof w.date === "string" && DATE$2.test(w.date) ? w.date : void 0;
+	const id = text$1(w.id, 200), date = typeof w.date === "string" && DATE$2.test(w.date) ? w.date : void 0;
 	if (!id || !date) return void 0;
 	const now = (/* @__PURE__ */ new Date()).toISOString();
 	const out = {
 		id,
 		date,
-		name: text(w.name, 120) || "Workout",
+		name: text$1(w.name, 120) || "Workout",
 		exercises: (Array.isArray(w.exercises) ? w.exercises : []).slice(0, 60).map(normalizeWorkoutExercise).filter((e) => !!e),
-		createdAt: text(w.createdAt, 40) || now,
-		updatedAt: text(w.updatedAt, 40) || now
+		createdAt: text$1(w.createdAt, 40) || now,
+		updatedAt: text$1(w.updatedAt, 40) || now
 	};
 	for (const key of [
 		"planId",
@@ -875,10 +875,10 @@ function normalizeWorkout(value) {
 		"startedAt",
 		"finishedAt"
 	]) {
-		const v = text(w[key], 200);
+		const v = text$1(w[key], 200);
 		if (v) out[key] = v;
 	}
-	const duration = num(w.durationMin, 0, 1440, 0), note = text(w.note, 4e3);
+	const duration = num(w.durationMin, 0, 1440, 0), note = text$1(w.note, 4e3);
 	if (duration !== void 0) out.durationMin = duration;
 	if (note) out.note = note;
 	return out;
@@ -886,16 +886,16 @@ function normalizeWorkout(value) {
 function normalizePlanExercise(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const e = value;
-	const name = text(e.name, 80), exerciseId = text(e.exerciseId, 120);
+	const name = text$1(e.name, 80), exerciseId = text$1(e.exerciseId, 120);
 	if (!name || !exerciseId) return void 0;
 	const out = {
-		id: text(e.id, 80) || crypto.randomUUID(),
+		id: text$1(e.id, 80) || crypto.randomUUID(),
 		exerciseId,
 		name,
 		sets: num(e.sets, 1, 20, 0) ?? 3,
-		reps: text(e.reps, 20) || "8-12"
+		reps: text$1(e.reps, 20) || "8-12"
 	};
-	const rest = num(e.restSec, 0, 1800, 0), note = text(e.note, 500);
+	const rest = num(e.restSec, 0, 1800, 0), note = text$1(e.note, 500);
 	if (rest !== void 0) out.restSec = rest;
 	if (note) out.note = note;
 	return out;
@@ -903,10 +903,10 @@ function normalizePlanExercise(value) {
 function normalizePlanDay(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const d = value;
-	const name = text(d.name, 60);
+	const name = text$1(d.name, 60);
 	if (!name) return void 0;
 	const out = {
-		id: text(d.id, 80) || crypto.randomUUID(),
+		id: text$1(d.id, 80) || crypto.randomUUID(),
 		name,
 		exercises: (Array.isArray(d.exercises) ? d.exercises : []).slice(0, 30).map(normalizePlanExercise).filter((e) => !!e)
 	};
@@ -919,7 +919,7 @@ function normalizePlanDay(value) {
 function normalizeWorkoutPlan(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const p = value;
-	const id = text(p.id, 200), name = text(p.name, 80);
+	const id = text$1(p.id, 200), name = text$1(p.name, 80);
 	if (!id || !name) return void 0;
 	const now = (/* @__PURE__ */ new Date()).toISOString();
 	const out = {
@@ -927,10 +927,10 @@ function normalizeWorkoutPlan(value) {
 		name,
 		active: p.active === true,
 		days: (Array.isArray(p.days) ? p.days : []).slice(0, 14).map(normalizePlanDay).filter((d) => !!d),
-		createdAt: text(p.createdAt, 40) || now,
-		updatedAt: text(p.updatedAt, 40) || now
+		createdAt: text$1(p.createdAt, 40) || now,
+		updatedAt: text$1(p.updatedAt, 40) || now
 	};
-	const description = text(p.description, 1e3);
+	const description = text$1(p.description, 1e3);
 	if (description) out.description = description;
 	return out;
 }
@@ -2590,6 +2590,498 @@ function getSupabase() {
 		detectSessionInUrl: true
 	} });
 	return client;
+}
+// src/utils/sheet.ts
+const SHEET_LINE = /^===\s*(.+?)\s*===\s*$/;
+const MAX_ROWS = 5e3;
+/** CSV with quoted fields. A quoted field may hold commas, quotes ("") and line breaks. */
+function parseCsv(text) {
+	const rows = [];
+	let row = [], cell = "", quoted = false, started = false;
+	const endCell = () => {
+		row.push(started ? cell : cell.trim());
+		cell = "";
+		started = false;
+	};
+	for (let i = 0; i < text.length; i++) {
+		const c = text[i];
+		if (quoted) {
+			if (c === "\"" && text[i + 1] === "\"") {
+				cell += "\"";
+				i++;
+			} else if (c === "\"") quoted = false;
+			else cell += c;
+		} else if (c === "\"" && !cell.trim()) {
+			quoted = true;
+			started = true;
+			cell = "";
+		} else if (c === "(" && cell.trimStart().startsWith("=")) {
+			let depth = 0, inString = false;
+			for (; i < text.length && text[i] !== "\n"; i++) {
+				cell += text[i];
+				if (text[i] === "\"") inString = !inString;
+				else if (!inString && text[i] === "(") depth++;
+				else if (!inString && text[i] === ")" && --depth === 0) break;
+			}
+			if (text[i] === "\n") i--;
+		} else if (c === ",") endCell();
+		else if (c === "\n") {
+			endCell();
+			rows.push(row);
+			row = [];
+		} else if (c !== "\r") cell += c;
+	}
+	if (cell || row.length || started) {
+		endCell();
+		rows.push(row);
+	}
+	return rows;
+}
+const csvCell = (value) => /[",\n\r]|^\s|\s$/.test(value) || SHEET_LINE.test(value) ? `"${value.replace(/"/g, "\"\"")}"` : value;
+const toCsv = (rows) => rows.map((r) => r.map(csvCell).join(",")).join("\n");
+function trimSheet(rows) {
+	let last = rows.length;
+	while (last && rows[last - 1].every((c) => !c)) last--;
+	return rows.slice(0, Math.min(last, MAX_ROWS)).map((r) => {
+		let n = Math.min(r.length, 100);
+		while (n && !r[n - 1]) n--;
+		return r.slice(0, n);
+	});
+}
+function parseSheets(content) {
+	const sheets = [];
+	for (const line of content.split("\n")) {
+		const heading = SHEET_LINE.exec(line);
+		if (heading) sheets.push({
+			name: heading[1].slice(0, 31),
+			lines: []
+		});
+		else if (sheets.length) sheets[sheets.length - 1].lines.push(line);
+		else if (line.trim()) sheets.push({
+			name: "Sheet1",
+			lines: [line]
+		});
+	}
+	if (!sheets.length) return [{
+		name: "Sheet1",
+		rows: []
+	}];
+	const used = /* @__PURE__ */ new Set();
+	return sheets.map(({ name, lines }) => {
+		let unique = name;
+		for (let n = 2; used.has(unique.toLowerCase()); n++) unique = `${name.slice(0, 28)} ${n}`;
+		used.add(unique.toLowerCase());
+		return {
+			name: unique,
+			rows: trimSheet(parseCsv(lines.join("\n")))
+		};
+	});
+}
+const serializeSheets = (sheets) => sheets.length === 1 && sheets[0].name === "Sheet1" ? toCsv(sheets[0].rows) : sheets.map((s) => `=== ${s.name} ===\n${toCsv(s.rows)}`).join("\n\n");
+const columnIndex = (name) => [...name.toUpperCase()].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1;
+const CELL = /^\$?([A-Za-z]{1,3})\$?([1-9]\d{0,5})$/;
+function parseCell(ref) {
+	const m = CELL.exec(ref.trim());
+	return m ? {
+		row: Number(m[2]) - 1,
+		column: columnIndex(m[1])
+	} : null;
+}
+/** Sets cells by address ("B4" or "Budget!B4"). An empty value clears the cell. */
+function editSheetCells(content, cells) {
+	const sheets = parseSheets(content);
+	for (const { cell, value } of cells) {
+		const at = cell.lastIndexOf("!"), name = at < 0 ? "" : cell.slice(0, at).replace(/^'|'$/g, "");
+		const sheet = name ? sheets.find((s) => s.name.toLowerCase() === name.toLowerCase()) : sheets[0];
+		if (!sheet) throw new Error(`There is no sheet called "${name}". The sheets are: ${sheets.map((s) => s.name).join(", ")}.`);
+		const target = parseCell(at < 0 ? cell : cell.slice(at + 1));
+		if (!target) throw new Error(`"${cell}" is not a cell. Use an address like B4 or Budget!B4.`);
+		if (target.row >= 5e3 || target.column >= 100) throw new Error(`"${cell}" is outside the sheet (${MAX_ROWS} rows by 100 columns).`);
+		while (sheet.rows.length <= target.row) sheet.rows.push([]);
+		const row = sheet.rows[target.row];
+		while (row.length <= target.column) row.push("");
+		row[target.column] = value;
+	}
+	return serializeSheets(sheets.map((s) => ({
+		...s,
+		rows: trimSheet(s.rows)
+	})));
+}
+// src/utils/studioFiles.ts
+/**
+* Files Iris makes with the user: documents, spreadsheets, slide decks, interactive pages and code. Every kind is
+* stored as plain text (Markdown, CSV, HTML…), so a file can be searched, edited a phrase at a time, compared and
+* restored the same way whatever it is. Word, Excel, PowerPoint and PDF copies are made from that text on download.
+* Pure: no I/O, shared by the app and the server.
+*/
+const FILE_KINDS = [
+	"document",
+	"sheet",
+	"slides",
+	"page",
+	"code"
+];
+const MAX_RECORD_BYTES = 48e4;
+/** The user's own typing makes one version per sitting, not one per pause. */
+const OWN_VERSION_GAP_MS = 6e5;
+const encoder$2 = new TextEncoder();
+/** Size as stored: JSON, so quotes and newlines count twice. */
+const storedBytes = (value) => encoder$2.encode(JSON.stringify(value)).length;
+function cleanFileTitle(value) {
+	return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 160) : "";
+}
+function checkFileContent(content) {
+	if (storedBytes(content) > 28e4) throw new Error("That file is too long to save. Split it into two files.");
+	return content;
+}
+/** Drops the oldest versions until the record fits. */
+function fitVersions(file) {
+	let versions = (file.versions || []).slice(-20);
+	const { versions: _, ...bare } = file;
+	let room = MAX_RECORD_BYTES - storedBytes(bare);
+	const kept = [];
+	for (const version of [...versions].reverse()) {
+		room -= storedBytes(version) + 1;
+		if (room < 0) break;
+		kept.unshift(version);
+	}
+	versions = kept;
+	return versions.length ? {
+		...bare,
+		versions
+	} : bare;
+}
+/** The file with a change made, keeping what it replaced as a version that can be brought back. */
+function changeFile(file, change, by, note, now = /* @__PURE__ */ new Date()) {
+	const content = change.content !== void 0 ? checkFileContent(change.content) : file.content;
+	const next = {
+		...file,
+		title: cleanFileTitle(change.title) || file.title,
+		content,
+		updatedAt: now.toISOString(),
+		updatedBy: by,
+		...change.language !== void 0 ? { language: change.language } : {},
+		...change.theme !== void 0 ? { theme: change.theme } : {}
+	};
+	if (content === file.content) return next;
+	const lastAt = Date.parse(file.versions?.at(-1)?.at || file.createdAt);
+	if (!note && by === "you" && file.updatedBy === "you" && now.getTime() - lastAt < OWN_VERSION_GAP_MS && !!file.versions?.length || !file.content.trim()) return fitVersions(next);
+	return fitVersions({
+		...next,
+		versions: [...file.versions || [], {
+			at: now.toISOString(),
+			by: file.updatedBy || "iris",
+			title: file.title,
+			content: file.content,
+			...note ? { note: note.slice(0, 160) } : {}
+		}]
+	});
+}
+/** Exact replacements, in order. Each must match once, so an edit can't land in the wrong place. */
+function applyTextEdits(content, edits) {
+	return edits.reduce((text, { find, replace, all }, i) => {
+		const label = edits.length > 1 ? `Edit ${i + 1}: ` : "";
+		if (!find) throw new Error(`${label}find can't be empty.`);
+		const count = text.split(find).length - 1;
+		if (!count) throw new Error(`${label}"${find.slice(0, 80)}" is not in the file. Copy the text exactly as it is stored (read_record shows it), including punctuation and line breaks.`);
+		if (count > 1 && !all) throw new Error(`${label}"${find.slice(0, 80)}" appears ${count} times. Include more of the text around it, or set all to change every one.`);
+		return all ? text.split(find).join(replace) : text.replace(find, () => replace);
+	}, content);
+}
+new Set(FILE_KINDS);
+// src/utils/chartSpec.ts
+/** Colorblind-checked, in a fixed order; a series keeps its color whatever else is shown. */
+const CHART_COLORS = {
+	light: [
+		"#257de0",
+		"#f47230",
+		"#00b894",
+		"#f2a600",
+		"#ee7fac",
+		"#008a17",
+		"#6a4ce2",
+		"#ec4647"
+	],
+	dark: [
+		"#338ced",
+		"#e76624",
+		"#00a888",
+		"#d28e05",
+		"#e24d8b",
+		"#0aac23",
+		"#9887ef",
+		"#eb6263"
+	]
+};
+CHART_COLORS.light, CHART_COLORS.dark;
+// src/utils/slides.ts
+const DECK_THEMES = {
+	paper: {
+		name: "Paper",
+		background: "#FBFAF7",
+		ink: "#1D1B18",
+		muted: "#6B665E",
+		accent: "#1F5F4A",
+		onAccent: "#FFFFFF",
+		line: "#DDD8CE",
+		panel: "#F1EEE7",
+		heading: "Georgia",
+		body: "Calibri",
+		dark: false
+	},
+	plain: {
+		name: "Plain",
+		background: "#FFFFFF",
+		ink: "#16181D",
+		muted: "#5F6673",
+		accent: "#1C5BD9",
+		onAccent: "#FFFFFF",
+		line: "#DEE2E9",
+		panel: "#F3F5F9",
+		heading: "Arial",
+		body: "Arial",
+		dark: false
+	},
+	night: {
+		name: "Night",
+		background: "#14171C",
+		ink: "#F2F3F5",
+		muted: "#A3A9B5",
+		accent: "#F2B84B",
+		onAccent: "#1A1710",
+		line: "#333944",
+		panel: "#1F242C",
+		heading: "Arial",
+		body: "Arial",
+		dark: true
+	},
+	brick: {
+		name: "Brick",
+		background: "#FFF8F3",
+		ink: "#2B1A14",
+		muted: "#7A6156",
+		accent: "#B3401F",
+		onAccent: "#FFFFFF",
+		line: "#EBD9CE",
+		panel: "#F9EBE1",
+		heading: "Trebuchet MS",
+		body: "Trebuchet MS",
+		dark: false
+	}
+};
+// src/services/runOutputs.ts
+const outputs = /* @__PURE__ */ new Map();
+function runOutput(key) {
+	const text = outputs.get(String(key));
+	if (text === void 0) throw new Error(`"${key}" is not a file from a run_code call in this visit. Run the code again, or write the content yourself.`);
+	return text;
+}
+// src/services/fileTools.ts
+/**
+* How the assistant makes and changes files (documents, spreadsheets, slides, interactive pages, code). A file is plain
+* text, so it writes the file itself; Word, Excel, PowerPoint and PDF copies are made on the user's device.
+*/
+const text = (description) => ({
+	type: "string",
+	description
+});
+const content = "The whole file as text. document: Markdown (headings, lists, tables, > quotes, $math$, ```mermaid diagrams, ```chart blocks, images). sheet: CSV, a cell starting with = is a formula, each sheet under its own \"=== Name ===\" line. slides: Markdown slides separated by a line of ---. page: one complete HTML document with its CSS and JavaScript inline. code: the source, nothing around it.";
+const FILE_TOOLS = [
+	{
+		type: "function",
+		function: {
+			name: "create_file",
+			description: "Make a file the user can read, edit and download: a document (Word, PDF), spreadsheet (Excel, CSV), slide deck (PowerPoint, PDF), interactive page (a working tool, simulation, game or visual) or code. It opens beside the chat and appears as you write it. Use it whenever they ask for something they'd keep, hand in, send, present or reuse, or for writing longer than a screen. Not for ordinary answers, and not for their notes (create_note). Put kind and title before content.",
+			parameters: {
+				type: "object",
+				additionalProperties: false,
+				required: ["kind", "title"],
+				properties: {
+					kind: {
+						type: "string",
+						enum: [...FILE_KINDS]
+					},
+					title: text("Short and specific, without a file extension."),
+					language: text("code only: the language, e.g. python."),
+					theme: {
+						type: "string",
+						enum: Object.keys(DECK_THEMES),
+						description: "slides only. paper (warm, serif headings), plain (white, blue), night (dark), brick (warm red)."
+					},
+					content: text(content),
+					fromOutput: text("Instead of content: a text or CSV file your run_code call wrote, by the fromOutput value it returned. Use it for data you computed rather than typing it out again.")
+				}
+			}
+		}
+	},
+	{
+		type: "function",
+		function: {
+			name: "update_file",
+			description: "Change a file made with create_file. For part of it, use edits (exact find and replace) or, in a spreadsheet, cells; both are faster and safer than sending it all again. Send content only to rewrite most of it. The earlier version is kept and can be brought back. Read the file first unless its current text is in this conversation.",
+			parameters: {
+				type: "object",
+				additionalProperties: false,
+				required: ["fileId"],
+				properties: {
+					fileId: text("ID of the file."),
+					edits: {
+						type: "array",
+						minItems: 1,
+						maxItems: 60,
+						description: "Replacements made in order. find must be copied exactly from the file and match one place.",
+						items: {
+							type: "object",
+							additionalProperties: false,
+							required: ["find", "replace"],
+							properties: {
+								find: { type: "string" },
+								replace: { type: "string" },
+								all: {
+									type: "boolean",
+									description: "Replace every match."
+								}
+							}
+						}
+					},
+					cells: {
+						type: "array",
+						minItems: 1,
+						maxItems: 400,
+						description: "Spreadsheets: cells to set. An empty value clears one.",
+						items: {
+							type: "object",
+							additionalProperties: false,
+							required: ["cell", "value"],
+							properties: {
+								cell: text("B4, or Budget!B4 when there are several sheets."),
+								value: text("Text, a number, or a formula starting with =.")
+							}
+						}
+					},
+					append: text("Text added at the end: another section, more slides (starting with ---) or more rows."),
+					newTitle: { type: "string" },
+					language: { type: "string" },
+					theme: {
+						type: "string",
+						enum: Object.keys(DECK_THEMES)
+					},
+					restoreVersion: {
+						type: "integer",
+						minimum: 1,
+						description: "Bring back an earlier version by its number from read_record."
+					},
+					note: text("What changed, in a few words, for the version history."),
+					content: text(`Only for a full rewrite. ${content}`),
+					fromOutput: text("Replace the content with a file your run_code call wrote.")
+				}
+			}
+		}
+	},
+	{
+		type: "function",
+		function: {
+			name: "delete_file",
+			description: "Delete a file made with create_file. Only when the user explicitly asks.",
+			parameters: {
+				type: "object",
+				additionalProperties: false,
+				required: ["fileId"],
+				properties: { fileId: text("ID of the file.") }
+			}
+		}
+	}
+];
+const isFileTool = (name) => name === "create_file" || name === "update_file" || name === "delete_file";
+/** Models sometimes wrap a file in the fence they'd use in chat. */
+function unwrap(value, kind) {
+	const m = kind === "document" ? /^\s*```(?:markdown|md)\s*\n([\s\S]*?)\n```\s*$/.exec(value) : /^\s*```[\w+#-]*\s*\n([\s\S]*?)\n```\s*$/.exec(value);
+	return m ? m[1] : value;
+}
+function checkTheme(theme) {
+	if (theme !== void 0 && !Object.hasOwn(DECK_THEMES, String(theme))) throw new Error(`theme must be one of ${Object.keys(DECK_THEMES).join(", ")}.`);
+}
+function prepareFileMutation(name, args, state) {
+	const files = state.studioFiles || [];
+	if (name === "create_file") {
+		const title = cleanFileTitle(args.title), kind = args.kind;
+		if (!title) throw new Error("Give the file a title.");
+		if (!FILE_KINDS.includes(kind)) throw new Error(`kind must be one of ${FILE_KINDS.join(", ")}.`);
+		checkTheme(args.theme);
+		const body = args.fromOutput ? runOutput(args.fromOutput) : typeof args.content === "string" ? unwrap(args.content, kind) : "";
+		if (!body.trim()) throw new Error("Write the file's content (or give fromOutput).");
+		const now = (/* @__PURE__ */ new Date()).toISOString();
+		return {
+			type: "file",
+			action: name,
+			record: {
+				id: crypto.randomUUID(),
+				title,
+				kind,
+				content: checkFileContent(body),
+				createdAt: now,
+				updatedAt: now,
+				updatedBy: "iris",
+				...kind === "code" && args.language ? { language: String(args.language).slice(0, 40) } : {},
+				...kind === "slides" && args.theme ? { theme: args.theme } : {}
+			}
+		};
+	}
+	const existing = files.find((f) => f.id === args.fileId);
+	if (!existing) throw new Error(`There is no file with the ID ${args.fileId}. Use an exact ID from a tool result or search_records with type file.`);
+	if (name === "delete_file") return {
+		type: "file",
+		action: name,
+		expected: existing,
+		record: existing,
+		remove: true
+	};
+	if (name !== "update_file") throw new Error(`Unknown mutation ${name}`);
+	checkTheme(args.theme);
+	const whole = [
+		args.content !== void 0,
+		!!args.fromOutput,
+		args.restoreVersion !== void 0
+	].filter(Boolean).length;
+	if (whole > 1 || whole && (args.edits || args.cells || args.append !== void 0)) throw new Error("Change the content one way at a time: content, fromOutput, restoreVersion, or edits, cells and append.");
+	const change = {};
+	let note = args.note;
+	if (args.restoreVersion !== void 0) {
+		const version = existing.versions?.[args.restoreVersion - 1];
+		if (!version) throw new Error(`There is no version ${args.restoreVersion}. The file has ${existing.versions?.length || 0} earlier versions.`);
+		change.content = version.content;
+		change.title = version.title;
+		note ||= `Went back to version ${args.restoreVersion}`;
+	} else if (args.fromOutput) change.content = runOutput(args.fromOutput);
+	else if (args.content !== void 0) change.content = unwrap(args.content, existing.kind);
+	else {
+		let next = existing.content;
+		if (args.edits) next = applyTextEdits(next, args.edits);
+		if (args.cells) {
+			if (existing.kind !== "sheet") throw new Error("cells only works on spreadsheets. Use edits.");
+			next = editSheetCells(next, args.cells);
+		}
+		if (args.append) next = `${next.replace(/\s+$/, "")}${existing.kind === "sheet" || existing.kind === "code" ? "\n" : "\n\n"}${args.append}`;
+		if (next !== existing.content) change.content = next;
+		else if (args.edits || args.cells || args.append) throw new Error("Those edits leave the file as it is.");
+	}
+	if (change.content !== void 0 && !change.content.trim()) throw new Error("A file can't be left empty. Use delete_file to remove it.");
+	if (args.newTitle !== void 0) {
+		change.title = cleanFileTitle(args.newTitle);
+		if (!change.title) throw new Error("newTitle can't be empty.");
+	}
+	if (args.language !== void 0) change.language = String(args.language).slice(0, 40);
+	if (args.theme !== void 0) {
+		if (existing.kind !== "slides") throw new Error("Only slides have a theme.");
+		change.theme = args.theme;
+	}
+	if (!Object.keys(change).length) throw new Error("Say what to change: edits, cells, append, content, newTitle, theme or restoreVersion.");
+	return {
+		type: "file",
+		action: name,
+		expected: existing,
+		record: changeFile(existing, change, "iris", note)
+	};
 }
 // src/utils/noteImages.ts
 /**
@@ -26542,7 +27034,8 @@ const MUTATION_TOOLS = [
 	...EDIT_TOOLS,
 	...PLAN_TOOLS,
 	...STUDY_TOOLS,
-	...MANAGE_TOOLS
+	...MANAGE_TOOLS,
+	...FILE_TOOLS
 ];
 const recordTypes = [
 	"task",
@@ -26560,7 +27053,8 @@ const recordTypes = [
 	"workout_plan",
 	"progress_photo",
 	"nutrition_log",
-	"custom_food"
+	"custom_food",
+	"file"
 ];
 const str = { type: "string" };
 const date$1 = {
@@ -26807,6 +27301,7 @@ const RESTORED_TYPES = {
 	routines: "routine",
 	workouts: "workout",
 	workoutPlans: "workout_plan",
+	studioFiles: "file",
 	"study.courses": "course",
 	"study.decks": "deck",
 	"study.quizzes": "quiz"
@@ -26880,7 +27375,8 @@ const MUTATION_COLLECTIONS = {
 	workout_plan: "workoutPlans",
 	progress_photo: "progressPhotos",
 	nutrition_log: "nutritionLogs",
-	custom_food: "customFoods"
+	custom_food: "customFoods",
+	file: "studioFiles"
 };
 const STUDY_COLLECTIONS = {
 	course: "courses",
@@ -27265,6 +27761,7 @@ function prepareMutation(name, args, state) {
 		"targetDate"
 	]) if (args[field]) validDate(args[field]);
 	const id = crypto.randomUUID();
+	if (isFileTool(name)) return prepareFileMutation(name, args, state);
 	switch (name) {
 		case "create_task": {
 			const { section, subsection } = resolveTaskGroup(state, args.section, args.subsection);
@@ -29187,6 +29684,7 @@ const READ = /* @__PURE__ */ new Set([
 	"read_url",
 	"web_search",
 	"vault_list",
+	"run_code",
 	"open_in_app",
 	"control_app"
 ]);
@@ -29276,7 +29774,10 @@ const INTERNAL = /* @__PURE__ */ new Set([
 	"update_reminder_settings",
 	"update_email_suggestions",
 	"restore_deleted",
-	"restore_note_version"
+	"restore_note_version",
+	"create_file",
+	"update_file",
+	"delete_file"
 ]);
 /**
 * Unknown tools are treated as the riskiest tier, so a new integration is gated until it is classified.
@@ -29601,6 +30102,7 @@ const RECORD_COLLECTIONS = [
 	"customFoods",
 	"noteFolders",
 	"routines",
+	"studioFiles",
 	"conversations",
 	"study.courses",
 	"study.folders",
@@ -29839,6 +30341,8 @@ var RecordSync = class {
 	queued;
 	/** Set when this database turns out not to accept connected memories yet. */
 	legacyMemory = false;
+	/** Set when this database does not accept files yet (migration 202612260001): everything else still saves. */
+	filesHeld = false;
 	running;
 	/** Records replaced by another device's version during the last refresh. */
 	lastRefreshConflicts = 0;
@@ -29901,8 +30405,9 @@ var RecordSync = class {
 	}
 	async saveOnce(state) {
 		const changes = diffRecords(state, this.synced, this.serialize).filter((c) => !this.conflicted.has(recordKey(c.collection, c.id)));
-		for (const batch of batches(changes)) {
-			const result = await this.saveBatch(batch);
+		for (const whole of batches(changes)) {
+			const result = await this.saveBatch(whole);
+			const batch = this.filesHeld ? whole.filter((c) => c.collection !== "studioFiles") : whole;
 			const byKey = new Map(batch.map((c) => [recordKey(c.collection, c.id), c]));
 			for (const saved of result.saved) {
 				const key = recordKey(saved.collection, saved.id);
@@ -29940,8 +30445,14 @@ var RecordSync = class {
 		for (const change of changes) if (change.baseRevision === 0 && change.data === null) this.synced.delete(recordKey(change.collection, change.id));
 		if (this.conflicted.size) this.onRemoteChange();
 		await this.savePreferences(state);
+		if (this.filesHeld && changes.some((c) => c.collection === "studioFiles" && c.data)) throw new Error("Files can't be saved to your account until its database is updated. Everything else is saved.");
 	}
-	async saveBatch(batch) {
+	async saveBatch(whole) {
+		const batch = this.filesHeld ? whole.filter((c) => c.collection !== "studioFiles") : whole;
+		if (!batch.length) return {
+			saved: [],
+			conflicts: []
+		};
 		const wire = (legacy) => batch.map(({ collection, id, data, baseRevision }) => ({
 			collection,
 			id,
@@ -29951,6 +30462,10 @@ var RecordSync = class {
 		try {
 			return await this.transport.saveRecords(wire(this.legacyMemory));
 		} catch (error) {
+			if (!this.filesHeld && /invalid record studioFiles/i.test(error instanceof Error ? error.message : String(error?.message ?? ""))) {
+				this.filesHeld = true;
+				return this.saveBatch(whole);
+			}
 			if (this.legacyMemory || !batch.some((c) => c.collection === "memory") || !/invalid record memory/i.test(error instanceof Error ? error.message : String(error?.message ?? ""))) throw error;
 			this.legacyMemory = true;
 			return this.transport.saveRecords(wire(true));
@@ -31137,7 +31652,8 @@ const REFERENCE_PATTERN = new RegExp(`\\[(${[
 	"workout_plan",
 	"progress_photo",
 	"nutrition_log",
-	"custom_food"
+	"custom_food",
+	"file"
 ].join("|")}):([^\\]\\n]+)\\]`, "g");
 const APP_ACTIONS = [
 	"go_back",
@@ -31168,6 +31684,7 @@ const RECORD_TYPES = [
 	"progress_photo",
 	"nutrition_log",
 	"custom_food",
+	"file",
 	"conversation"
 ];
 const PAGES = {
@@ -31202,6 +31719,10 @@ const PAGES = {
 	workspaces: {
 		tab: "workspaces",
 		title: "Workspaces"
+	},
+	files: {
+		tab: "files",
+		title: "Files"
 	},
 	settings: {
 		tab: "settings",

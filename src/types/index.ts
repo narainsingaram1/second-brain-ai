@@ -735,7 +735,7 @@ export interface FileAttachment {
 }
 
 /** One thing the assistant did while working on a reply, shown live and kept with the reply. */
-export type AgentStepKind = "think" | "prepare" | "records" | "web" | "email" | "calendar" | "change" | "memory" | "image" | "approval" | "write" | "plan" | "browser" | "desktop" | "ask" | "app";
+export type AgentStepKind = "think" | "prepare" | "records" | "web" | "email" | "calendar" | "change" | "memory" | "image" | "approval" | "write" | "plan" | "browser" | "desktop" | "ask" | "app" | "code";
 export type AgentPlanStatus = "pending" | "in_progress" | "done" | "skipped" | "blocked";
 /** One step of the assistant's plan for a multi-step request. */
 export interface AgentPlanItem { title: string; status: AgentPlanStatus; note?: string }
@@ -933,7 +933,7 @@ export interface AuditLogEntry {
   timestamp: string;
   timeString: string;
   action: string;
-  entityType: 'task' | 'habit' | 'journal' | 'knowledge' | 'section' | 'tracker' | 'event' | 'course' | 'document' | 'deck' | 'quiz' | 'health' | 'workout' | 'workout_plan' | 'progress_photo' | 'nutrition_log' | 'custom_food' | 'workspace' | 'folder' | 'routine' | 'plan' | 'email' | 'nudges';
+  entityType: 'task' | 'habit' | 'journal' | 'knowledge' | 'section' | 'tracker' | 'event' | 'course' | 'document' | 'deck' | 'quiz' | 'health' | 'workout' | 'workout_plan' | 'progress_photo' | 'nutrition_log' | 'custom_food' | 'file' | 'workspace' | 'folder' | 'routine' | 'plan' | 'email' | 'nudges';
   entityTitle: string;
   details?: string;
   canUndo: boolean;
@@ -1001,8 +1001,39 @@ export interface Routine {
   updatedAt: string;
 }
 
+export type StudioFileKind = 'document' | 'sheet' | 'slides' | 'page' | 'code';
+/** What a file held before a change, kept with the file so any device can bring it back. */
+export interface StudioFileVersion {
+  /** When it was replaced. */
+  at: string;
+  /** Who had written it. */
+  by: 'iris' | 'you';
+  title: string;
+  content: string;
+  /** What the change that replaced it did. */
+  note?: string;
+}
+/** A file made in the app: a document, spreadsheet, slide deck, interactive page or code (collection studioFiles). */
+export interface StudioFile {
+  id: string;
+  title: string;
+  kind: StudioFileKind;
+  /** Plain text: Markdown (documents, slides), CSV with formulas (sheets), HTML (pages) or source code. */
+  content: string;
+  /** Code only. */
+  language?: string;
+  /** Slides only: a name from DECK_THEMES. */
+  theme?: string;
+  createdAt: string;
+  updatedAt: string;
+  updatedBy?: 'iris' | 'you';
+  /** Oldest first. */
+  versions?: StudioFileVersion[];
+}
+
 export interface BrainState {
   agentMemory?: AgentMemory;
+  studioFiles?: StudioFile[];
   routines?: Routine[];
   userId?: string;
   tasks: Task[];

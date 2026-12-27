@@ -109,6 +109,9 @@ export function getRecordLocation(
       };
     }
 
+    case "file":
+      return { tab: "files", breadcrumb: "Files", label: "File" };
+
     case "routine":
       return { tab: "routines", breadcrumb: "Routines", label: "Routine" };
 
@@ -210,6 +213,7 @@ export function recordPaneTarget(type: string, id: string, location: RecordLocat
     ...(location.panel && location.panel !== "study" && location.panel !== "tasks" ? { workspacePanel: location.panel } : {}),
     ...(location.healthView ? { healthView: location.healthView } : {}),
     ...(type === "course" ? { courseId: id } : {}),
+    ...(type === "file" ? { fileId: id } : {}),
   };
 }
 

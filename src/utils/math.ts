@@ -51,7 +51,7 @@ const MATH_ENV_SET = new Set<string>(MATH_ENV_LIST);
 const MATH_SIGNAL_REGEX = /[\\^_{}=+\-*/<>|]/;
 const LATEX_SIGNAL_REGEX = /[\\^_{}=]/;
 const STANDALONE_ENV_START = /^\\begin\{([a-zA-Z*]+)\}/;
-const RECORD_REF_ONLY_REGEX = /^(?:task|habit|journal|knowledge|event|tracker|course|document|deck|quiz|health|workout|workout_plan|progress_photo|nutrition_log|custom_food):[^\s\]]+$/;
+const RECORD_REF_ONLY_REGEX = /^(?:task|habit|journal|knowledge|event|tracker|course|document|deck|quiz|health|workout|workout_plan|progress_photo|nutrition_log|custom_food|file):[^\s\]]+$/;
 
 /** Returns true when `src[index]` is preceded by an odd number of backslashes. */
 export function isEscaped(src: string, index: number): boolean {

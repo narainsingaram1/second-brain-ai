@@ -8,6 +8,7 @@ import { useBrainConversation, type AppCommandDetail } from "./hooks/useBrainCon
 import { APP_COMMAND_EVENT } from "./services/appControl";
 import { revealPassage } from "./utils/revealText";
 import { viewingOf } from "./utils/viewing";
+import { currentStudioFile, openStudioFile } from "./utils/studioPanel";
 import React, { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from "react";
 import { BrainState, Task, Habit, JournalEntry, KnowledgeItem, AuthSession, AuditLogEntry, TaskStatus, NoteFolder, CalendarEvent } from "./types";
 import { loadCachedState, loadInitialState, persistLatestBrainState, writeEmergencySnapshot } from "./services/storage";
@@ -73,6 +74,7 @@ const viewLoaders = {
   workspace: () => import("./components/WorkspacesView").then(m => ({ default: m.WorkspacesView })),
   routines: () => import("./components/RoutinesView").then(m => ({ default: m.RoutinesView })),
   events: () => import("./components/EventsView").then(m => ({ default: m.EventsView })),
+  files: () => import("./components/studio/FilesView").then(m => ({ default: m.FilesView })),
   memory: () => import("./components/MemoryModal").then(m => ({ default: m.MemoryModal })),
   settings: () => import("./components/SettingsView").then(m => ({ default: m.SettingsView })),
 };
@@ -83,6 +85,7 @@ const NotesWorkspace = lazy(viewLoaders.knowledge);
 const WorkspacesView = lazy(viewLoaders.workspace);
 const RoutinesView = lazy(viewLoaders.routines);
 const EventsView = lazy(viewLoaders.events);
+const FilesView = lazy(viewLoaders.files);
 const MemoryModal = lazy(viewLoaders.memory);
 const SettingsView = lazy(viewLoaders.settings);
 const IrisVoiceOverlay = lazy(() => import("./components/IrisVoiceOverlay").then(m => ({ default: m.IrisVoiceOverlay })));
@@ -106,6 +109,7 @@ const warmViews: Partial<Record<string, () => Promise<unknown>>> = {
   habits: viewLoaders.habits,
   events: viewLoaders.events,
   routines: viewLoaders.routines,
+  files: viewLoaders.files,
   knowledge: viewLoaders.knowledge,
   workspace: viewLoaders.workspace,
 };
@@ -460,11 +464,14 @@ export const App: React.FC = () => {
 
   /** The record last jumped to, so a long list draws far enough to show it. */
   const [revealId, setRevealId] = useState<string>();
+  const fileOpensInChat = () => chatVisibleRef.current && !splitActiveRef.current;
   const handleNavigateRef = useRef<(event: Event) => void>(() => {});
   useEffect(() => {
     const handleNavigate = (event: Event) => {
       const detail = (event as CustomEvent<{ type: string; id: string; title?: string; location?: RecordLocation; paneId?: string; keepVoice?: boolean }>).detail;
       if (!detail) return;
+      // A file opens beside the conversation; everywhere else it opens on the Files page.
+      if (detail.type === "file" && !detail.location?.workspaceId && fileOpensInChat()) { openStudioFile(detail.id); if (!detail.keepVoice) closeVoice(); return; }
       setRevealId(detail.id);
       const loc = detail.location || getRecordLocation(state, detail.type, detail.id);
       const nextTarget = recordPaneTarget(detail.type, detail.id, loc);
@@ -503,6 +510,8 @@ export const App: React.FC = () => {
           setActiveEditKnowledge(note);
         }
         setPrimaryMeta({ noteId: detail.id, folderId: loc.folderId ?? null });
+      } else if (detail.type === "file") {
+        setPrimaryMeta({ fileId: detail.id });
       } else {
         setPrimaryMeta({});
       }
@@ -592,6 +601,9 @@ export const App: React.FC = () => {
     lastMutation.current = null;
     historyFuture.current = [];
   }, () => {
+    // A file open beside the chat is what "this" means, before anything else on screen.
+    const file = chatVisibleRef.current ? currentStudioFile() : null;
+    if (file) return viewingOf("files", { fileId: file });
     // Chat beside another page: "this note" in a chat message means the one next to it.
     if (!splitActiveRef.current) return undefined;
     const other = isChatTabId(primaryTargetRef.current.tab) ? splitRef.current.secondary : primaryTargetRef.current;
@@ -1316,6 +1328,7 @@ export const App: React.FC = () => {
     const beside = !!command.beside && !isNarrow;
     const chatIn = isChatTabId(here.primary.tab) ? 0 : splitActiveRef.current && isChatTabId(here.split.secondary.tab) ? 1 : null;
     const toChat = isChatTabId(target.tab);
+    if (command.do === "record" && command.type === "file" && chatIn !== null && !splitActiveRef.current) { openStudioFile(command.id); if (voice) setVoiceLeaving(true); return; }
     // With the chat open beside another page, things open in the other pane and the conversation stays where it is.
     if (command.do === "record" && !(beside && !splitActiveRef.current)) navigateToRecord(command.type, command.id, command.title, latestSaveState.current, { keepVoice: voice });
     else {
@@ -1760,6 +1773,7 @@ export const App: React.FC = () => {
             />
           )}
           {tab === "routines" && <RoutinesView state={state} onChange={update => setState(prev => prev ? update(prev) : prev)} />}
+          {tab === "files" && <FilesView state={state} fileId={target.fileId} onOpen={fileId => patchPaneMeta(paneIndex, { fileId })} onChange={updateState} onSend={prompt => { void askAssistant(prompt); }} />}
           {tab === "events" && (
             <EventsView events={state.events || []} study={state.study} onAddEvent={openNewEvent} onEditEvent={openEditEvent} />
           )}

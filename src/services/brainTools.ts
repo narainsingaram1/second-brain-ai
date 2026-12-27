@@ -710,11 +710,13 @@ export const MUTATION_TOOLS: OpenRouterTool[] = [
       ...PLAN_TOOLS,
       ...STUDY_TOOLS,
       ...MANAGE_TOOLS,
+      ...FILE_TOOLS,
     ];
 
 
+import { FILE_TOOLS, isFileTool, prepareFileMutation } from "./fileTools";
 import { syncWorkspaceFolders, removeFolder, folderMoveBlocked, workspaceFolderId } from "../utils/noteFolders";
-import { BrainState, DayPlan, EmailInbox, NudgeSettings, PlanningSettings, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, Flashcard, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements, NutritionLog, CustomFood, NutrientMap, MealSlot } from "../types";
+import { BrainState, StudioFile, DayPlan, EmailInbox, NudgeSettings, PlanningSettings, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, Flashcard, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements, NutritionLog, CustomFood, NutrientMap, MealSlot } from "../types";
 import { cleanNutrientMap, normalizeCustomFood, normalizeNutritionLog, NUTRIENTS, nutritionSummaryForAssistant, scaleNutrients } from "../utils/nutrition";
 import { findLocalFood, searchLocalFoods } from "../utils/foodDatabase";
 import { defaultTimeZone, MAX_ROUTINES, routineFields } from "../utils/routines";
@@ -741,7 +743,7 @@ import { restoreNoteImages, stripNoteImages } from "../utils/noteImages";
 import { extractLinksFromText, findBacklinksAndMentions, noteTitleOf } from "../utils/noteLinks";
 import { computeInstantRelatedContext } from "../utils/relatedContext";
 
-const recordTypes = ["task", "habit", "journal", "knowledge", "tracker", "event", "course", "document", "deck", "quiz", "health", "workout", "workout_plan", "progress_photo", "nutrition_log", "custom_food"];
+const recordTypes = ["task", "habit", "journal", "knowledge", "tracker", "event", "course", "document", "deck", "quiz", "health", "workout", "workout_plan", "progress_photo", "nutrition_log", "custom_food", "file"];
 const str = { type: "string" };
 const date = { type: "string", description: "Inclusive local calendar date, YYYY-MM-DD" };
 const typeSchema = { type: "string", enum: recordTypes };
@@ -874,11 +876,11 @@ export function recordTitle(record: object, fallback: string): string {
   return fallback;
 }
 export interface SectionRecord { id: string; name: string; subsections: string[] }
-type MutableRecord = Task | Habit | JournalEntry | KnowledgeItem | TrackerItem | CalendarEvent | HealthDay | WorkoutSession | WorkoutPlan | ProgressPhoto | NutritionLog | CustomFood | Course | FlashcardDeck | Quiz | Workspace | NoteFolder | Routine | SectionRecord | PlanRecord | InboxRecord | NudgesRecord;
+type MutableRecord = StudioFile | Task | Habit | JournalEntry | KnowledgeItem | TrackerItem | CalendarEvent | HealthDay | WorkoutSession | WorkoutPlan | ProgressPhoto | NutritionLog | CustomFood | Course | FlashcardDeck | Quiz | Workspace | NoteFolder | Routine | SectionRecord | PlanRecord | InboxRecord | NudgesRecord;
 /** Everything the assistant can change: searchable records plus workspaces, note folders and task sections. */
 export type MutationType = RecordType | "workspace" | "folder" | "section" | "routine" | "plan" | "email" | "nudges";
 const RESTORED_TYPES: Record<TrashCollection, MutationType> = { knowledgeItems: "knowledge", tasks: "task", events: "event", habits: "habit", journalEntries: "journal", trackerItems: "tracker", noteFolders: "folder", workspaces: "workspace", routines: "routine",
-  workouts: "workout", workoutPlans: "workout_plan", "study.courses": "course", "study.decks": "deck", "study.quizzes": "quiz" };
+  workouts: "workout", workoutPlans: "workout_plan", studioFiles: "file", "study.courses": "course", "study.decks": "deck", "study.quizzes": "quiz" };
 /** Things found in email, as the assistant changes them: removed once handled, or checking turned on or off. */
 export interface InboxRecord extends EmailInbox { id: "email-inbox" }
 export const inboxRecord = (state: BrainState): InboxRecord => ({ id: "email-inbox", ...(inboxOf(state) || { on: false, seen: [], suggestions: [] }) });
@@ -919,7 +921,7 @@ export interface Mutation {
   /** Removes the record instead of inserting or replacing it. */
   remove?: boolean;
 }
-export const MUTATION_COLLECTIONS = { task: "tasks", habit: "habits", journal: "journalEntries", knowledge: "knowledgeItems", tracker: "trackerItems", event: "events", health: "healthDays", workout: "workouts", workout_plan: "workoutPlans", progress_photo: "progressPhotos", nutrition_log: "nutritionLogs", custom_food: "customFoods" } as const;
+export const MUTATION_COLLECTIONS = { task: "tasks", habit: "habits", journal: "journalEntries", knowledge: "knowledgeItems", tracker: "trackerItems", event: "events", health: "healthDays", workout: "workouts", workout_plan: "workoutPlans", progress_photo: "progressPhotos", nutrition_log: "nutritionLogs", custom_food: "customFoods", file: "studioFiles" } as const;
 const STUDY_COLLECTIONS = { course: "courses", document: "documents", deck: "decks", quiz: "quizzes" } as const;
 export const ACADEMIC_WORKSPACE_ID = "workspace-academic";
 /** The live records a mutation of this type targets, wherever they are stored. */
@@ -1372,6 +1374,7 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
   const today = getLocalDateString();
   for (const field of ["dueDate", "newDueDate", "targetDate"]) if (args[field]) validDate(args[field]);
   const id = crypto.randomUUID();
+  if (isFileTool(name)) return prepareFileMutation(name, args, state);
   switch (name) {
     case "create_task": {
       const { section, subsection } = resolveTaskGroup(state, args.section, args.subsection);

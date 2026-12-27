@@ -56,7 +56,7 @@ const NOUN: Record<string, [string, string]> = {
   task: ["task", "tasks"], habit: ["habit", "habits"], journal: ["journal entry", "journal entries"], knowledge: ["note", "notes"],
   tracker: ["tracker entry", "tracker entries"], event: ["event", "events"], course: ["course", "courses"], document: ["course document", "course documents"],
   deck: ["flashcard deck", "flashcard decks"], quiz: ["quiz", "quizzes"],
-  health: ["health day", "health days"], workout: ["workout", "workouts"], workout_plan: ["training plan", "training plans"], progress_photo: ["progress photo", "progress photos"], nutrition_log: ["food log", "food logs"], custom_food: ["custom food", "custom foods"],
+  health: ["health day", "health days"], workout: ["workout", "workouts"], workout_plan: ["training plan", "training plans"], progress_photo: ["progress photo", "progress photos"], nutrition_log: ["food log", "food logs"], custom_food: ["custom food", "custom foods"], file: ["file", "files"],
 };
 const noun = (type: unknown, many = false) => NOUN[String(type)]?.[many ? 1 : 0] || (many ? "records" : "record");
 const quote = (text: unknown) => `“${String(text).trim().slice(0, 80)}”`;
@@ -65,7 +65,7 @@ const VERBS: Record<string, string> = { create: "Adding", update: "Updating", de
   set: "Setting", record: "Recording", remember: "Remembering", forget: "Forgetting" };
 const PAST: Record<string, string> = { Adding: "Added", Updating: "Updated", Deleting: "Deleted", Logging: "Logged", "Checking off": "Checked off", Renaming: "Renamed",
   Setting: "Set", Recording: "Recorded", Remembering: "Remembered", Forgetting: "Forgot", Searching: "Searched", Reading: "Read", "Looking through": "Looked through",
-  Checking: "Checked", Drafting: "Drafted", Rereading: "Reread", Making: "Made",
+  Checking: "Checked", Drafting: "Drafted", Writing: "Wrote", Editing: "Edited", Running: "Ran", Rereading: "Reread", Making: "Made",
   Opening: "Opened", Clicking: "Clicked", "Filling in": "Filled in", Scrolling: "Scrolled", Choosing: "Chose", "Working on": "Worked on", "Working in": "Worked in", Looking: "Looked", Closing: "Closed" };
 /** "Searching the web for …" → "Searched the web for …", for a finished step. */
 export const pastTense = (label: string) => {
@@ -84,6 +84,9 @@ export function describeCall(name: string, args: Record<string, any>): { kind: A
     }
     case "open_in_app": return { kind: "app", label: `Opening ${args.query ? quote(args.query) : args.page ? `the ${String(args.page).replace(/_/g, " ")} page` : "it"}` };
     case "control_app": return { kind: "app", label: "Adjusting the app" };
+    case "create_file": return { kind: "write", label: `Writing ${args.title ? quote(args.title) : "a file"}` };
+    case "update_file": return { kind: "write", label: args.note ? `Editing the file: ${clip(args.note, 60)}` : "Editing the file" };
+    case "run_code": return { kind: "code", label: args.purpose ? clip(args.purpose, 80) : "Running code" };
     case "query_records": {
       const range = args.dateFrom && args.dateTo ? ` from ${args.dateFrom} to ${args.dateTo}` : args.dateFrom ? ` from ${args.dateFrom}` : args.dateTo ? ` through ${args.dateTo}` : "";
       return { kind: "records", label: `Looking through your ${noun(args.type, true)}${range}${args.text ? ` mentioning ${quote(args.text)}` : ""}` };
@@ -132,6 +135,10 @@ export function describeResult(name: string, args: Record<string, any>, output: 
     case "open_in_app": return output.opened ? { label: `Opened ${quote(output.opened)}`, ...(output.where ? { detail: output.where } : {}) }
       : { label: `Looked for ${quote(args.query)}`, detail: "Several things fit", items: titles(output.candidates) };
     case "control_app": return { label: commandDone({ do: "control", action: args.action as AppAction }) };
+    case "create_file": return output.record?.title ? { label: `Wrote ${quote(output.record.title)}`, detail: output.record.holds } : {};
+    case "update_file": return output.record?.title ? { label: `Edited ${quote(output.record.title)}`, detail: args.note || output.record.holds } : {};
+    case "run_code": return output.failed ? { status: "error", detail: clip(String(output.failed).split("\n").filter(Boolean).pop(), 300) }
+      : { detail: clip([output.printed, output.result].filter(Boolean).join("\n") || "Finished", 1200), items: [...titles(output.images, "name"), ...titles(output.files, "name")] };
     case "query_records": return { detail: output.countOnly ? undefined : `Found ${count(output.total ?? 0, noun(args.type), noun(args.type, true))}`, items: titles(output.records) };
     case "search_records": return { detail: `${count(output.results?.length ?? 0, "match", "matches")}`, items: titles(output.results) };
     case "read_record": return output.title ? { label: `Read ${quote(output.title)}` } : {};

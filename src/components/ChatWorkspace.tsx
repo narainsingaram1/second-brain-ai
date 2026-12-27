@@ -16,6 +16,7 @@ import { ChatComposer, type ChatComposerHandle } from "./ChatComposer";
 import { IrisOrb } from "./IrisOrb";
 import { HomeStars } from "./HomeStars";
 import { DailyReview } from "./review/DailyReview";
+import { StudioDock } from "./studio/StudioDock";
 
 interface ChatWorkspaceProps {
   conversation: BrainConversation;
@@ -370,6 +371,7 @@ export const ChatWorkspace = React.memo(function ChatWorkspace({ conversation, s
       </div>
     </div>
     </div>
+    <StudioDock state={state} liveReplies={conversation.liveReplies} openId={openId} onChange={onChange} onAsk={quoteIntoComposer} onSend={handleSendFollowUp} />
   </section>;
 });
 

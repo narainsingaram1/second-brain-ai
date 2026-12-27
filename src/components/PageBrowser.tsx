@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   BookOpen, Briefcase, CalendarDays, Check, CheckSquare, Columns2, FileText, Flame,
-  FolderOpen, GraduationCap, HeartPulse, Layers, Plus, Repeat, Search, X,
+  FolderOpen, GraduationCap, HeartPulse, Layers, Plus, Repeat, Search, Shapes, X,
   type LucideIcon,
 } from "lucide-react";
 import type { Workspace } from "../types";
@@ -12,6 +12,7 @@ const pages = [
   { id: "events", label: "Events", icon: CalendarDays },
   { id: "routines", label: "Routines", icon: Repeat },
   { id: "knowledge", label: "Notes", icon: FileText },
+  { id: "files", label: "Files", icon: Shapes },
   { id: "habits", label: "Habits", icon: Flame },
   { id: "journal", label: "Journal", icon: BookOpen },
 ];

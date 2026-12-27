@@ -1,4 +1,5 @@
 import type { Viewing } from "../../src/utils/viewing";
+import { draftWriter, type DraftEvent } from "../../src/utils/fileDraft";
 import type { AgentStep, AIMessage, BrainState } from "../../src/types";
 import { AutonomousBrainAgent, type AgentExecutionResult, type ExternalToolset } from "../../src/services/agentDispatcher";
 import { applyMutation, mutationRecords, type Mutation } from "../../src/services/brainTools";
@@ -71,6 +72,7 @@ export type AgentEvent =
   | { type: "progress"; message: string }
   | { type: "text"; text: string }
   | { type: "step"; step: AgentStep }
+  | DraftEvent
   | { type: "app"; command: AppCommand }
   | { type: "saved"; records: SavedRecord[]; preferences: Record<string, unknown>; action: string; entityType: Mutation["type"] | "memory"; title: string }
   | { type: "done"; result: AgentExecutionResult };
@@ -160,6 +162,7 @@ async function runTurn(store: ServerStore, key: string, input: AgentRequest, emi
     onProgress: message => emit({ type: "progress", message }),
     onText: text => emit({ type: "text", text }),
     onStep: step => emit({ type: "step", step }),
+    onDraft: draftWriter(emit),
     propose: async change => {
       const tier = toolTier(change.tool);
       const row = await store.proposeAction({

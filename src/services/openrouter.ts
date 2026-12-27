@@ -248,7 +248,9 @@ export async function queryOpenRouterWithTools(
   systemPrompt?: string,
   toolChoice: "auto" | "none" | { type: "function"; function: { name: string } } = "auto",
   signal?: AbortSignal,
-  tuning: { temperature?: number; maxTokens?: number; retries?: number; onText?: (textSoFar: string) => void; onReasoning?: (textSoFar: string) => void } = {},
+  tuning: { temperature?: number; maxTokens?: number; retries?: number; onText?: (textSoFar: string) => void; onReasoning?: (textSoFar: string) => void;
+    /** A tool call as its arguments are written, for showing a file while it is being made. */
+    onToolCall?: (call: OpenRouterToolCall) => void } = {},
   providerBase?: string
 ): Promise<OpenRouterCompletionResponse> {
   if (!apiKey && !isOllamaProvider(providerBase)) {
@@ -298,7 +300,7 @@ export async function queryOpenRouterWithTools(
         const streamed = tuning.onText && res.body && (res.headers.get("content-type") || "").includes("text/event-stream");
         // Streamed text hides tool calls the model writes as text, including a half-written one at the end.
         const onText = (text: string) => tuning.onText!(stripToolMarkup(textBefore + text, toolNames, true));
-        return streamed ? await readCompletionStream(res.body!, onText, resetStall, tuning.onReasoning) : await res.json();
+        return streamed ? await readCompletionStream(res.body!, onText, resetStall, tuning.onReasoning, tuning.onToolCall) : await res.json();
       } catch (err) {
         clearTimeout(stallTimer);
         if (err instanceof ProviderHttpError && RETRYABLE_HTTP_STATUS.has(err.status) && attempt < maxRetries && !signal?.aborted) {
@@ -353,7 +355,7 @@ export async function queryOpenRouterWithTools(
         if (!res.ok) return null;
         const streamed = tuning.onText && res.body && (res.headers.get("content-type") || "").includes("text/event-stream");
         const onText = (text: string) => tuning.onText!(stripToolMarkup(sofar + text, toolNames, true));
-        return streamed ? await readCompletionStream(res.body!, onText, resetStall, tuning.onReasoning) : await res.json();
+        return streamed ? await readCompletionStream(res.body!, onText, resetStall, tuning.onReasoning, tuning.onToolCall) : await res.json();
       } catch { return null; }
       finally { clearTimeout(stallTimer); }
     })();
@@ -370,7 +372,7 @@ export async function queryOpenRouterWithTools(
  * reporting the visible text as it grows. Tool-call arguments arrive in fragments keyed by index.
  */
 export async function readCompletionStream(body: ReadableStream<Uint8Array>, onText: (textSoFar: string) => void, onChunk: () => void = () => {},
-  onReasoning?: (textSoFar: string) => void): Promise<any> {
+  onReasoning?: (textSoFar: string) => void, onToolCall?: (call: OpenRouterToolCall) => void): Promise<any> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = "", content = "", reasoning = "", finishReason: string | undefined;
@@ -408,6 +410,7 @@ export async function readCompletionStream(body: ReadableStream<Uint8Array>, onT
       if (part.id) call.id = part.id;
       if (part.function?.name) call.function.name += part.function.name;
       if (part.function?.arguments) call.function.arguments += part.function.arguments;
+      onToolCall?.(call);
     }
   };
   for (;;) {

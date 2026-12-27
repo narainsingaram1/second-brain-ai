@@ -39,6 +39,7 @@ const COVERAGE = {
   progressPhotos: { create: 'log_progress_photo', update: 'update_progress_photo', delete: 'delete_progress_photo' },
   nutritionLogs: { create: 'log_food', update: 'update_food_log', delete: 'delete_food_log' },
   customFoods: { create: 'create_custom_food', update: 'update_custom_food', delete: 'delete_custom_food' },
+  studioFiles: { create: 'create_file', update: 'update_file', delete: 'delete_file' },
   // Left to the app, on purpose:
   'study.documents': { exempt: 'Uploaded files: the user uploads them; their text is stored apart from records and removed by the app.' },
   'study.folders': { exempt: 'Folders that organize uploaded course files, which only exist through uploads.' },

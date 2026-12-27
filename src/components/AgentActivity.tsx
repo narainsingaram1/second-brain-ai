@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AlertCircle, ArrowUpRight, Ban, BookMarked, Brain, CalendarDays, Check, ChevronDown, Circle, CircleDashed, Database, Globe, ImageIcon, ListChecks, Mail, MessageCircleQuestion, MousePointerClick, PanelsTopLeft, PenLine, Search, ShieldCheck, SquarePen, Monitor } from "lucide-react";
+import { SquareTerminal, AlertCircle, ArrowUpRight, Ban, BookMarked, Brain, CalendarDays, Check, ChevronDown, Circle, CircleDashed, Database, Globe, ImageIcon, ListChecks, Mail, MessageCircleQuestion, MousePointerClick, PanelsTopLeft, PenLine, Search, ShieldCheck, SquarePen, Monitor } from "lucide-react";
 import type { AgentPlanItem, AgentStep, AgentStepKind } from "../types";
 import { splitStepItem } from "../services/agentActivity";
 import { describeTimings } from "../services/agentTrace";
@@ -7,7 +7,7 @@ import { AiOrb, orbStateFor } from "./AiOrb";
 
 const ICONS: Record<AgentStepKind, typeof Brain> = {
   think: Brain, prepare: Database, records: Search, web: Globe, email: Mail, calendar: CalendarDays, change: SquarePen,
-  memory: BookMarked, image: ImageIcon, approval: ShieldCheck, write: PenLine, plan: ListChecks, browser: MousePointerClick, desktop: Monitor, ask: MessageCircleQuestion, app: PanelsTopLeft,
+  memory: BookMarked, image: ImageIcon, approval: ShieldCheck, write: PenLine, plan: ListChecks, browser: MousePointerClick, desktop: Monitor, ask: MessageCircleQuestion, app: PanelsTopLeft, code: SquareTerminal,
 };
 
 export function duration(ms: number): string {
