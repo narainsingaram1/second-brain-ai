@@ -36,7 +36,7 @@ const SPLIT_SESSION_KEY = "synapse_split_state_v1";
 const SPLIT_LAST_TARGET_KEY = "synapse_split_last_target_v1";
 const VALID_TABS = new Set([
   "home", "copilot", "tasks", "events", "routines",
-  "knowledge", "habits", "journal", "settings", "workspaces", "workspace-new", "files",
+  "knowledge", "habits", "journal", "settings", "workspaces", "workspace-new", "files", "patterns",
 ]);
 const VALID_WS_PANELS = new Set<WorkspacePanelId>(["overview", "leetcode", "job_application", "notes"]);
 const VALID_HEALTH_VIEWS = new Set<HealthViewId>([
@@ -230,6 +230,7 @@ const PAGE_LABELS: Record<string, string> = {
   workspaces: "Workspaces",
   "workspace-new": "Workspaces",
   files: "Files",
+  patterns: "Patterns",
 };
 
 const HEALTH_LABELS: Record<HealthViewId, string> = {

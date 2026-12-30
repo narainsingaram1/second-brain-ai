@@ -711,12 +711,14 @@ export const MUTATION_TOOLS: OpenRouterTool[] = [
       ...STUDY_TOOLS,
       ...MANAGE_TOOLS,
       ...FILE_TOOLS,
+      ...PATTERN_TOOLS,
     ];
 
 
 import { FILE_TOOLS, isFileTool, prepareFileMutation } from "./fileTools";
+import { isPatternTool, PATTERN_READ_TOOL, PATTERN_TOOLS, patternsRecord, preparePatternMutation, readPatterns, type PatternsRecord } from "./patternTools";
 import { syncWorkspaceFolders, removeFolder, folderMoveBlocked, workspaceFolderId } from "../utils/noteFolders";
-import { BrainState, StudioFile, DayPlan, EmailInbox, NudgeSettings, PlanningSettings, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, Flashcard, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements, NutritionLog, CustomFood, NutrientMap, MealSlot } from "../types";
+import { BrainState, CheckIn, Experiment, StudioFile, DayPlan, EmailInbox, NudgeSettings, PlanningSettings, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, Flashcard, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements, NutritionLog, CustomFood, NutrientMap, MealSlot } from "../types";
 import { cleanNutrientMap, normalizeCustomFood, normalizeNutritionLog, NUTRIENTS, nutritionSummaryForAssistant, scaleNutrients } from "../utils/nutrition";
 import { findLocalFood, searchLocalFoods } from "../utils/foodDatabase";
 import { defaultTimeZone, MAX_ROUTINES, routineFields } from "../utils/routines";
@@ -743,7 +745,7 @@ import { restoreNoteImages, stripNoteImages } from "../utils/noteImages";
 import { extractLinksFromText, findBacklinksAndMentions, noteTitleOf } from "../utils/noteLinks";
 import { computeInstantRelatedContext } from "../utils/relatedContext";
 
-const recordTypes = ["task", "habit", "journal", "knowledge", "tracker", "event", "course", "document", "deck", "quiz", "health", "workout", "workout_plan", "progress_photo", "nutrition_log", "custom_food", "file"];
+const recordTypes = ["task", "habit", "journal", "knowledge", "tracker", "event", "course", "document", "deck", "quiz", "health", "workout", "workout_plan", "progress_photo", "nutrition_log", "custom_food", "file", "checkin", "experiment"];
 const str = { type: "string" };
 const date = { type: "string", description: "Inclusive local calendar date, YYYY-MM-DD" };
 const typeSchema = { type: "string", enum: recordTypes };
@@ -752,6 +754,7 @@ function tool(name: string, description: string, properties: Record<string, unkn
   return { type: "function", function: { name, description, parameters: { type: "object", properties, required, additionalProperties: false } } };
 }
 export const READ_TOOLS = [
+  PATTERN_READ_TOOL,
   tool("list_resume_versions", "List uploaded résumé versions and the current default for a Career workspace. Returns metadata only, never file contents. Use real returned IDs to record which version the user used for an application; do not assume past applications used today's default.", { workspaceId: str, offset: cursorSchema }, ["workspaceId"]),
   tool("health_summary", "The user's computed health metrics from Apple Watch data: recovery score with reasons, sleep (debt, regularity), training load (fatigue, fitness, ratio), step streak, 7-day vs baseline trends, VO2 max trend, strain signals, how tagged days affect the next morning, plus deeper analysis: a sleep score (duration against a sleep need that rises with debt and training, efficiency, deep+REM, timing, interruptions, overnight HRV/RHR), patterns found in their data (e.g. daylight or late workouts vs sleep), weekday rhythm, best bedtime window, social jetlag and personal records. Use for any question about how they are doing, sleeping, recovering or training. Raw days: query_records type health.", {
     date: { type: "string", description: "Optional YYYY-MM-DD to evaluate as 'today'." },
@@ -873,14 +876,15 @@ export function recordTitle(record: object, fallback: string): string {
   if (typeof r.title === "string" && r.title) return r.title;
   if (typeof r.imageRef === "string" && typeof r.date === "string") return `${poseLabel((r.pose as ProgressPhoto["pose"]) || "front")} photo (${r.date})`;
   if (typeof r.id === "string" && r.id.startsWith("health-")) return `Health ${String(r.date)}`;
+  if (typeof r.id === "string" && r.id.startsWith("checkin-")) return `Check-in ${String(r.date)}`;
   return fallback;
 }
 export interface SectionRecord { id: string; name: string; subsections: string[] }
-type MutableRecord = StudioFile | Task | Habit | JournalEntry | KnowledgeItem | TrackerItem | CalendarEvent | HealthDay | WorkoutSession | WorkoutPlan | ProgressPhoto | NutritionLog | CustomFood | Course | FlashcardDeck | Quiz | Workspace | NoteFolder | Routine | SectionRecord | PlanRecord | InboxRecord | NudgesRecord;
+type MutableRecord = StudioFile | CheckIn | Experiment | PatternsRecord | Task | Habit | JournalEntry | KnowledgeItem | TrackerItem | CalendarEvent | HealthDay | WorkoutSession | WorkoutPlan | ProgressPhoto | NutritionLog | CustomFood | Course | FlashcardDeck | Quiz | Workspace | NoteFolder | Routine | SectionRecord | PlanRecord | InboxRecord | NudgesRecord;
 /** Everything the assistant can change: searchable records plus workspaces, note folders and task sections. */
-export type MutationType = RecordType | "workspace" | "folder" | "section" | "routine" | "plan" | "email" | "nudges";
+export type MutationType = RecordType | "workspace" | "folder" | "section" | "routine" | "plan" | "email" | "nudges" | "patterns";
 const RESTORED_TYPES: Record<TrashCollection, MutationType> = { knowledgeItems: "knowledge", tasks: "task", events: "event", habits: "habit", journalEntries: "journal", trackerItems: "tracker", noteFolders: "folder", workspaces: "workspace", routines: "routine",
-  workouts: "workout", workoutPlans: "workout_plan", studioFiles: "file", "study.courses": "course", "study.decks": "deck", "study.quizzes": "quiz" };
+  workouts: "workout", workoutPlans: "workout_plan", studioFiles: "file", experiments: "experiment", "study.courses": "course", "study.decks": "deck", "study.quizzes": "quiz" };
 /** Things found in email, as the assistant changes them: removed once handled, or checking turned on or off. */
 export interface InboxRecord extends EmailInbox { id: "email-inbox" }
 export const inboxRecord = (state: BrainState): InboxRecord => ({ id: "email-inbox", ...(inboxOf(state) || { on: false, seen: [], suggestions: [] }) });
@@ -921,7 +925,7 @@ export interface Mutation {
   /** Removes the record instead of inserting or replacing it. */
   remove?: boolean;
 }
-export const MUTATION_COLLECTIONS = { task: "tasks", habit: "habits", journal: "journalEntries", knowledge: "knowledgeItems", tracker: "trackerItems", event: "events", health: "healthDays", workout: "workouts", workout_plan: "workoutPlans", progress_photo: "progressPhotos", nutrition_log: "nutritionLogs", custom_food: "customFoods", file: "studioFiles" } as const;
+export const MUTATION_COLLECTIONS = { task: "tasks", habit: "habits", journal: "journalEntries", knowledge: "knowledgeItems", tracker: "trackerItems", event: "events", health: "healthDays", workout: "workouts", workout_plan: "workoutPlans", progress_photo: "progressPhotos", nutrition_log: "nutritionLogs", custom_food: "customFoods", file: "studioFiles", checkin: "checkIns", experiment: "experiments" } as const;
 const STUDY_COLLECTIONS = { course: "courses", document: "documents", deck: "decks", quiz: "quizzes" } as const;
 export const ACADEMIC_WORKSPACE_ID = "workspace-academic";
 /** The live records a mutation of this type targets, wherever they are stored. */
@@ -929,6 +933,7 @@ export function mutationRecords(state: BrainState, type: MutationType): Array<{ 
   if (type === "plan") return [planRecord(state)];
   if (type === "email") return [inboxRecord(state)];
   if (type === "nudges") return [nudgesRecord(state)];
+  if (type === "patterns") return [patternsRecord(state)];
   if (type === "workspace") return state.workspaces || [];
   if (type === "folder") return state.noteFolders || [];
   if (type === "routine") return state.routines || [];
@@ -1011,6 +1016,7 @@ export function applyMutation(state: BrainState, mutation: Mutation): BrainState
     const { nudges, snoozed } = mutation.record as NudgesRecord;
     return { ...state, preferences: { ...state.preferences, ...(nudges ? { nudges } : {}), radar: { snoozed } } };
   }
+  if (mutation.type === "patterns") return { ...state, preferences: { ...state.preferences, hiddenPatterns: (mutation.record as PatternsRecord).hiddenPatterns } };
   if (mutation.type === "plan") {
     const { planning, dayPlans } = mutation.record as PlanRecord, { planning: _p, dayPlans: _d, ...rest } = state.preferences || {};
     return { ...state, preferences: { ...rest, ...(planning ? { planning } : {}), ...(dayPlans?.length ? { dayPlans } : {}) } };
@@ -1130,6 +1136,7 @@ export async function executeRead(name: string, args: any, state: BrainState, ke
   }
   if (name === "search_memories") return { output: await readMemories(state, args, key, signal, ctx), sources: [] };
   if (name === "search_conversations") return { output: searchConversations(state,args.query,args.offset || 0), sources: [] };
+  if (name === "life_patterns") return { output: readPatterns(state, args.about), sources: [] };
   if (name === "training_summary") {
     if (args.date !== undefined) validDate(args.date);
     const profile = (state.workspaces || []).find(w => w.template === "health")?.health;
@@ -1375,6 +1382,7 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
   for (const field of ["dueDate", "newDueDate", "targetDate"]) if (args[field]) validDate(args[field]);
   const id = crypto.randomUUID();
   if (isFileTool(name)) return prepareFileMutation(name, args, state);
+  if (isPatternTool(name)) return preparePatternMutation(name, args, state);
   switch (name) {
     case "create_task": {
       const { section, subsection } = resolveTaskGroup(state, args.section, args.subsection);

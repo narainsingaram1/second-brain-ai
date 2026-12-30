@@ -35,6 +35,9 @@ export interface SavedRecord { collection: RecordCollection; id: string; revisio
 const BATCH_RECORDS = 200;
 const BATCH_BYTES = 1_500_000;
 
+/** Collections added by the latest migrations, by the name a person knows them by. */
+const NEWER_COLLECTIONS: Record<string, string> = { studioFiles: "files", checkIns: "check-ins", experiments: "experiments" };
+
 /**
  * Keeps a workspace in sync with per-record cloud storage. Saves send only records that changed since the
  * server last confirmed them, one save at a time. When two devices edit the same record, the version
@@ -57,8 +60,8 @@ export class RecordSync {
   private queued: Partial<BrainState> | undefined;
   /** Set when this database turns out not to accept connected memories yet. */
   private legacyMemory = false;
-  /** Set when this database does not accept files yet (migration 202612260001): everything else still saves. */
-  private filesHeld = false;
+  /** Kinds of record this database does not accept yet (its newest migrations haven't run): everything else still saves. */
+  private held = new Set<string>();
   private running: Promise<void> | undefined;
   /** Records replaced by another device's version during the last refresh. */
   lastRefreshConflicts = 0;
@@ -115,7 +118,7 @@ export class RecordSync {
     const changes = diffRecords(state, this.synced, this.serialize).filter(c => !this.conflicted.has(recordKey(c.collection, c.id)));
     for (const whole of batches(changes)) {
       const result = await this.saveBatch(whole);
-      const batch = this.filesHeld ? whole.filter(c => c.collection !== "studioFiles") : whole;
+      const batch = this.held.size ? whole.filter(c => !this.held.has(c.collection)) : whole;
       const byKey = new Map(batch.map(c => [recordKey(c.collection, c.id), c]));
       for (const saved of result.saved) {
         const key = recordKey(saved.collection, saved.id);
@@ -139,19 +142,21 @@ export class RecordSync {
     for (const change of changes) if (change.baseRevision === 0 && change.data === null) this.synced.delete(recordKey(change.collection, change.id));
     if (this.conflicted.size) this.onRemoteChange();
     await this.savePreferences(state);
-    if (this.filesHeld && changes.some(c => c.collection === "studioFiles" && c.data)) throw new Error("Files can't be saved to your account until its database is updated. Everything else is saved.");
+    const waiting = [...new Set(changes.filter(c => c.data && this.held.has(c.collection)).map(c => NEWER_COLLECTIONS[c.collection]!))];
+    if (waiting.length) throw new Error(`${waiting.join(" and ").replace(/^./, c => c.toUpperCase())} can't be saved to your account until its database is updated. Everything else is saved.`);
   }
 
   private async saveBatch(whole: RecordChange[]): ReturnType<RecordTransport["saveRecords"]> {
-    const batch = this.filesHeld ? whole.filter(c => c.collection !== "studioFiles") : whole;
+    const batch = this.held.size ? whole.filter(c => !this.held.has(c.collection)) : whole;
     if (!batch.length) return { saved: [], conflicts: [] };
     const wire = (legacy: boolean) => batch.map(({ collection, id, data, baseRevision }) => ({ collection, id, baseRevision,
       data: legacy && collection === "memory" && data ? legacyMemoryRecord(data as unknown as AgentMemory) : data }));
     try {
       return await this.transport.saveRecords(wire(this.legacyMemory));
     } catch (error) {
-      if (!this.filesHeld && /invalid record studioFiles/i.test(error instanceof Error ? error.message : String((error as { message?: unknown })?.message ?? ""))) {
-        this.filesHeld = true;
+      const refused = /invalid record (\w+)/i.exec(error instanceof Error ? error.message : String((error as { message?: unknown })?.message ?? ""))?.[1];
+      if (refused && Object.hasOwn(NEWER_COLLECTIONS, refused) && !this.held.has(refused)) {
+        this.held.add(refused);
         return this.saveBatch(whole);
       }
       // A database still on the older memory rules rejects the whole batch, so retrying without the new fields also rescues the other records.

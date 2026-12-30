@@ -8,7 +8,7 @@ import { FILE_KIND_LABELS, fileSummary } from "../utils/studioFiles";
  */
 export type ToolTier = "read" | "internal" | "external_reversible" | "external_irreversible" | "browser";
 
-const READ = new Set(["list_resume_versions", "health_summary", "body_summary", "training_summary", "nutrition_summary", "search_foods", "search_exercises", "review_queue", "weak_spots", "whats_slipping", "week_digest", "plan_day", "suggest_note_filing", "email_suggestions", "list_deleted", "note_versions", "query_records", "read_record", "read_records", "search_records", "search_conversations", "recall_conversation", "search_memories",
+const READ = new Set(["life_patterns", "list_resume_versions", "health_summary", "body_summary", "training_summary", "nutrition_summary", "search_foods", "search_exercises", "review_queue", "weak_spots", "whats_slipping", "week_digest", "plan_day", "suggest_note_filing", "email_suggestions", "list_deleted", "note_versions", "query_records", "read_record", "read_records", "search_records", "search_conversations", "recall_conversation", "search_memories",
   "list_calendar_events", "search_email", "read_email", "read_url", "web_search",
   // Saved logins: sites and partly hidden usernames only.
   "vault_list",
@@ -29,7 +29,8 @@ const INTERNAL = new Set(["create_task", "update_task", "delete_task", "complete
   "create_workout_plan", "update_workout_plan", "delete_workout_plan", "log_progress_photo", "update_progress_photo", "delete_progress_photo",
   "log_food", "update_food_log", "delete_food_log", "create_custom_food", "update_custom_food", "delete_custom_food",
   "create_routine", "update_routine", "delete_routine", "save_day_plan", "update_planning_settings", "put_off_slipping", "update_reminder_settings", "update_email_suggestions", "restore_deleted", "restore_note_version",
-  "create_file", "update_file", "delete_file"]);
+  "create_file", "update_file", "delete_file",
+  "log_check_in", "update_check_in", "delete_check_in", "create_experiment", "update_experiment", "delete_experiment", "hide_pattern"]);
 /** Every tool that changes the user's own data, for the coverage check. */
 export const INTERNAL_TOOLS: ReadonlySet<string> = INTERNAL;
 
@@ -96,7 +97,7 @@ const show = (value: unknown) => {
 };
 const recordName = (m: Mutation) => ("name" in m.record ? m.record.name : (m.record as { title?: string }).title) || (m.record as { date?: string }).date || "Untitled";
 const NOUNS: Record<string, string> = { task: "task", habit: "habit", journal: "journal entry", knowledge: "note", tracker: "tracker entry", event: "event", health: "health day", workout: "workout", workout_plan: "training plan", progress_photo: "progress photo", nutrition_log: "food log", custom_food: "custom food", course: "course", deck: "flashcard deck", quiz: "quiz", document: "document",
-  workspace: "workspace", folder: "note folder", section: "section", routine: "routine", file: "file" };
+  workspace: "workspace", folder: "note folder", section: "section", routine: "routine", file: "file", checkin: "check-in", experiment: "experiment" };
 const SECTION_SUMMARIES: Record<string, (before: string, after: string) => string> = {
   create_section: (_, a) => `Add section "${a}"`, rename_section: (b, a) => `Rename section "${b}" to "${a}"`, delete_section: b => `Delete section "${b}"`,
   rename_subsection: b => `Rename a subsection in "${b}"`, delete_subsection: b => `Delete a subsection in "${b}"`,
@@ -167,7 +168,7 @@ export function describeMutation(tool: string, m: Mutation): { summary: string; 
   if (!m.expected) return { summary: `Create ${noun} "${recordName(m)}"`, details: [] };
   const before = m.expected as unknown as Record<string, unknown>, after = m.record as unknown as Record<string, unknown>;
   const details = Object.keys({ ...before, ...after })
-    .filter(key => key !== "updatedAt" && key !== "createdAt" && JSON.stringify(before[key]) !== JSON.stringify(after[key]))
+    .filter(key => key !== "updatedAt" && key !== "createdAt" && key !== "completedAt" && JSON.stringify(before[key]) !== JSON.stringify(after[key]))
     .map(key => `${LABELS[key] || key}: ${show(before[key])} → ${show(after[key])}`);
   const verb = tool === "record_grade" ? "Record a grade in" : tool === "set_course_grading" ? "Change grading for" : tool === "update_health_profile" ? "Change health targets in" : "Update";
   return { summary: `${verb} ${noun} "${recordName({ ...m, record: m.expected } as Mutation)}"`, details };

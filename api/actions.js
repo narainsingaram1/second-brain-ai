@@ -253,7 +253,7 @@ const shiftDate = (date, days) => {
 	d.setDate(d.getDate() + days);
 	return getLocalDateString(d);
 };
-const weekdayOf = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00`)).getDay();
+const weekdayOf$1 = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00`)).getDay();
 const cleanDays = (value) => Array.isArray(value) ? [...new Set(value.map(Number).filter((n) => Number.isInteger(n) && n >= 0 && n <= 6))].sort() : [];
 const MAX_ESTIMATE = 1440;
 function normalizeEstimate(value) {
@@ -289,11 +289,11 @@ function nextOccurrence(repeat, date, notBefore = date) {
 			next = getLocalDateString(month);
 		}
 	} else if (repeat.every === "week" && repeat.days?.length) {
-		const start = shiftDate(date, -weekdayOf(date));
+		const start = shiftDate(date, -weekdayOf$1(date));
 		for (let i = 1; i <= 3640; i++) {
 			next = shiftDate(date, i);
 			const week = Math.floor(Math.round((Date.parse(`${next}T12:00:00Z`) - Date.parse(`${start}T12:00:00Z`)) / 864e5) / 7);
-			if (next >= notBefore && week % interval === 0 && repeat.days.includes(weekdayOf(next))) break;
+			if (next >= notBefore && week % interval === 0 && repeat.days.includes(weekdayOf$1(next))) break;
 		}
 	} else {
 		const step = interval * (repeat.every === "week" ? 7 : 1);
@@ -311,12 +311,12 @@ function rollRepeats(tasks, today = getLocalDateString()) {
 	const ids = new Set(tasks.map((t) => t.id)), added = [];
 	const kept = tasks.map((task) => {
 		if (!task.repeat || task.status !== "completed") return task;
-		const { repeat, ...done } = task;
+		const { repeat, ...done } = task, { completedAt: _finished, ...again } = task;
 		const from = task.dueDate || today;
 		const next = nextOccurrence(repeat, from, from < today ? shiftDate(today, 1) : from);
 		const id = `${task.id.replace(/~\d{4}-\d{2}-\d{2}$/, "")}~${next}`;
 		if (next && !ids.has(id)) added.push({
-			...task,
+			...again,
 			id,
 			dueDate: next,
 			status: "not_started",
@@ -356,7 +356,7 @@ function normalizeMeetings(value) {
 }
 /** The classes that meet on a date, in order. Outside a course's first and last day there are none. */
 function classesOn(state, date) {
-	const day = weekdayOf(date);
+	const day = weekdayOf$1(date);
 	return (state.study?.courses || []).flatMap((c) => c.startsOn && date < c.startsOn || c.endsOn && date > c.endsOn || c.noClass?.includes(date) ? [] : (c.meetings || []).filter((m) => m.days.includes(day)).map((m) => ({
 		id: `class:${c.id}:${m.start}`,
 		courseId: c.id,
@@ -650,7 +650,7 @@ function newCard(front, back, sourceDocId, today = getLocalDateString()) {
 		lapses: 0
 	};
 }
-function addDays$1(date, days) {
+function addDays$3(date, days) {
 	const next = new Date(date);
 	next.setDate(next.getDate() + days);
 	return getLocalDateString(next);
@@ -663,7 +663,7 @@ function reviewCard(card, grade, now = /* @__PURE__ */ new Date()) {
 		lapses: card.lapses + 1,
 		interval: 1,
 		ease: Math.max(1.3, card.ease - .2),
-		due: addDays$1(now, 1)
+		due: addDays$3(now, 1)
 	};
 	const ease = Math.min(3, Math.max(1.3, card.ease + (grade === "hard" ? -.15 : grade === "easy" ? .15 : 0)));
 	const interval = card.reps === 0 ? grade === "easy" ? 4 : grade === "hard" ? 1 : 2 : card.reps === 1 ? grade === "easy" ? 7 : grade === "hard" ? 3 : 5 : Math.max(card.interval + 1, Math.round(card.interval * (grade === "hard" ? 1.2 : grade === "easy" ? ease * 1.3 : ease)));
@@ -672,7 +672,7 @@ function reviewCard(card, grade, now = /* @__PURE__ */ new Date()) {
 		reps: card.reps + 1,
 		interval,
 		ease,
-		due: addDays$1(now, interval)
+		due: addDays$3(now, interval)
 	};
 }
 function courseLabel(course) {
@@ -819,7 +819,7 @@ const KG_PER_LB = .45359237;
 const fromUnit = (value, unit) => unit === "lb" ? value * KG_PER_LB : value;
 const DATE$2 = /^\d{4}-\d{2}-\d{2}$/;
 const num = (v, lo, hi, digits = 3) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v * 10 ** digits) / 10 ** digits : void 0;
-const text$1 = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : void 0;
+const text$3 = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : void 0;
 const SET_KINDS = [
 	"warmup",
 	"working",
@@ -843,31 +843,31 @@ function normalizeSet(value) {
 function normalizeWorkoutExercise(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const e = value;
-	const name = text$1(e.name, 80), exerciseId = text$1(e.exerciseId, 120);
+	const name = text$3(e.name, 80), exerciseId = text$3(e.exerciseId, 120);
 	if (!name || !exerciseId) return void 0;
 	const out = {
-		id: text$1(e.id, 80) || crypto.randomUUID(),
+		id: text$3(e.id, 80) || crypto.randomUUID(),
 		exerciseId,
 		name,
 		sets: (Array.isArray(e.sets) ? e.sets : []).slice(0, 50).map(normalizeSet).filter((s) => !!s)
 	};
-	const note = text$1(e.note, 1e3);
+	const note = text$3(e.note, 1e3);
 	if (note) out.note = note;
 	return out;
 }
 function normalizeWorkout(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const w = value;
-	const id = text$1(w.id, 200), date = typeof w.date === "string" && DATE$2.test(w.date) ? w.date : void 0;
+	const id = text$3(w.id, 200), date = typeof w.date === "string" && DATE$2.test(w.date) ? w.date : void 0;
 	if (!id || !date) return void 0;
 	const now = (/* @__PURE__ */ new Date()).toISOString();
 	const out = {
 		id,
 		date,
-		name: text$1(w.name, 120) || "Workout",
+		name: text$3(w.name, 120) || "Workout",
 		exercises: (Array.isArray(w.exercises) ? w.exercises : []).slice(0, 60).map(normalizeWorkoutExercise).filter((e) => !!e),
-		createdAt: text$1(w.createdAt, 40) || now,
-		updatedAt: text$1(w.updatedAt, 40) || now
+		createdAt: text$3(w.createdAt, 40) || now,
+		updatedAt: text$3(w.updatedAt, 40) || now
 	};
 	for (const key of [
 		"planId",
@@ -875,10 +875,10 @@ function normalizeWorkout(value) {
 		"startedAt",
 		"finishedAt"
 	]) {
-		const v = text$1(w[key], 200);
+		const v = text$3(w[key], 200);
 		if (v) out[key] = v;
 	}
-	const duration = num(w.durationMin, 0, 1440, 0), note = text$1(w.note, 4e3);
+	const duration = num(w.durationMin, 0, 1440, 0), note = text$3(w.note, 4e3);
 	if (duration !== void 0) out.durationMin = duration;
 	if (note) out.note = note;
 	return out;
@@ -886,16 +886,16 @@ function normalizeWorkout(value) {
 function normalizePlanExercise(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const e = value;
-	const name = text$1(e.name, 80), exerciseId = text$1(e.exerciseId, 120);
+	const name = text$3(e.name, 80), exerciseId = text$3(e.exerciseId, 120);
 	if (!name || !exerciseId) return void 0;
 	const out = {
-		id: text$1(e.id, 80) || crypto.randomUUID(),
+		id: text$3(e.id, 80) || crypto.randomUUID(),
 		exerciseId,
 		name,
 		sets: num(e.sets, 1, 20, 0) ?? 3,
-		reps: text$1(e.reps, 20) || "8-12"
+		reps: text$3(e.reps, 20) || "8-12"
 	};
-	const rest = num(e.restSec, 0, 1800, 0), note = text$1(e.note, 500);
+	const rest = num(e.restSec, 0, 1800, 0), note = text$3(e.note, 500);
 	if (rest !== void 0) out.restSec = rest;
 	if (note) out.note = note;
 	return out;
@@ -903,10 +903,10 @@ function normalizePlanExercise(value) {
 function normalizePlanDay(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const d = value;
-	const name = text$1(d.name, 60);
+	const name = text$3(d.name, 60);
 	if (!name) return void 0;
 	const out = {
-		id: text$1(d.id, 80) || crypto.randomUUID(),
+		id: text$3(d.id, 80) || crypto.randomUUID(),
 		name,
 		exercises: (Array.isArray(d.exercises) ? d.exercises : []).slice(0, 30).map(normalizePlanExercise).filter((e) => !!e)
 	};
@@ -919,7 +919,7 @@ function normalizePlanDay(value) {
 function normalizeWorkoutPlan(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const p = value;
-	const id = text$1(p.id, 200), name = text$1(p.name, 80);
+	const id = text$3(p.id, 200), name = text$3(p.name, 80);
 	if (!id || !name) return void 0;
 	const now = (/* @__PURE__ */ new Date()).toISOString();
 	const out = {
@@ -927,10 +927,10 @@ function normalizeWorkoutPlan(value) {
 		name,
 		active: p.active === true,
 		days: (Array.isArray(p.days) ? p.days : []).slice(0, 14).map(normalizePlanDay).filter((d) => !!d),
-		createdAt: text$1(p.createdAt, 40) || now,
-		updatedAt: text$1(p.updatedAt, 40) || now
+		createdAt: text$3(p.createdAt, 40) || now,
+		updatedAt: text$3(p.updatedAt, 40) || now
 	};
-	const description = text$1(p.description, 1e3);
+	const description = text$3(p.description, 1e3);
 	if (description) out.description = description;
 	return out;
 }
@@ -2881,7 +2881,7 @@ function runOutput(key) {
 * How the assistant makes and changes files (documents, spreadsheets, slides, interactive pages, code). A file is plain
 * text, so it writes the file itself; Word, Excel, PowerPoint and PDF copies are made on the user's device.
 */
-const text = (description) => ({
+const text$2 = (description) => ({
 	type: "string",
 	description
 });
@@ -2901,15 +2901,15 @@ const FILE_TOOLS = [
 						type: "string",
 						enum: [...FILE_KINDS]
 					},
-					title: text("Short and specific, without a file extension."),
-					language: text("code only: the language, e.g. python."),
+					title: text$2("Short and specific, without a file extension."),
+					language: text$2("code only: the language, e.g. python."),
 					theme: {
 						type: "string",
 						enum: Object.keys(DECK_THEMES),
 						description: "slides only. paper (warm, serif headings), plain (white, blue), night (dark), brick (warm red)."
 					},
-					content: text(content),
-					fromOutput: text("Instead of content: a text or CSV file your run_code call wrote, by the fromOutput value it returned. Use it for data you computed rather than typing it out again.")
+					content: text$2(content),
+					fromOutput: text$2("Instead of content: a text or CSV file your run_code call wrote, by the fromOutput value it returned. Use it for data you computed rather than typing it out again.")
 				}
 			}
 		}
@@ -2924,7 +2924,7 @@ const FILE_TOOLS = [
 				additionalProperties: false,
 				required: ["fileId"],
 				properties: {
-					fileId: text("ID of the file."),
+					fileId: text$2("ID of the file."),
 					edits: {
 						type: "array",
 						minItems: 1,
@@ -2954,12 +2954,12 @@ const FILE_TOOLS = [
 							additionalProperties: false,
 							required: ["cell", "value"],
 							properties: {
-								cell: text("B4, or Budget!B4 when there are several sheets."),
-								value: text("Text, a number, or a formula starting with =.")
+								cell: text$2("B4, or Budget!B4 when there are several sheets."),
+								value: text$2("Text, a number, or a formula starting with =.")
 							}
 						}
 					},
-					append: text("Text added at the end: another section, more slides (starting with ---) or more rows."),
+					append: text$2("Text added at the end: another section, more slides (starting with ---) or more rows."),
 					newTitle: { type: "string" },
 					language: { type: "string" },
 					theme: {
@@ -2971,9 +2971,9 @@ const FILE_TOOLS = [
 						minimum: 1,
 						description: "Bring back an earlier version by its number from read_record."
 					},
-					note: text("What changed, in a few words, for the version history."),
-					content: text(`Only for a full rewrite. ${content}`),
-					fromOutput: text("Replace the content with a file your run_code call wrote.")
+					note: text$2("What changed, in a few words, for the version history."),
+					content: text$2(`Only for a full rewrite. ${content}`),
+					fromOutput: text$2("Replace the content with a file your run_code call wrote.")
 				}
 			}
 		}
@@ -2987,7 +2987,7 @@ const FILE_TOOLS = [
 				type: "object",
 				additionalProperties: false,
 				required: ["fileId"],
-				properties: { fileId: text("ID of the file.") }
+				properties: { fileId: text$2("ID of the file.") }
 			}
 		}
 	}
@@ -3265,12 +3265,12 @@ const MIN_CHUNK = 20;
 const STEP$2 = 5;
 const BREAK = 10;
 const AHEAD_DAYS = 14;
-const toMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+const toMinutes$1 = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
 const toTime = (n) => {
 	const m = Math.max(0, Math.min(1439, Math.round(n)));
 	return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 };
-const clamp = (value, min, max, fallback) => {
+const clamp$3 = (value, min, max, fallback) => {
 	const n = Math.round(Number(value));
 	return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
@@ -3278,7 +3278,7 @@ function normalizePlanning(value) {
 	const d = DEFAULT_PLANNING, v = value && typeof value === "object" ? value : {};
 	const start = isValidTime(v.start) ? v.start : d.start, end = isValidTime(v.end) ? v.end : d.end;
 	return {
-		...toMinutes(end) - toMinutes(start) >= 60 ? {
+		...toMinutes$1(end) - toMinutes$1(start) >= 60 ? {
 			start,
 			end
 		} : {
@@ -3290,9 +3290,9 @@ function normalizePlanning(value) {
 			"afternoon",
 			"evening"
 		].includes(v.peak) ? v.peak : d.peak,
-		focus: clamp(v.focus, 25, 120, d.focus),
-		maxWork: clamp(v.maxWork, 30, 960, d.maxWork),
-		buffer: clamp(v.buffer, 0, 60, d.buffer),
+		focus: clamp$3(v.focus, 25, 120, d.focus),
+		maxWork: clamp$3(v.maxWork, 30, 960, d.maxWork),
+		buffer: clamp$3(v.buffer, 0, 60, d.buffer),
 		lunch: v.lunch !== false,
 		dinner: v.dinner !== false
 	};
@@ -3319,7 +3319,7 @@ function minutesLeft(task) {
 	return Math.max(10, Math.ceil(left / STEP$2) * STEP$2);
 }
 function habitDueOn(habit, date) {
-	const day = weekdayOf(date), weekend = day === 0 || day === 6;
+	const day = weekdayOf$1(date), weekend = day === 0 || day === 6;
 	return habit.frequency === "daily" || habit.frequency === "weekends" === weekend;
 }
 const EXERCISE = /\b(gym|work ?out|lift(ing)?|exercise|training|train)\b/i;
@@ -3330,16 +3330,16 @@ function fixedBlocks(state, date, busy = []) {
 	const blocks = [], allDay = [];
 	const same = (a, title, span) => {
 		if (!overlap({
-			start: toMinutes(a.start),
-			end: toMinutes(a.end)
-		}, span) || Math.abs(toMinutes(a.start) - span.start) > 15) return false;
+			start: toMinutes$1(a.start),
+			end: toMinutes$1(a.end)
+		}, span) || Math.abs(toMinutes$1(a.start) - span.start) > 15) return false;
 		const x = words$1(a.title), y = words$1(title), common = [...x].filter((w) => y.has(w)).length;
 		return common > 0 && common >= Math.min(x.size, y.size) * .5;
 	};
 	const add = (kind, ref, title, start, end, location) => {
 		const span = {
-			start: toMinutes(start),
-			end: toMinutes(end)
+			start: toMinutes$1(start),
+			end: toMinutes$1(end)
 		};
 		if (span.end <= span.start || blocks.some((b) => same(b, title, span))) return;
 		blocks.push({
@@ -3361,7 +3361,7 @@ function fixedBlocks(state, date, busy = []) {
 			continue;
 		}
 		const start = date > from ? "00:00" : e.startTime;
-		const end = date < to ? "23:59" : e.endTime || toTime(Math.min(1439, toMinutes(start) + 60));
+		const end = date < to ? "23:59" : e.endTime || toTime(Math.min(1439, toMinutes$1(start) + 60));
 		add("event", `${prefix}:${e.id}`, e.title, start, end, e.location);
 	}
 	return {
@@ -3388,7 +3388,7 @@ function workFor(state, date, first, from) {
 			task,
 			minutes: share,
 			must,
-			latest: until === 0 && task.dueTime && toMinutes(task.dueTime) > from ? toMinutes(task.dueTime) : 1440,
+			latest: until === 0 && task.dueTime && toMinutes$1(task.dueTime) > from ? toMinutes$1(task.dueTime) : 1440,
 			order: urgency
 		}];
 	}).sort((a, b) => Number(b.must) - Number(a.must) || (a.must && b.must && a.latest !== b.latest && a.order > -500 && b.order > -500 ? a.latest - b.latest : a.order - b.order));
@@ -3440,7 +3440,7 @@ function buildDay(state, request) {
 	const { blocks: fixed, allDay } = fixedBlocks(state, date, request.busy);
 	const set = fixed.filter((b) => !skipped.has(b.ref));
 	const kept = pins.filter((p) => !skipped.has(p.ref));
-	const start = toMinutes(isValidTime(request.start) ? request.start : settings.start), end = toMinutes(isValidTime(request.end) ? request.end : settings.end);
+	const start = toMinutes$1(isValidTime(request.start) ? request.start : settings.start), end = toMinutes$1(isValidTime(request.end) ? request.end : settings.end);
 	const from = date === today ? Math.max(start, Math.ceil((now.getHours() * 60 + now.getMinutes()) / STEP$2) * STEP$2) : start;
 	const attempt = (tasksFirst) => {
 		const gaps = new Gaps(from < end ? [{
@@ -3448,12 +3448,12 @@ function buildDay(state, request) {
 			end
 		}] : []);
 		for (const b of set) gaps.take({
-			start: toMinutes(b.start) - settings.buffer,
-			end: toMinutes(b.end) + settings.buffer
+			start: toMinutes$1(b.start) - settings.buffer,
+			end: toMinutes$1(b.end) + settings.buffer
 		});
 		for (const b of kept) gaps.take({
-			start: toMinutes(b.start),
-			end: toMinutes(b.end)
+			start: toMinutes$1(b.start),
+			end: toMinutes$1(b.end)
 		});
 		const blocks = [...set, ...kept], unplaced = [];
 		const placed = new Set(blocks.map((b) => b.ref));
@@ -3491,7 +3491,7 @@ function buildDay(state, request) {
 		}
 		const around = () => {
 			const exercise = state.habits.find((h) => EXERCISE.test(h.name));
-			const plan = state.workoutPlans?.find((p) => p.active)?.days.find((d) => d.weekdays?.includes(weekdayOf(date)));
+			const plan = state.workoutPlans?.find((p) => p.active)?.days.find((d) => d.weekdays?.includes(weekdayOf$1(date)));
 			const trained = (state.workouts || []).some((w) => w.date === date) || !!exercise?.history[date];
 			for (const h of state.habits) {
 				if (!habitDueOn(h, date) || h.history[date] || !open(`habit:${h.id}`)) continue;
@@ -3542,7 +3542,7 @@ function buildDay(state, request) {
 			}
 		};
 		if (!tasksFirst) around();
-		let budget = settings.maxWork - kept.filter((b) => b.kind === "task").reduce((n, b) => n + toMinutes(b.end) - toMinutes(b.start), 0), work = settings.maxWork - budget;
+		let budget = settings.maxWork - kept.filter((b) => b.kind === "task").reduce((n, b) => n + toMinutes$1(b.end) - toMinutes$1(b.start), 0), work = settings.maxWork - budget;
 		const peak = PARTS[settings.peak];
 		for (const item of workFor(state, date, first, from)) {
 			const ref = `task:${item.task.id}`;
@@ -3630,7 +3630,7 @@ function liveBlocks(state, plan, busy, now = wallNow()) {
 		return [{
 			...b,
 			done,
-			past: toMinutes(b.end) <= minute
+			past: toMinutes$1(b.end) <= minute
 		}];
 	}).sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end));
 }
@@ -3697,12 +3697,12 @@ function pinBlock(state, date, pin) {
 	if (!isValidTime(pin.start)) throw new Error("Give the start time as 24-hour HH:MM.");
 	const [kind, id] = [pin.ref?.slice(0, pin.ref.indexOf(":")) || "", pin.ref?.slice(pin.ref.indexOf(":") + 1) || ""];
 	const task = kind === "task" ? state.tasks.find((t) => t.id === id) : void 0, habit = kind === "habit" ? state.habits.find((h) => h.id === id) : void 0;
-	const plan = kind === "workout" ? state.workoutPlans?.find((p) => p.id === id)?.days.find((d) => d.weekdays?.includes(weekdayOf(date))) : void 0;
+	const plan = kind === "workout" ? state.workoutPlans?.find((p) => p.id === id)?.days.find((d) => d.weekdays?.includes(weekdayOf$1(date))) : void 0;
 	if (pin.ref && pin.ref !== "review" && !pin.ref.startsWith("meal:") && !pin.ref.startsWith("custom:") && !task && !habit && !plan) throw new Error(`Nothing matches ${pin.ref}. Use a task, habit, workout, review or meal reference from the plan, or just a title.`);
 	const title = (task?.title || habit?.name || plan?.name || pin.title || (pin.ref === "review" ? "Daily review" : pin.ref === "meal:lunch" ? "Lunch" : pin.ref === "meal:dinner" ? "Dinner" : "")).trim().slice(0, 200);
 	if (!title) throw new Error("Say what this block is for.");
 	const minutes = normalizeEstimate(pin.minutes) || (task ? Math.min(minutesLeft(task), 180) : habit ? habit.minutes || (EXERCISE.test(habit.name) ? WORKOUT_MINUTES : 15) : plan ? WORKOUT_MINUTES : 30);
-	const start = toMinutes(pin.start), end = Math.min(1439, start + minutes), ref = pin.ref || `custom:${title.toLocaleLowerCase()}`;
+	const start = toMinutes$1(pin.start), end = Math.min(1439, start + minutes), ref = pin.ref || `custom:${title.toLocaleLowerCase()}`;
 	return {
 		id: `${ref}@${pin.start}`,
 		kind: task ? "task" : habit ? "habit" : plan ? "workout" : pin.ref === "review" ? "review" : pin.ref?.startsWith("meal:") ? "meal" : "custom",
@@ -4151,6 +4151,961 @@ function readTrackerFields(kind, args) {
 		out[f.key] = value.slice(0, 500);
 	}
 	return out;
+}
+// src/utils/healthMetrics.ts
+const MIN_BASELINE = 7;
+const addDays$2 = (date, days) => {
+	const d = /* @__PURE__ */ new Date(`${date}T12:00:00Z`);
+	d.setUTCDate(d.getUTCDate() + days);
+	return d.toISOString().slice(0, 10);
+};
+const clamp$2 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const mean$2 = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+const round$1 = (v, d = 0) => Math.round(v * 10 ** d) / 10 ** d;
+function stats(xs) {
+	if (xs.length < MIN_BASELINE) return void 0;
+	const m = mean$2(xs);
+	return {
+		mean: m,
+		sd: Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (xs.length - 1)),
+		n: xs.length
+	};
+}
+function localToday(now = /* @__PURE__ */ new Date()) {
+	return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+}
+/** Maximum heart rate: the user's own number, else the highest seen in a year of workouts, else from age. */
+function maxHeartRate(days, profile, today) {
+	if (profile?.maxHr) return {
+		value: profile.maxHr,
+		source: "your setting"
+	};
+	const since = addDays$2(today, -365);
+	let seen = 0;
+	for (const d of days) {
+		if (d.date < since) continue;
+		seen = Math.max(seen, d.metrics.maxHr || 0, ...(d.workouts || []).map((w) => w.maxHr || 0));
+	}
+	if (seen >= 150) return {
+		value: seen,
+		source: "highest in your workouts this year"
+	};
+	if (profile?.birthYear) return {
+		value: Math.round(208 - .7 * (Number(today.slice(0, 4)) - profile.birthYear)),
+		source: "estimated from age"
+	};
+	return {
+		value: 190,
+		source: "default (add your age or max HR)"
+	};
+}
+/** Banister TRIMP for one workout; falls back to a moderate-effort estimate without heart rate. */
+function workoutLoad(minutes, avgHr, restHr, maxHr, sex) {
+	if (!avgHr || maxHr <= restHr) return minutes * .84;
+	const hrr = clamp$2((avgHr - restHr) / (maxHr - restHr), 0, 1);
+	const [a, k] = sex === "female" ? [.86, 1.67] : [.64, 1.92];
+	return minutes * hrr * a * Math.exp(k * hrr);
+}
+function recoveryFor(date, day, window, goalMin) {
+	const parts = [];
+	const hrvBase = stats(window(date, "hrv", Math.log));
+	if (day.metrics.hrv && hrvBase) {
+		const z = clamp$2((Math.log(day.metrics.hrv) - hrvBase.mean) / Math.max(hrvBase.sd, .05), -3, 3);
+		parts.push({
+			key: "hrv",
+			label: "HRV",
+			weight: .45,
+			z,
+			good: z >= 0,
+			detail: `${day.metrics.hrv} ms vs your usual ${Math.round(Math.exp(hrvBase.mean))} ms`
+		});
+	}
+	const rhrBase = stats(window(date, "restingHr"));
+	if (day.metrics.restingHr && rhrBase) {
+		const z = clamp$2((day.metrics.restingHr - rhrBase.mean) / Math.max(rhrBase.sd, 1), -3, 3);
+		parts.push({
+			key: "restingHr",
+			label: "Resting HR",
+			weight: .3,
+			z: -z,
+			good: z <= 0,
+			detail: `${day.metrics.restingHr} bpm vs your usual ${Math.round(rhrBase.mean)} bpm`
+		});
+	}
+	if (!parts.length) return void 0;
+	if (day.metrics.sleepMin !== void 0) {
+		const ratio = day.metrics.sleepMin / goalMin;
+		const z = clamp$2((ratio - 1) / .15, -3, 1);
+		parts.push({
+			key: "sleep",
+			label: "Sleep",
+			weight: .25,
+			z,
+			good: ratio >= .9,
+			detail: `${hm(day.metrics.sleepMin)} of your ${hm(goalMin)} goal`
+		});
+	}
+	let raw = parts.reduce((a, p) => a + p.weight * p.z, 0) / parts.reduce((a, p) => a + p.weight, 0);
+	const respBase = stats(window(date, "respRate"));
+	if (day.metrics.respRate && respBase) {
+		const z = (day.metrics.respRate - respBase.mean) / Math.max(respBase.sd, .3);
+		if (z > 1) {
+			raw -= .5 * (z - 1);
+			parts.push({
+				key: "respRate",
+				label: "Breathing rate",
+				weight: 0,
+				z: -z,
+				good: false,
+				detail: `${day.metrics.respRate} br/min, above your usual ${round$1(respBase.mean, 1)}`
+			});
+		}
+	}
+	const score = Math.round(100 / (1 + Math.exp(-(1.3 * raw + .4))));
+	return {
+		date,
+		score,
+		label: score >= 70 ? "Primed" : score >= 45 ? "Normal" : score >= 30 ? "Strained" : "Take it easy",
+		components: parts.map(({ weight: _w, ...p }) => ({
+			...p,
+			z: round$1(p.z, 2)
+		}))
+	};
+}
+const hm = (minutes) => `${Math.floor(minutes / 60)}h ${String(Math.round(minutes % 60)).padStart(2, "0")}m`;
+// src/utils/healthInsights.ts
+/**
+* Deeper reading of Apple Health days. Pure, like healthMetrics: the workspace, the assistant and the tests
+* share it.
+*
+* - Sleep score: six parts, each judged against what you needed that night and against your own history.
+*   The target moves: sleep need is your goal, plus some of the debt you carry, plus extra after hard
+*   training the day before.
+* - Patterns: rank correlations between what you did (daylight, steps, training, workout timing, bedtime)
+*   and what followed (sleep score, deep sleep, HRV, recovery), kept only when the link is clear in your
+*   data. Each comes with the plain difference between your high and low days.
+* - Weekday rhythm, social jetlag (weekend shift of the sleep midpoint), the bedtime window with your best
+*   mornings, bedtime drift, personal records and how long sleep debt takes to clear.
+*
+* Patterns are associations in one person's data, not proof of cause and not medical advice.
+*/
+const addDays$1 = (date, days) => {
+	const d = /* @__PURE__ */ new Date(`${date}T12:00:00Z`);
+	d.setUTCDate(d.getUTCDate() + days);
+	return d.toISOString().slice(0, 10);
+};
+const weekdayOf = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00Z`)).getUTCDay();
+const clamp$1 = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const mean$1 = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+const round = (v, d = 0) => Math.round(v * 10 ** d) / 10 ** d;
+const sd$1 = (xs) => {
+	const m = mean$1(xs);
+	return Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / Math.max(1, xs.length - 1));
+};
+const median = (xs) => {
+	const s = [...xs].sort((a, b) => a - b);
+	const i = s.length >> 1;
+	return s.length % 2 ? s[i] : (s[i - 1] + s[i]) / 2;
+};
+const quantile$1 = (sorted, q) => {
+	const p = (sorted.length - 1) * q, i = Math.floor(p);
+	return sorted[i] + (sorted[Math.min(i + 1, sorted.length - 1)] - sorted[i]) * (p - i);
+};
+const minutesOf$1 = (stamp) => Number(stamp.slice(11, 13)) * 60 + Number(stamp.slice(14, 16));
+/** Bedtimes on the evening clock: 11 PM is 23:00, 1 AM is 25:00. */
+const bedMinutes$1 = (stamp) => {
+	const m = minutesOf$1(stamp);
+	return m < 1080 ? m + 1440 : m;
+};
+const clock = (minutes) => {
+	const m = (Math.round(minutes) % 1440 + 1440) % 1440;
+	const h = Math.floor(m / 60), mm = m % 60;
+	return `${h % 12 || 12}:${String(mm).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
+};
+/** "45 min" under an hour, "1h 20m" above. */
+const dur = (minutes) => minutes < 60 ? `${Math.round(minutes)} min` : hm(minutes);
+const WEEKDAYS = [
+	"Sunday",
+	"Monday",
+	"Tuesday",
+	"Wednesday",
+	"Thursday",
+	"Friday",
+	"Saturday"
+];
+function formatValue(kind, v) {
+	switch (kind) {
+		case "score": return `${Math.round(v)}`;
+		case "min": return `${Math.round(v)} min`;
+		case "hm": return hm(Math.max(0, v));
+		case "count": return v >= 1e4 ? `${(v / 1e3).toFixed(1)}k` : Math.round(v).toLocaleString();
+		case "kcal": return `${Math.round(v)} kcal`;
+		case "ms": return `${Math.round(v)} ms`;
+		case "bpm": return `${Math.round(v)} bpm`;
+		case "clock": return clock(v);
+		case "load": return `${Math.round(v)}`;
+		case "pct": return `${Math.round(v)}%`;
+	}
+}
+function dailyLoads(days, profile, today) {
+	const max = maxHeartRate(days, profile, today).value;
+	const out = /* @__PURE__ */ new Map();
+	for (const d of days) {
+		const rest = d.metrics.restingHr ?? 60;
+		let load = 0;
+		if (d.workouts?.length) for (const w of d.workouts) load += workoutLoad(w.minutes, w.avgHr, rest, max, profile?.sex);
+		else if (d.metrics.exerciseMin) load = d.metrics.exerciseMin * .84;
+		out.set(d.date, load);
+	}
+	return out;
+}
+const restorativeShare = (d) => {
+	const s = d?.metrics.sleepMin, deep = d?.metrics.deepMin, rem = d?.metrics.remMin;
+	return s && deep !== void 0 && rem !== void 0 ? (deep + rem) / s : void 0;
+};
+function efficiencyOf(d) {
+	const s = d.metrics.sleepMin;
+	if (!s) return void 0;
+	if (d.metrics.inBedMin && d.metrics.inBedMin >= s) return s / d.metrics.inBedMin;
+	if (d.metrics.awakeMin !== void 0) return s / (s + d.metrics.awakeMin);
+	if (d.sleepStart && d.sleepEnd) {
+		const span = (Date.parse(`${d.sleepEnd.replace(" ", "T")}:00Z`) - Date.parse(`${d.sleepStart.replace(" ", "T")}:00Z`)) / 6e4;
+		if (span >= s && span < 1440) return s / span;
+	}
+}
+const sleepLabel = (score) => score >= 85 ? "Excellent" : score >= 70 ? "Good" : score >= 50 ? "Fair" : "Poor";
+/** Sleep need for the night ending on `date`: goal + part of the debt carried in + extra after hard training. */
+function sleepNeedFor(date, byDate, loads, goalMin) {
+	let debt = 0;
+	for (let i = 1; i <= 14; i++) {
+		const s = byDate.get(addDays$1(date, -i))?.metrics.sleepMin;
+		if (s !== void 0) debt += .85 ** (i - 1) * (goalMin - s);
+	}
+	debt = Math.max(0, debt);
+	const debtMin = Math.min(45, Math.round(debt * .15 / 5) * 5);
+	const trainingMin = Math.min(40, Math.round((loads.get(addDays$1(date, -1)) || 0) * .2 / 5) * 5);
+	return {
+		totalMin: goalMin + debtMin + trainingMin,
+		goalMin,
+		debtMin,
+		trainingMin
+	};
+}
+function scoreNight(date, byDate, loads, goalMin) {
+	const day = byDate.get(date);
+	const sleepMin = day?.metrics.sleepMin;
+	if (!day || !sleepMin || sleepMin < 60) return void 0;
+	const prior = (n) => Array.from({ length: n }, (_, i) => byDate.get(addDays$1(date, -i - 1))).filter((d) => !!d);
+	const prior28 = prior(28), prior14 = prior(14);
+	const need = sleepNeedFor(date, byDate, loads, goalMin);
+	const parts = [];
+	const ratio = sleepMin / need.totalMin;
+	parts.push({
+		key: "duration",
+		label: "Duration",
+		weight: .3,
+		score: Math.round(clamp$1(100 - 180 * (1 - ratio), 0, 100)),
+		detail: ratio >= 1 ? `${hm(sleepMin)}, enough for the ${hm(need.totalMin)} you needed` : `${hm(sleepMin)} of the ${hm(need.totalMin)} you needed (${hm(need.totalMin - sleepMin)} short)`
+	});
+	const eff = efficiencyOf(day);
+	if (eff !== void 0) parts.push({
+		key: "efficiency",
+		label: "Efficiency",
+		weight: .15,
+		score: Math.round(clamp$1((eff - .75) / (.93 - .75) * 100, 0, 100)),
+		detail: `${Math.round(eff * 100)}% of time in bed asleep`
+	});
+	const share = restorativeShare(day);
+	if (share !== void 0) {
+		const history = prior28.map(restorativeShare).filter((v) => v !== void 0);
+		const absolute = clamp$1((share - .2) / (.42 - .2) * 100, 0, 100);
+		let score = absolute, detail = `${Math.round(share * 100)}% deep + REM`;
+		if (history.length >= 7) {
+			const m = mean$1(history), z = (share - m) / Math.max(sd$1(history), .02);
+			score = .5 * absolute + .5 * clamp$1(70 + 15 * z, 0, 100);
+			detail += `, your usual is ${Math.round(m * 100)}%`;
+		}
+		parts.push({
+			key: "restorative",
+			label: "Deep + REM",
+			weight: .2,
+			score: Math.round(score),
+			detail
+		});
+	}
+	if (day.sleepStart) {
+		const beds = prior14.filter((d) => d.sleepStart).map((d) => bedMinutes$1(d.sleepStart));
+		if (beds.length >= 4) {
+			const usual = median(beds), bed = bedMinutes$1(day.sleepStart), dev = Math.abs(bed - usual);
+			parts.push({
+				key: "timing",
+				label: "Timing",
+				weight: .15,
+				score: Math.round(clamp$1(100 - Math.max(0, dev - 15) * 1.1, 0, 100)),
+				detail: dev <= 15 ? `Asleep at ${clock(bed)}, right on your usual ${clock(usual)}` : `Asleep at ${clock(bed)}, ${Math.round(dev)} min ${bed > usual ? "later" : "earlier"} than your usual ${clock(usual)}`
+			});
+		}
+	}
+	if (day.metrics.awakeMin !== void 0) {
+		const awake = day.metrics.awakeMin;
+		parts.push({
+			key: "interruptions",
+			label: "Interruptions",
+			weight: .1,
+			score: Math.round(clamp$1(100 - Math.max(0, awake - 10) * 1.5, 0, 100)),
+			detail: `${Math.round(awake)} min awake during the night`
+		});
+	}
+	const hrvHist = prior28.map((d) => d.metrics.hrv).filter((v) => !!v).map(Math.log);
+	const rhrHist = prior28.map((d) => d.metrics.restingHr).filter((v) => !!v);
+	const zs = [];
+	const notes = [];
+	if (day.metrics.hrv && hrvHist.length >= 7) {
+		const z = clamp$1((Math.log(day.metrics.hrv) - mean$1(hrvHist)) / Math.max(sd$1(hrvHist), .05), -3, 3);
+		zs.push(z);
+		notes.push(`HRV ${day.metrics.hrv} ms vs ${Math.round(Math.exp(mean$1(hrvHist)))}`);
+	}
+	if (day.metrics.restingHr && rhrHist.length >= 7) {
+		const z = clamp$1((day.metrics.restingHr - mean$1(rhrHist)) / Math.max(sd$1(rhrHist), 1), -3, 3);
+		zs.push(-z);
+		notes.push(`resting HR ${day.metrics.restingHr} vs ${Math.round(mean$1(rhrHist))} bpm`);
+	}
+	if (zs.length) parts.push({
+		key: "physiology",
+		label: "Overnight recovery",
+		weight: .1,
+		score: Math.round(clamp$1(65 + 15 * mean$1(zs), 0, 100)),
+		detail: notes.join(", ")
+	});
+	const total = parts.reduce((a, p) => a + p.weight, 0);
+	const score = Math.round(parts.reduce((a, p) => a + p.weight * p.score, 0) / total);
+	const night = {
+		date,
+		score,
+		label: sleepLabel(score),
+		components: parts.map((p) => ({
+			...p,
+			weight: round(p.weight / total, 3)
+		})),
+		need,
+		sleepMin
+	};
+	if (day.sleepStart) night.bedtime = bedMinutes$1(day.sleepStart);
+	if (day.sleepEnd) night.wake = minutesOf$1(day.sleepEnd);
+	if (eff !== void 0) night.efficiency = round(eff, 3);
+	if (day.metrics.deepMin !== void 0 || day.metrics.remMin !== void 0) night.stages = {
+		deepMin: day.metrics.deepMin || 0,
+		remMin: day.metrics.remMin || 0,
+		coreMin: day.metrics.coreMin || 0,
+		awakeMin: day.metrics.awakeMin || 0
+	};
+	if (score < 85) {
+		const worst = [...night.components].sort((a, b) => b.weight * (100 - b.score) - a.weight * (100 - a.score))[0];
+		const timing = night.components.find((c) => c.key === "timing");
+		night.topFix = {
+			duration: `Duration cost the most: another ${hm(Math.max(0, need.totalMin - sleepMin))} would have covered what you needed.`,
+			efficiency: "Time lying awake in bed cost the most points.",
+			restorative: "Less deep and REM sleep than usual cost the most points.",
+			timing: timing ? `Bedtime cost the most. ${timing.detail}.` : "Bedtime cost the most points.",
+			interruptions: `Waking up during the night cost the most (${Math.round(day.metrics.awakeMin || 0)} min awake).`,
+			physiology: "Your heart didn't settle overnight (HRV low or resting heart rate up), which can mean stress, illness, alcohol or a late meal."
+		}[worst.key];
+	}
+	return night;
+}
+function ranks$1(xs) {
+	const order = xs.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
+	const r = new Array(xs.length);
+	for (let i = 0; i < order.length;) {
+		let j = i;
+		while (j + 1 < order.length && order[j + 1][0] === order[i][0]) j++;
+		for (let k = i; k <= j; k++) r[order[k][1]] = (i + j) / 2;
+		i = j + 1;
+	}
+	return r;
+}
+function pearson$1(a, b) {
+	const ma = mean$1(a), mb = mean$1(b);
+	let num = 0, da = 0, db = 0;
+	for (let i = 0; i < a.length; i++) {
+		num += (a[i] - ma) * (b[i] - mb);
+		da += (a[i] - ma) ** 2;
+		db += (b[i] - mb) ** 2;
+	}
+	return da && db ? num / Math.sqrt(da * db) : 0;
+}
+const spearman = (a, b) => pearson$1(ranks$1(a), ranks$1(b));
+const FACTORS = {
+	prevDaylight: {
+		key: "prevDaylight",
+		label: "Daylight the day before",
+		kind: "min",
+		more: "More daylight",
+		high: (v) => `after days with at least ${v} of daylight`,
+		low: (v) => `after days under ${v}`
+	},
+	prevSteps: {
+		key: "prevSteps",
+		label: "Steps the day before",
+		kind: "count",
+		more: "Moving more",
+		high: (v) => `after days of ${v}+ steps`,
+		low: (v) => `after days under ${v}`
+	},
+	prevExercise: {
+		key: "prevExercise",
+		label: "Exercise the day before",
+		kind: "min",
+		more: "More exercise",
+		high: (v) => `after at least ${v} of exercise`,
+		low: (v) => `after days under ${v}`
+	},
+	prevKcal: {
+		key: "prevKcal",
+		label: "Active energy the day before",
+		kind: "kcal",
+		more: "More active days",
+		high: (v) => `after days burning at least ${v}`,
+		low: (v) => `after days under ${v}`
+	},
+	prevLoad: {
+		key: "prevLoad",
+		label: "Training load the day before",
+		kind: "load",
+		more: "Harder training",
+		high: (v) => `after a training load of ${v} or more`,
+		low: (v) => `after days under ${v}`
+	},
+	prevWorkoutEnd: {
+		key: "prevWorkoutEnd",
+		label: "When your last workout ended",
+		kind: "clock",
+		more: "Later workouts",
+		high: (v) => `when your workout ends after ${v}`,
+		low: (v) => `when it ends before ${v}`
+	},
+	bedtime: {
+		key: "bedtime",
+		label: "Bedtime",
+		kind: "clock",
+		more: "Later bedtimes",
+		high: (v) => `on nights you fall asleep after ${v}`,
+		low: (v) => `on nights you're asleep before ${v}`
+	},
+	bedShift: {
+		key: "bedShift",
+		label: "Bedtime off your usual",
+		kind: "min",
+		more: "Irregular bedtimes",
+		high: (v) => `when bedtime is at least ${v} off your usual`,
+		low: (v) => `when it's within ${v}`
+	},
+	sleepMin: {
+		key: "sleepMin",
+		label: "Sleep",
+		kind: "hm",
+		more: "Longer sleep",
+		high: (v) => `after nights of at least ${v}`,
+		low: (v) => `after nights under ${v}`
+	}
+};
+const OUTCOMES = {
+	sleepScore: {
+		key: "sleepScore",
+		label: "sleep score",
+		short: "sleep score",
+		kind: "score",
+		higherIsBetter: true,
+		more: "",
+		high: (v) => v,
+		low: (v) => v
+	},
+	deepMin: {
+		key: "deepMin",
+		label: "deep sleep",
+		short: "deep sleep",
+		kind: "min",
+		higherIsBetter: true,
+		more: "",
+		high: (v) => v,
+		low: (v) => v
+	},
+	hrv: {
+		key: "hrv",
+		label: "HRV next morning",
+		short: "HRV",
+		kind: "ms",
+		higherIsBetter: true,
+		more: "",
+		high: (v) => v,
+		low: (v) => v
+	},
+	recovery: {
+		key: "recovery",
+		label: "recovery",
+		short: "recovery",
+		kind: "score",
+		higherIsBetter: true,
+		more: "",
+		high: (v) => v,
+		low: (v) => v
+	},
+	sleepMinOut: {
+		key: "sleepMin",
+		label: "sleep",
+		short: "sleep",
+		kind: "hm",
+		higherIsBetter: true,
+		more: "",
+		high: (v) => v,
+		low: (v) => v
+	},
+	bedtimeOut: {
+		key: "bedtime",
+		label: "bedtime",
+		short: "bedtime",
+		kind: "clock",
+		more: "",
+		high: (v) => v,
+		low: (v) => v
+	},
+	steps: {
+		key: "steps",
+		label: "steps that day",
+		short: "activity",
+		kind: "count",
+		higherIsBetter: true,
+		more: "",
+		high: (v) => v,
+		low: (v) => v
+	}
+};
+const PAIRS = [
+	["prevDaylight", "sleepScore"],
+	["prevDaylight", "bedtimeOut"],
+	["prevSteps", "sleepScore"],
+	["prevExercise", "deepMin"],
+	["prevKcal", "sleepMinOut"],
+	["prevLoad", "hrv"],
+	["prevWorkoutEnd", "sleepScore"],
+	["bedtime", "recovery"],
+	["bedtime", "deepMin"],
+	["bedShift", "hrv"],
+	["sleepMin", "hrv"],
+	["sleepMin", "steps"]
+];
+const MIN_PAIRS = 14;
+function discover(rows) {
+	const out = [];
+	for (const [fk, ok] of PAIRS) {
+		const f = FACTORS[fk], o = OUTCOMES[ok];
+		const pts = rows.filter((r) => r[f.key] !== void 0 && r[o.key] !== void 0).map((r) => ({
+			x: r[f.key],
+			y: r[o.key],
+			date: r.date
+		}));
+		if (pts.length < MIN_PAIRS) continue;
+		const xs = pts.map((p) => p.x);
+		if (sd$1(xs) === 0) continue;
+		const rho = spearman(xs, pts.map((p) => p.y));
+		const n = pts.length;
+		const t = Math.abs(rho) * Math.sqrt((n - 2) / Math.max(1e-6, 1 - rho * rho));
+		if (Math.abs(rho) < .22 || t < 2.1) continue;
+		const sorted = [...xs].sort((a, b) => a - b);
+		const lo = quantile$1(sorted, 1 / 3), hi = quantile$1(sorted, 2 / 3);
+		const low = pts.filter((p) => p.x <= lo), high = pts.filter((p) => p.x >= hi);
+		if (low.length < 4 || high.length < 4 || hi === lo) continue;
+		const hy = mean$1(high.map((p) => p.y)), ly = mean$1(low.map((p) => p.y));
+		if (Math.abs(hy - ly) < {
+			score: 3,
+			min: 5,
+			hm: 10,
+			ms: 2,
+			count: 500,
+			clock: 10,
+			kcal: 30,
+			bpm: 1,
+			load: 5,
+			pct: 2
+		}[o.kind]) continue;
+		const up = hy > ly;
+		const helps = o.higherIsBetter === void 0 ? !up : up === o.higherIsBetter;
+		const fmtX = (v) => formatValue(f.kind, f.kind === "count" ? Math.round(v / 500) * 500 : f.kind === "clock" || f.kind === "min" ? Math.round(v / 5) * 5 : v);
+		const fmtY = (v) => formatValue(o.kind, v);
+		const dir = o.kind === "clock" ? up ? "later" : "earlier" : o.kind === "min" || o.kind === "hm" ? up ? "more" : "less" : up ? "higher" : "lower";
+		const title = `${f.more} → ${dir} ${o.short}`;
+		const body = `${cap(f.high(fmtX(hi)))}, your ${o.label} averages ${fmtY(hy)}, vs ${fmtY(ly)} ${f.low(fmtX(lo))}.`;
+		out.push({
+			id: `${fk}-${ok}`,
+			title,
+			body,
+			rho: round(rho, 2),
+			n,
+			strength: Math.abs(rho) >= .4 ? "strong" : "clear",
+			helps,
+			x: {
+				label: f.label,
+				kind: f.kind
+			},
+			y: {
+				label: cap(o.label),
+				kind: o.kind
+			},
+			points: pts
+		});
+	}
+	return out.sort((a, b) => Math.abs(b.rho) * Math.sqrt(b.n) - Math.abs(a.rho) * Math.sqrt(a.n));
+}
+const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+function computeDeepHealth(input, profile, date = localToday()) {
+	const days = input.filter((d) => d.date <= date).sort((a, b) => a.date.localeCompare(b.date));
+	const empty = {
+		date,
+		nights: [],
+		mornings: [],
+		usual: {},
+		patterns: [],
+		weekdays: [],
+		records: [],
+		insights: []
+	};
+	if (!days.length) return empty;
+	const byDate = new Map(days.map((d) => [d.date, d]));
+	const goalMin = profile?.sleepGoalMin || 480;
+	const loads = dailyLoads(days, profile, date);
+	const since = addDays$1(date, -179);
+	const recent = days.filter((d) => d.date >= since);
+	const window = (d, key, t = (v) => v) => {
+		const xs = [];
+		for (let i = 1; i <= 28; i++) {
+			const v = byDate.get(addDays$1(d, -i))?.metrics[key];
+			if (v !== void 0) xs.push(t(v));
+		}
+		return xs;
+	};
+	const recovery = /* @__PURE__ */ new Map();
+	for (const d of recent) {
+		const r = recoveryFor(d.date, d, window, goalMin);
+		if (r) recovery.set(d.date, r);
+	}
+	const nights = [];
+	const nightBy = /* @__PURE__ */ new Map();
+	for (const d of recent) {
+		const n = scoreNight(d.date, byDate, loads, goalMin);
+		if (n) {
+			nights.push(n);
+			nightBy.set(d.date, n);
+		}
+	}
+	const last28 = nights.filter((n) => n.date < date && n.date >= addDays$1(date, -28));
+	const avgOf = (xs) => {
+		const v = xs.filter((x) => x !== void 0);
+		return v.length >= 5 ? mean$1(v) : void 0;
+	};
+	const usual = {
+		sleepScore: avgOf(last28.map((n) => n.score)),
+		deepMin: avgOf(last28.map((n) => n.stages?.deepMin)),
+		remMin: avgOf(last28.map((n) => n.stages?.remMin)),
+		coreMin: avgOf(last28.map((n) => n.stages?.coreMin)),
+		awakeMin: avgOf(last28.map((n) => n.stages?.awakeMin)),
+		bedtime: avgOf(last28.map((n) => n.bedtime)),
+		wake: avgOf(last28.map((n) => n.wake))
+	};
+	const rows = recent.map((d) => {
+		const prev = byDate.get(addDays$1(d.date, -1));
+		const night = nightBy.get(d.date);
+		const ends = (prev?.workouts || []).map((w) => minutesOf$1(w.start) + w.minutes);
+		const beds = Array.from({ length: 14 }, (_, i) => byDate.get(addDays$1(d.date, -i - 1))?.sleepStart).filter((s) => !!s).map(bedMinutes$1);
+		const bedtime = d.sleepStart ? bedMinutes$1(d.sleepStart) : void 0;
+		return {
+			date: d.date,
+			sleepScore: night?.score,
+			sleepMin: d.metrics.sleepMin,
+			deepMin: d.metrics.deepMin,
+			hrv: d.metrics.hrv,
+			restingHr: d.metrics.restingHr,
+			recovery: recovery.get(d.date)?.score,
+			steps: d.metrics.steps,
+			prevSteps: prev?.metrics.steps,
+			prevDaylight: prev?.metrics.daylightMin,
+			prevExercise: prev?.metrics.exerciseMin,
+			prevKcal: prev?.metrics.activeKcal,
+			prevLoad: prev ? loads.get(prev.date) : void 0,
+			prevWorkoutEnd: ends.length ? Math.max(...ends) : void 0,
+			bedtime,
+			bedShift: bedtime !== void 0 && beds.length >= 4 ? Math.abs(bedtime - median(beds)) : void 0
+		};
+	});
+	const patterns = discover(rows);
+	const weekdays = WEEKDAYS.map((name, i) => {
+		const mornings = rows.filter((r) => weekdayOf(r.date) === i);
+		const nightsHere = rows.filter((r) => weekdayOf(r.date) === (i + 1) % 7);
+		const avg = (xs) => {
+			const v = xs.filter((x) => x !== void 0);
+			return v.length >= 2 ? Math.round(mean$1(v)) : void 0;
+		};
+		return {
+			weekday: i,
+			night: `${name} night`,
+			day: name,
+			n: nightsHere.filter((r) => r.sleepScore !== void 0).length,
+			sleepScore: avg(nightsHere.map((r) => r.sleepScore)),
+			sleepMin: avg(nightsHere.map((r) => r.sleepMin)),
+			recovery: avg(mornings.map((r) => r.recovery)),
+			steps: avg(mornings.map((r) => r.steps))
+		};
+	});
+	let jetlag;
+	const timed = nights.filter((n) => n.date >= addDays$1(date, -42) && n.bedtime !== void 0 && n.wake !== void 0);
+	const mid = (n) => {
+		const wake = n.wake + 1440;
+		return wake > n.bedtime ? (n.bedtime + wake) / 2 : void 0;
+	};
+	const free = timed.filter((n) => [0, 6].includes(weekdayOf(n.date))).map(mid).filter((v) => v !== void 0);
+	const work = timed.filter((n) => ![0, 6].includes(weekdayOf(n.date))).map(mid).filter((v) => v !== void 0);
+	if (free.length >= 3 && work.length >= 6) {
+		const f = mean$1(free), w = mean$1(work);
+		jetlag = {
+			minutes: Math.round(f - w),
+			workMid: w,
+			freeMid: f,
+			nights: free.length + work.length
+		};
+	}
+	let bestBedtime;
+	const bedRec = rows.filter((r) => r.bedtime !== void 0 && r.recovery !== void 0);
+	if (bedRec.length >= 14) {
+		const bins = /* @__PURE__ */ new Map();
+		for (const r of bedRec) {
+			const b = Math.floor(r.bedtime / 30) * 30;
+			(bins.get(b) || bins.set(b, []).get(b)).push(r.recovery);
+		}
+		const usable = [...bins].filter(([, v]) => v.length >= 3);
+		if (usable.length >= 3) {
+			const [from, v] = usable.sort((a, b) => mean$1(b[1]) - mean$1(a[1]))[0];
+			const overall = mean$1(bedRec.map((r) => r.recovery));
+			if (mean$1(v) - overall >= 3) bestBedtime = {
+				from,
+				to: from + 30,
+				recovery: Math.round(mean$1(v)),
+				overall: Math.round(overall),
+				nights: v.length
+			};
+		}
+	}
+	let drift;
+	const bedsIn = (a, b) => nights.filter((n) => n.bedtime !== void 0 && n.date > addDays$1(date, -b) && n.date <= addDays$1(date, -a)).map((n) => n.bedtime);
+	const r14 = bedsIn(0, 14), b28 = bedsIn(14, 42);
+	if (r14.length >= 7 && b28.length >= 10) {
+		const r = median(r14), b = median(b28);
+		drift = {
+			minutes: Math.round(r - b),
+			recent: r,
+			before: b
+		};
+	}
+	let debtTotal = 0;
+	for (let i = 0; i < 14; i++) {
+		const s = byDate.get(addDays$1(date, -i))?.metrics.sleepMin;
+		if (s !== void 0) debtTotal += .85 ** i * (goalMin - s);
+	}
+	const debt = debtTotal >= 30 ? {
+		min: Math.round(debtTotal),
+		nightsToClear: Math.ceil(debtTotal / 30)
+	} : void 0;
+	const records = personalRecords(days, nights, goalMin);
+	const night = nightBy.get(date);
+	const insights = rank({
+		date,
+		nights,
+		night,
+		usual,
+		patterns,
+		weekdays,
+		jetlag,
+		bestBedtime,
+		drift,
+		debt,
+		records,
+		days: recent,
+		recovery
+	});
+	return {
+		date,
+		nights,
+		night,
+		mornings: recent.map((d) => ({
+			date: d.date,
+			sleepScore: nightBy.get(d.date)?.score,
+			recovery: recovery.get(d.date)?.score
+		})),
+		usual,
+		patterns,
+		weekdays,
+		jetlag,
+		bestBedtime,
+		drift,
+		debt,
+		records,
+		insights
+	};
+}
+function personalRecords(days, nights, goalMin) {
+	const out = [];
+	const best = (key, label, fmt, low = false) => {
+		let pick;
+		for (const d of days) {
+			const v = d.metrics[key];
+			if (v === void 0) continue;
+			if (!pick || (low ? v < pick.metrics[key] : v > pick.metrics[key])) pick = d;
+		}
+		if (pick) out.push({
+			key,
+			label,
+			value: fmt(pick.metrics[key]),
+			date: pick.date
+		});
+	};
+	const topNight = nights.reduce((m, n) => !m || n.score > m.score ? n : m, void 0);
+	if (topNight) out.push({
+		key: "sleepScore",
+		label: "Best sleep score",
+		value: `${topNight.score}`,
+		date: topNight.date
+	});
+	best("hrv", "Highest HRV", (v) => `${Math.round(v)} ms`);
+	best("restingHr", "Lowest resting HR", (v) => `${Math.round(v)} bpm`, true);
+	best("steps", "Most steps", (v) => Math.round(v).toLocaleString());
+	best("vo2max", "Best cardio fitness", (v) => v.toFixed(1));
+	let run = 0, bestRun = 0, end = "";
+	let prev = "";
+	for (const d of days) {
+		const ok = (d.metrics.sleepMin || 0) >= goalMin;
+		run = ok ? prev && addDays$1(prev, 1) === d.date ? run + 1 : 1 : 0;
+		if (ok) prev = d.date;
+		else prev = "";
+		if (run > bestRun) {
+			bestRun = run;
+			end = d.date;
+		}
+	}
+	if (bestRun >= 2) out.push({
+		key: "sleepStreak",
+		label: "Longest run at your sleep goal",
+		value: `${bestRun} nights`,
+		date: end
+	});
+	return out;
+}
+function rank(ctx) {
+	const out = [];
+	for (const p of ctx.patterns.slice(0, 6)) out.push({
+		id: `p-${p.id}`,
+		kind: "pattern",
+		title: p.title,
+		body: `${p.body} Seen across ${p.n} days.`,
+		tone: p.helps ? "good" : "bad",
+		weight: clamp$1(Math.abs(p.rho) * 1.4, .3, .95),
+		patternId: p.id
+	});
+	if (ctx.bestBedtime) {
+		const b = ctx.bestBedtime;
+		out.push({
+			id: "best-bedtime",
+			kind: "timing",
+			title: `Your best mornings follow a ${clock(b.from)} bedtime`,
+			tone: "good",
+			weight: .8,
+			body: `Falling asleep between ${clock(b.from)} and ${clock(b.to)} is followed by recovery of ${b.recovery} on average, vs ${b.overall} overall (${b.nights} nights).`
+		});
+	}
+	if (ctx.jetlag && Math.abs(ctx.jetlag.minutes) >= 45) {
+		const j = ctx.jetlag;
+		out.push({
+			id: "jetlag",
+			kind: "rhythm",
+			title: `${dur(Math.abs(j.minutes))} of social jetlag`,
+			tone: Math.abs(j.minutes) >= 75 ? "bad" : "neutral",
+			weight: clamp$1(Math.abs(j.minutes) / 120, .4, .85),
+			body: `On weekends the middle of your sleep moves to ${clock(j.freeMid)}, vs ${clock(j.workMid)} on weekdays. Your body clock feels that like flying ${Math.max(1, Math.round(Math.abs(j.minutes) / 60))} time zone${Math.max(1, Math.round(Math.abs(j.minutes) / 60)) === 1 ? "" : "s"} every weekend and back, which tends to make Sunday and Monday nights harder.`
+		});
+	}
+	const scored = ctx.weekdays.filter((w) => w.sleepScore !== void 0 && w.n >= 3);
+	if (scored.length >= 5) {
+		const avg = mean$1(scored.map((w) => w.sleepScore));
+		const worst = scored.reduce((m, w) => w.sleepScore < m.sleepScore ? w : m);
+		const bestW = scored.reduce((m, w) => w.sleepScore > m.sleepScore ? w : m);
+		if (avg - worst.sleepScore >= 6) out.push({
+			id: "weekday-worst",
+			kind: "rhythm",
+			title: `${worst.night} is your weakest`,
+			tone: "bad",
+			weight: clamp$1((avg - worst.sleepScore) / 20, .4, .8),
+			body: `${worst.night} sleep scores ${worst.sleepScore} on average, vs ${Math.round(avg)} across the week and ${bestW.sleepScore} on ${bestW.night}${worst.sleepMin ? ` (${hm(worst.sleepMin)} of sleep)` : ""}.`
+		});
+	}
+	if (ctx.drift && Math.abs(ctx.drift.minutes) >= 25) {
+		const d = ctx.drift;
+		out.push({
+			id: "drift",
+			kind: "trend",
+			title: `Bedtime has drifted ${Math.abs(d.minutes)} min ${d.minutes > 0 ? "later" : "earlier"}`,
+			tone: d.minutes > 0 ? "bad" : "good",
+			weight: clamp$1(Math.abs(d.minutes) / 70, .4, .8),
+			body: `Over the last two weeks you've usually fallen asleep around ${clock(d.recent)}, vs ${clock(d.before)} in the month before.`
+		});
+	}
+	const s14 = ctx.nights.filter((n) => n.date > addDays$1(ctx.date, -14)).map((n) => n.score);
+	const s28 = ctx.nights.filter((n) => n.date <= addDays$1(ctx.date, -14) && n.date > addDays$1(ctx.date, -42)).map((n) => n.score);
+	if (s14.length >= 7 && s28.length >= 10) {
+		const diff = Math.round(mean$1(s14) - mean$1(s28));
+		if (Math.abs(diff) >= 4) out.push({
+			id: "sleep-trend",
+			kind: "trend",
+			title: `Sleep score ${diff > 0 ? "up" : "down"} ${Math.abs(diff)} points`,
+			tone: diff > 0 ? "good" : "bad",
+			weight: clamp$1(Math.abs(diff) / 15, .35, .8),
+			body: `Your last two weeks average ${Math.round(mean$1(s14))}, vs ${Math.round(mean$1(s28))} in the month before.`
+		});
+	}
+	if (ctx.debt && ctx.debt.min >= 90) out.push({
+		id: "debt",
+		kind: "debt",
+		title: `${dur(ctx.debt.min)} of sleep debt`,
+		tone: "bad",
+		weight: clamp$1(ctx.debt.min / 400, .4, .85),
+		body: `About ${ctx.debt.nightsToClear} night${ctx.debt.nightsToClear === 1 ? "" : "s"} of 30 extra minutes would clear it. Recent nights count most, so tonight matters more than last week.`
+	});
+	const tagged = /* @__PURE__ */ new Map();
+	for (const d of ctx.days) for (const t of d.tags || []) (tagged.get(t) || tagged.set(t, /* @__PURE__ */ new Set()).get(t)).add(d.date);
+	for (const [tag, dates] of tagged) {
+		const after = [], other = [];
+		for (const n of ctx.nights) (dates.has(addDays$1(n.date, -1)) ? after : other).push(n.score);
+		if (after.length < 3 || other.length < 7) continue;
+		const diff = Math.round(mean$1(after) - mean$1(other));
+		if (Math.abs(diff) < 5) continue;
+		out.push({
+			id: `tag-${tag}`,
+			kind: "tag",
+			title: `"${tag}" ${diff < 0 ? "costs" : "adds"} ${Math.abs(diff)} sleep points`,
+			tone: diff < 0 ? "bad" : "good",
+			weight: clamp$1(Math.abs(diff) / 20, .4, .9),
+			body: `Nights after "${tag}" days score ${Math.round(mean$1(after))}, vs ${Math.round(mean$1(other))} otherwise (${after.length} times).`
+		});
+	}
+	for (const r of ctx.records) if (r.date > addDays$1(ctx.date, -7) && r.date <= ctx.date) out.push({
+		id: `rec-${r.key}`,
+		kind: "record",
+		title: `New record: ${r.label}`,
+		tone: "good",
+		weight: .6,
+		body: `${r.value} on ${(/* @__PURE__ */ new Date(`${r.date}T12:00:00`)).toLocaleDateString(void 0, {
+			weekday: "long",
+			month: "short",
+			day: "numeric"
+		})}.`
+	});
+	return out.sort((a, b) => b.weight - a.weight);
 }
 // src/utils/exercises.ts
 const EXERCISES = [
@@ -16983,6 +17938,1692 @@ function resolveExercise(name, exerciseId) {
 		name: clean
 	};
 }
+// src/utils/training.ts
+const isFinished = (w) => !!w.finishedAt || !w.startedAt;
+// src/utils/patterns/checkIns.ts
+/** The daily check-in: four quick ratings and what was true that day. It is what most patterns are measured against. */
+const RATINGS = [
+	{
+		key: "mood",
+		label: "Mood",
+		low: "Low",
+		high: "Great"
+	},
+	{
+		key: "energy",
+		label: "Energy",
+		low: "Drained",
+		high: "Full"
+	},
+	{
+		key: "focus",
+		label: "Focus",
+		low: "Scattered",
+		high: "Sharp"
+	},
+	{
+		key: "stress",
+		label: "Stress",
+		low: "Calm",
+		high: "A lot"
+	}
+];
+const checkInId = (date) => `checkin-${date}`;
+const rating = (value) => {
+	const n = Math.round(Number(value));
+	return value !== null && value !== "" && Number.isFinite(n) && n >= 1 && n <= 5 ? n : void 0;
+};
+function cleanFactors(value) {
+	const seen = /* @__PURE__ */ new Map();
+	for (const v of Array.isArray(value) ? value : []) {
+		const text = typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, 40) : "";
+		if (text && !seen.has(text.toLocaleLowerCase())) seen.set(text.toLocaleLowerCase(), text);
+	}
+	return [...seen.values()].slice(0, 12);
+}
+function normalizeCheckIn(raw) {
+	const r = raw;
+	if (!r || typeof r !== "object" || !isValidDate(r.date)) return void 0;
+	const now = (/* @__PURE__ */ new Date()).toISOString(), out = {
+		id: checkInId(r.date),
+		date: r.date,
+		factors: cleanFactors(r.factors),
+		createdAt: typeof r.createdAt === "string" ? r.createdAt : now,
+		updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : now
+	};
+	for (const { key } of RATINGS) {
+		const v = rating(r[key]);
+		if (v) out[key] = v;
+	}
+	if (typeof r.note === "string" && r.note.trim()) out.note = r.note.trim().slice(0, 1e3);
+	return out;
+}
+const checkInFor = (state, date) => state.checkIns?.find((c) => c.date === date);
+const isRated = (c) => !!c && RATINGS.some((r) => c[r.key] !== void 0);
+const JOURNAL_MOOD = {
+	ecstatic: 5,
+	great: 4,
+	neutral: 3,
+	tired: 2,
+	stressed: 2
+};
+/** Mood by day: the check-in's rating, or the journal's when there was no check-in. */
+function moodByDay(state) {
+	const journal = /* @__PURE__ */ new Map(), out = /* @__PURE__ */ new Map();
+	for (const e of state.journalEntries || []) {
+		const v = JOURNAL_MOOD[e.mood];
+		if (v && isValidDate(e.date)) {
+			const l = journal.get(e.date);
+			if (l) l.push(v);
+			else journal.set(e.date, [v]);
+		}
+	}
+	for (const [d, vs] of journal) out.set(d, vs.reduce((a, b) => a + b, 0) / vs.length);
+	for (const c of state.checkIns || []) if (c.mood) out.set(c.date, c.mood);
+	return out;
+}
+// src/utils/patterns/stats.ts
+/**
+* The arithmetic behind Patterns. Pure and seeded, so the same days always give the same answer.
+*
+* Daily life data breaks ordinary correlation in three ways, and each has an answer here:
+* - Weekly routines and slow drift (a term, a season) make unrelated things move together: both are fitted and removed
+*   before anything is compared (`calendarTerms`, `residuals`).
+* - Neighbouring days resemble each other, so 60 days are worth fewer than 60: `effectiveDays`.
+* - Comparing hundreds of pairs always turns up some by luck: `falseDiscovery`.
+*/
+const mean = (xs) => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
+const sd = (xs) => {
+	if (xs.length < 2) return 0;
+	const m = mean(xs);
+	return Math.sqrt(xs.reduce((a, x) => a + (x - m) ** 2, 0) / (xs.length - 1));
+};
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+function quantile(sorted, q) {
+	if (!sorted.length) return NaN;
+	const at = (sorted.length - 1) * q, low = Math.floor(at), rest = at - low;
+	return sorted[low] + (sorted[Math.min(low + 1, sorted.length - 1)] - sorted[low]) * rest;
+}
+/** Average ranks (ties share one), scaled to 0..1, so one extreme day can't make a pattern. */
+function ranks(xs) {
+	const order = xs.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]), out = new Array(xs.length);
+	for (let i = 0; i < order.length;) {
+		let j = i;
+		while (j + 1 < order.length && order[j + 1][0] === order[i][0]) j++;
+		for (let k = i; k <= j; k++) out[order[k][1]] = ((i + j) / 2 + .5) / xs.length;
+		i = j + 1;
+	}
+	return out;
+}
+function pearson(a, b) {
+	const ma = mean(a), mb = mean(b);
+	let num = 0, da = 0, db = 0;
+	for (let i = 0; i < a.length; i++) {
+		num += (a[i] - ma) * (b[i] - mb);
+		da += (a[i] - ma) ** 2;
+		db += (b[i] - mb) ** 2;
+	}
+	return da > 1e-12 && db > 1e-12 ? clamp(num / Math.sqrt(da * db), -1, 1) : 0;
+}
+/** Days since 1970 for a YYYY-MM-DD date, whatever the time zone. */
+const dayNumber = (date) => Math.round(Date.parse(`${date}T00:00:00Z`) / 864e5);
+/** 0 = Sunday. 1970-01-01 was a Thursday. */
+const weekdayOfDay = (day) => ((day + 4) % 7 + 7) % 7;
+const dateOfDay = (day) => (/* @__PURE__ */ new Date(day * 864e5)).toISOString().slice(0, 10);
+/** Fewest days a full weekday adjustment is worth; below it only weekend and weekday are told apart. */
+const FULL_WEEKDAYS = 28;
+/** A bend is allowed this often in the slow trend, so a day is compared with the weeks around it. */
+const TREND_DAYS = 28;
+/** Columns that describe where each day sits in the week and in the longer run of time. */
+function calendarTerms(days) {
+	const first = Math.min(...days), last = Math.max(...days), span = Math.max(1, last - first), full = days.length >= FULL_WEEKDAYS;
+	const present = new Set(days.map(weekdayOfDay));
+	const knots = [];
+	const bends = Math.min(Math.floor(span / TREND_DAYS) - 1, Math.floor(days.length / 18) - 1);
+	for (let k = 1; k <= bends; k++) knots.push(first + span * k / (bends + 1));
+	return days.map((day) => {
+		const wd = weekdayOfDay(day), t = (day - first) / span;
+		return [
+			1,
+			...full ? [
+				1,
+				2,
+				3,
+				4,
+				5,
+				6
+			].filter((d) => present.has(d)).map((d) => wd === d ? 1 : 0) : [wd === 0 || wd === 6 ? 1 : 0],
+			t,
+			...knots.map((k) => Math.max(0, day - k) / span)
+		];
+	});
+}
+/** What is left of y once the columns are accounted for (least squares with a whisper of ridge for safety). */
+function residuals(y, columns) {
+	const p = columns[0]?.length || 0, a = Array.from({ length: p }, () => new Array(p + 1).fill(0));
+	for (let i = 0; i < y.length; i++) for (let r = 0; r < p; r++) {
+		const v = columns[i][r];
+		if (!v) continue;
+		for (let c = 0; c < p; c++) a[r][c] += v * columns[i][c];
+		a[r][p] += v * y[i];
+	}
+	for (let r = 0; r < p; r++) a[r][r] += 1e-7 * (a[r][r] || 1);
+	for (let c = 0; c < p; c++) {
+		let pivot = c;
+		for (let r = c + 1; r < p; r++) if (Math.abs(a[r][c]) > Math.abs(a[pivot][c])) pivot = r;
+		[a[c], a[pivot]] = [a[pivot], a[c]];
+		if (Math.abs(a[c][c]) < 1e-12) continue;
+		for (let r = 0; r < p; r++) {
+			if (r === c) continue;
+			const f = a[r][c] / a[c][c];
+			if (f) for (let k = c; k <= p; k++) a[r][k] -= f * a[c][k];
+		}
+	}
+	const beta = a.map((row, i) => Math.abs(row[i]) < 1e-12 ? 0 : row[p] / row[i]);
+	return y.map((v, i) => v - columns[i].reduce((sum, x, k) => sum + x * beta[k], 0));
+}
+/**
+* How many independent days a run of days is worth (Bartlett). When both sides carry over from one day to the next,
+* chance alone lines them up more easily, so the evidence counts for less. Never credits more days than there are.
+*/
+function effectiveDays(days, a, b) {
+	const n = days.length, at = new Map(days.map((d, i) => [d, i]));
+	const va = a.reduce((s, x) => s + x * x, 0) / n, vb = b.reduce((s, x) => s + x * x, 0) / n;
+	if (!va || !vb) return n;
+	let sum = 0;
+	for (let lag = 1; lag <= Math.min(10, Math.floor(n / 4)); lag++) {
+		let ca = 0, cb = 0, pairs = 0;
+		for (let i = 0; i < n; i++) {
+			const j = at.get(days[i] + lag);
+			if (j === void 0) continue;
+			ca += a[i] * a[j];
+			cb += b[i] * b[j];
+			pairs++;
+		}
+		if (pairs < 8) continue;
+		sum += (1 - lag / n) * (ca / pairs / va) * (cb / pairs / vb);
+	}
+	return clamp(n / (1 + 2 * sum), n / 5, n);
+}
+function logGamma(x) {
+	const c = [
+		76.18009172947146,
+		-86.50532032941678,
+		24.01409824083091,
+		-1.231739572450155,
+		.001208650973866179,
+		-5395239384953e-18
+	];
+	let y = x, ser = 1.000000000190015;
+	const tmp = x + 5.5 - (x + .5) * Math.log(x + 5.5);
+	for (const v of c) ser += v / ++y;
+	return -tmp + Math.log(2.5066282746310007 * ser / x);
+}
+/** Regularized incomplete beta function, by continued fraction. */
+function incompleteBeta(a, b, x) {
+	if (x <= 0) return 0;
+	if (x >= 1) return 1;
+	const front = Math.exp(logGamma(a + b) - logGamma(a) - logGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+	const fraction = (a, b, x) => {
+		let c = 1, d = 1 - (a + b) * x / (a + 1);
+		d = 1 / (Math.abs(d) < 1e-30 ? 1e-30 : d);
+		let h = d;
+		for (let m = 1; m <= 200; m++) {
+			for (const v of [m * (b - m) * x / ((a + 2 * m - 1) * (a + 2 * m)), -(a + m) * (a + b + m) * x / ((a + 2 * m) * (a + 2 * m + 1))]) {
+				d = 1 + v * d;
+				d = 1 / (Math.abs(d) < 1e-30 ? 1e-30 : d);
+				c = 1 + v / c;
+				if (Math.abs(c) < 1e-30) c = 1e-30;
+				h *= d * c;
+			}
+			if (Math.abs(d * c - 1) < 1e-10) break;
+		}
+		return h;
+	};
+	return x < (a + 1) / (a + b + 2) ? front * fraction(a, b, x) / a : 1 - front * fraction(b, a, 1 - x) / b;
+}
+/** Two-sided p-value of a t statistic. */
+const tTest = (t, df) => df <= 0 ? 1 : incompleteBeta(df / 2, .5, df / (df + t * t));
+/** Upper-tail p-value of an F statistic. */
+const fTest = (f, d1, d2) => f <= 0 || d2 <= 0 ? 1 : incompleteBeta(d2 / 2, d1 / 2, d2 / (d2 + d1 * f));
+/** The t value with this much two-sided probability outside it. */
+function tCritical(p, df) {
+	let lo = 0, hi = 200;
+	for (let i = 0; i < 60; i++) {
+		const mid = (lo + hi) / 2;
+		if (tTest(mid, df) > p) lo = mid;
+		else hi = mid;
+	}
+	return (lo + hi) / 2;
+}
+/** How strongly two things move together once the calendar (and anything in `also`) is accounted for. */
+function linkBetween(days, x, y, also = []) {
+	const n = days.length, columns = calendarTerms(days).map((row, i) => [...row, ...also.map((c) => c[i])]);
+	const rx = residuals(ranks(x), columns), ry = residuals(ranks(y), columns), r = pearson(rx, ry);
+	if (sd(rx) / Math.max(1e-9, sd(ranks(x))) < .12) return {
+		r: 0,
+		p: 1,
+		n,
+		effective: 0
+	};
+	const effective = effectiveDays(days, rx, ry), df = effective - columns[0].length - 1;
+	if (df < 5) return {
+		r,
+		p: 1,
+		n,
+		effective
+	};
+	return {
+		r,
+		p: tTest(Math.abs(r) * Math.sqrt(df / Math.max(1e-9, 1 - r * r)), df),
+		n,
+		effective
+	};
+}
+/**
+* Benjamini–Hochberg, with weights: the share of findings at this level or better expected to be luck. A weight above 1
+* goes to pairs there was good reason to expect; weights are scaled to average 1, so the overall guarantee holds.
+*/
+function falseDiscovery(ps, weights = ps.map(() => 1)) {
+	const m = ps.length, scale = m / Math.max(1e-9, weights.reduce((a, b) => a + b, 0));
+	const order = ps.map((p, i) => ({
+		i,
+		p: Math.min(1, p / (weights[i] * scale))
+	})).sort((a, b) => a.p - b.p), out = new Array(m);
+	let best = 1;
+	for (let k = m - 1; k >= 0; k--) {
+		best = Math.min(best, order[k].p * m / (k + 1));
+		out[order[k].i] = best;
+	}
+	return out;
+}
+/** A small seeded generator (mulberry32). */
+function seeded(seed) {
+	let a = seed >>> 0;
+	return () => {
+		a = a + 1831565813 >>> 0;
+		let t = a;
+		t = Math.imul(t ^ t >>> 15, t | 1);
+		t ^= t + Math.imul(t ^ t >>> 7, t | 61);
+		return ((t ^ t >>> 14) >>> 0) / 4294967296;
+	};
+}
+const seedOf = (text) => {
+	let h = 2166136261;
+	for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+	return h >>> 0;
+};
+/** A 90% range for a difference between two groups of days, resampling whole weeks so neighbouring days stay together. */
+function rangeOfDifference(days, values, group, seed, rounds = 500) {
+	const weeks = /* @__PURE__ */ new Map();
+	days.forEach((d, i) => {
+		const w = Math.floor((d + 3) / 7);
+		const list = weeks.get(w);
+		if (list) list.push(i);
+		else weeks.set(w, [i]);
+	});
+	const blocks = [...weeks.values()], random = seeded(seed), found = [];
+	if (blocks.length < 3) return void 0;
+	for (let k = 0; k < rounds; k++) {
+		let hi = 0, hn = 0, lo = 0, ln = 0;
+		for (let b = 0; b < blocks.length; b++) for (const i of blocks[Math.floor(random() * blocks.length)]) if (group[i] === 1) {
+			hi += values[i];
+			hn++;
+		} else if (group[i] === 0) {
+			lo += values[i];
+			ln++;
+		}
+		if (hn && ln) found.push(hi / hn - lo / ln);
+	}
+	if (found.length < rounds / 2) return void 0;
+	found.sort((a, b) => a - b);
+	return [quantile(found, .05), quantile(found, .95)];
+}
+// src/utils/patterns/signals.ts
+const one = (v) => {
+	const r = Math.round(v * 10) / 10;
+	return Number.isInteger(r) ? `${r}` : r.toFixed(1);
+};
+function formatSignal(s, v) {
+	switch (s.kind) {
+		case "hm": return v < 59.5 ? `${Math.max(0, Math.round(v))} min` : hm(Math.round(v));
+		case "clock": return clock(v);
+		case "count": return `${one(v)}${s.unit ? ` ${Math.abs(v - 1) < .05 && s.unit.endsWith("s") ? s.unit.slice(0, -1) : s.unit}` : ""}`;
+		case "rating": return `${v.toFixed(1)} of 5`;
+		case "score": return `${Math.round(v)}`;
+		case "yesno": return `${Math.round(v * 100)}%`;
+		case "percent": return `${Math.round(v)}%`;
+		case "amount": return `${Math.round(v).toLocaleString("en-US")}${s.unit ? ` ${s.unit}` : ""}`;
+	}
+}
+/** A difference, without its sign: "35 min", "1.4 tasks", "0.6 points". */
+function formatGap(s, v) {
+	const gap = Math.abs(v);
+	if (s.kind === "hm" || s.kind === "clock") return gap < 60 ? `${Math.round(gap)} min` : hm(Math.round(gap));
+	if (s.kind === "rating") return `${one(gap)} points`;
+	if (s.kind === "score") return `${one(gap)} points`;
+	if (s.kind === "yesno" || s.kind === "percent") return `${Math.round(s.kind === "yesno" ? gap * 100 : gap)} points`;
+	return formatSignal(s, gap);
+}
+/** Rounds a dividing line to something a person would say: 7h 30m, 11:15 PM, 8,000 steps. */
+function roundEdge(s, v) {
+	if (s.kind === "hm") return Math.round(v / 10) * 10;
+	if (s.kind === "clock") return Math.round(v / 15) * 15;
+	if (s.kind === "amount") {
+		const step = v >= 3e3 ? 500 : v >= 500 ? 50 : v >= 100 ? 10 : v >= 30 ? 5 : 1;
+		return Math.round(v / step) * step;
+	}
+	return Math.round(v * 10) / 10;
+}
+const FAMILY_WORDS = [
+	[/\b(gym|work ?out|lift(ing)?|exercise|train(ing)?|run(ning)?|cardio)\b/i, "training"],
+	[/\b(steps?|walk(ing)?|daylight|outside|outdoors)\b/i, "movement"],
+	[/\b(sleep|bed(time)?|nap|wake)\b/i, "sleep"],
+	[/\b(leet ?code|coding problems?|practice problems?)\b/i, "practice"]
+];
+const familyOf = (name, fallback) => FAMILY_WORDS.find(([re]) => re.test(name))?.[1] || fallback;
+const minutesOf = (stamp) => Number(stamp.slice(11, 13)) * 60 + Number(stamp.slice(14, 16));
+/** 11 PM is 23:00 and 1 AM is 25:00, so late nights sort after early ones. */
+const bedMinutes = (stamp) => {
+	const m = minutesOf(stamp);
+	return m < 1080 ? m + 1440 : m;
+};
+const toMinutes = (time) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+/** The day each finished task was done. Older tasks have no time of their own; the activity log covers the recent ones. */
+function finishedTasks(state) {
+	const byDay = /* @__PURE__ */ new Map(), add = (d) => byDay.set(d, (byDay.get(d) || 0) + 1), untimed = /* @__PURE__ */ new Map();
+	for (const t of state.tasks) {
+		if (!t.completed && t.status !== "completed") continue;
+		if (t.completedAt) add(t.completedAt.slice(0, 10));
+		else untimed.set(t.title, (untimed.get(t.title) || 0) + 1);
+	}
+	let since = [...byDay.keys()].sort()[0];
+	const log = state.auditLog || [];
+	for (const e of log) {
+		if (e.entityType !== "task" || e.action !== "Completed Task") continue;
+		const left = untimed.get(e.entityTitle), at = new Date(e.timestamp);
+		if (!left || !Number.isFinite(at.getTime())) continue;
+		untimed.set(e.entityTitle, left - 1);
+		const day = getLocalDateString(at);
+		add(day);
+		if (!since || day < since) since = day;
+	}
+	return {
+		byDay,
+		since
+	};
+}
+/** Days the user logged something themselves. Only these can hold a real zero. */
+function activeDays(state, finished = finishedTasks(state)) {
+	const days = new Set(finished.byDay.keys());
+	for (const h of state.habits) for (const [d, v] of Object.entries(h.history || {})) if (v) days.add(d);
+	for (const e of state.journalEntries || []) days.add(e.date);
+	for (const c of state.checkIns || []) days.add(c.date);
+	for (const t of state.trackerItems || []) for (const [d, v] of Object.entries(t.history || {})) if (Number(v) > 0) days.add(d);
+	for (const n of state.knowledgeItems) if (n.createdAt) {
+		const at = new Date(n.createdAt);
+		if (Number.isFinite(at.getTime())) days.add(getLocalDateString(at));
+	}
+	return days;
+}
+/** Someone who stops ticking something for this long has stopped tracking it, not failed at it. */
+const LAPSE_DAYS = 14;
+function collectSignals(state, today = getLocalDateString(), windowDays = 180) {
+	const first = dayNumber(today) - windowDays + 1, dates = Array.from({ length: windowDays }, (_, i) => dateOfDay(first + i));
+	const from = dates[0], inWindow = (d) => d >= from && d <= today;
+	const wholeDays = dates.slice(0, -1);
+	const out = [];
+	const add = (s) => {
+		if (s.values.size) out.push({
+			lever: false,
+			outcome: false,
+			logged: false,
+			moves: [`${s.label} is higher`, `${s.label} is lower`],
+			...s
+		});
+	};
+	const collect = (over, read) => {
+		const m = /* @__PURE__ */ new Map();
+		for (const d of over) {
+			const v = read(d);
+			if (v !== void 0 && Number.isFinite(v)) m.set(d, v);
+		}
+		return m;
+	};
+	const health = new Map((state.healthDays || []).filter((d) => inWindow(d.date)).map((d) => [d.date, d]));
+	const metric = (key, min = 0) => (d) => {
+		const v = health.get(d)?.metrics[key];
+		return v !== void 0 && v > min ? v : void 0;
+	};
+	add({
+		id: "sleep",
+		label: "Sleep",
+		area: "sleep",
+		family: "sleep",
+		kind: "hm",
+		when: "night",
+		lever: true,
+		outcome: true,
+		better: "up",
+		more: "longer sleep",
+		moves: ["You sleep longer", "You sleep less"],
+		values: collect(dates, metric("sleepMin", 60))
+	});
+	add({
+		id: "bedtime",
+		label: "Bedtime",
+		area: "sleep",
+		family: "sleep",
+		kind: "clock",
+		when: "night",
+		lever: true,
+		outcome: true,
+		better: "down",
+		more: "a later bedtime",
+		moves: ["You fall asleep later", "You fall asleep earlier"],
+		values: collect(dates, (d) => {
+			const s = health.get(d)?.sleepStart;
+			return s ? bedMinutes(s) : void 0;
+		})
+	});
+	if (health.size >= 14) {
+		const profile = (state.workspaces || []).find((w) => w.template === "health")?.health;
+		const scores = new Map(computeDeepHealth(state.healthDays || [], profile, today).nights.map((n) => [n.date, n.score]));
+		add({
+			id: "sleep_score",
+			label: "Sleep score",
+			area: "sleep",
+			family: "sleep",
+			kind: "score",
+			when: "night",
+			outcome: true,
+			better: "up",
+			more: "better sleep",
+			moves: ["You sleep better", "You sleep worse"],
+			values: collect(dates, (d) => scores.get(d))
+		});
+	}
+	add({
+		id: "hrv",
+		label: "Heart rate variability",
+		area: "body",
+		family: "heart",
+		kind: "amount",
+		unit: "ms",
+		when: "night",
+		outcome: true,
+		better: "up",
+		more: "a higher HRV",
+		moves: ["Your HRV is higher", "Your HRV is lower"],
+		values: collect(dates, metric("hrv"))
+	});
+	add({
+		id: "steps",
+		label: "Steps",
+		area: "body",
+		family: "movement",
+		kind: "amount",
+		unit: "steps",
+		when: "day",
+		lever: true,
+		better: "up",
+		more: "you walk more",
+		values: collect(wholeDays, metric("steps"))
+	});
+	add({
+		id: "daylight",
+		label: "Time in daylight",
+		area: "body",
+		family: "movement",
+		kind: "hm",
+		when: "day",
+		lever: true,
+		better: "up",
+		more: "you get more daylight",
+		values: collect(wholeDays, metric("daylightMin", -1))
+	});
+	add({
+		id: "water",
+		label: "Water",
+		area: "food",
+		family: "food",
+		kind: "amount",
+		unit: "ml",
+		when: "day",
+		lever: true,
+		better: "up",
+		more: "you drink more water",
+		values: collect(wholeDays, metric("waterMl"))
+	});
+	const trained = /* @__PURE__ */ new Set();
+	for (const w of state.workouts || []) if (isFinished(w) && inWindow(w.date)) trained.add(w.date);
+	for (const d of health.values()) if (d.workouts?.some((w) => w.minutes >= 10)) trained.add(d.date);
+	if (trained.size) {
+		const start = [...trained].sort()[0], logged = [...trained].sort();
+		add({
+			id: "workout",
+			label: "Workout",
+			area: "body",
+			family: "training",
+			kind: "yesno",
+			when: "day",
+			lever: true,
+			better: "up",
+			more: "you work out",
+			thing: "a workout",
+			values: collect(wholeDays, (d) => d < start ? void 0 : trained.has(d) ? 1 : near(logged, d, LAPSE_DAYS) ? 0 : void 0)
+		});
+	}
+	const finished = finishedTasks(state), active = activeDays(state, finished);
+	const onActive = (since, read) => collect(wholeDays, (d) => since && d >= since && active.has(d) ? read(d) : void 0);
+	const mood = moodByDay(state);
+	add({
+		id: "mood",
+		label: "Mood",
+		area: "mind",
+		family: "mood",
+		kind: "rating",
+		when: "day",
+		outcome: true,
+		better: "up",
+		logged: true,
+		more: "your mood is good",
+		moves: ["Your mood is better", "Your mood is lower"],
+		values: collect(dates, (d) => mood.get(d))
+	});
+	const checkIns = new Map((state.checkIns || []).filter((c) => inWindow(c.date)).map((c) => [c.date, c]));
+	add({
+		id: "energy",
+		label: "Energy",
+		area: "mind",
+		family: "energy",
+		kind: "rating",
+		when: "day",
+		outcome: true,
+		better: "up",
+		logged: true,
+		more: "you have more energy",
+		moves: ["You have more energy", "You have less energy"],
+		values: collect(dates, (d) => checkIns.get(d)?.energy)
+	});
+	add({
+		id: "focus",
+		label: "Focus",
+		area: "mind",
+		family: "focus",
+		kind: "rating",
+		when: "day",
+		outcome: true,
+		better: "up",
+		logged: true,
+		more: "you're focused",
+		moves: ["You focus better", "You focus less well"],
+		values: collect(dates, (d) => checkIns.get(d)?.focus)
+	});
+	add({
+		id: "stress",
+		label: "Stress",
+		area: "mind",
+		family: "stress",
+		kind: "rating",
+		when: "day",
+		lever: true,
+		outcome: true,
+		better: "down",
+		logged: true,
+		more: "you're more stressed",
+		moves: ["You're more stressed", "You're less stressed"],
+		values: collect(dates, (d) => checkIns.get(d)?.stress)
+	});
+	add({
+		id: "tasks",
+		label: "Tasks finished",
+		area: "work",
+		family: "tasks",
+		kind: "count",
+		unit: "tasks",
+		when: "day",
+		lever: true,
+		outcome: true,
+		better: "up",
+		logged: true,
+		more: "you finish more tasks",
+		moves: ["You finish more tasks", "You finish fewer tasks"],
+		values: onActive(finished.since, (d) => finished.byDay.get(d) || 0)
+	});
+	const practice = /* @__PURE__ */ new Map();
+	for (const t of state.trackerItems || []) for (const [d, n] of Object.entries(t.history || {})) if (Number(n) > 0 && inWindow(d)) practice.set(d, (practice.get(d) || 0) + Number(n));
+	if (practice.size) {
+		const days = [...practice.keys()].sort();
+		add({
+			id: "practice",
+			label: "Problems practiced",
+			area: "work",
+			family: "practice",
+			kind: "count",
+			unit: "problems",
+			when: "day",
+			lever: true,
+			outcome: true,
+			better: "up",
+			logged: true,
+			more: "you practice more problems",
+			moves: ["You practice more problems", "You practice fewer problems"],
+			values: onActive(days[0], (d) => practice.get(d) ?? (near(days, d, LAPSE_DAYS) ? 0 : NaN))
+		});
+	}
+	const scores = /* @__PURE__ */ new Map();
+	for (const q of state.study?.quizzes || []) for (const a of q.attempts) {
+		const at = new Date(a.at);
+		if (a.total > 0 && Number.isFinite(at.getTime())) {
+			const d = getLocalDateString(at), list = scores.get(d);
+			if (list) list.push(a.score / a.total * 100);
+			else scores.set(d, [a.score / a.total * 100]);
+		}
+	}
+	add({
+		id: "quiz",
+		label: "Quiz score",
+		area: "work",
+		family: "quiz",
+		kind: "percent",
+		when: "day",
+		outcome: true,
+		better: "up",
+		more: "you score higher on quizzes",
+		moves: ["You score higher on quizzes", "You score lower on quizzes"],
+		values: collect(dates, (d) => {
+			const s = scores.get(d);
+			return s && s.reduce((a, b) => a + b, 0) / s.length;
+		})
+	});
+	const kept = /* @__PURE__ */ new Map();
+	for (const habit of state.habits) {
+		const ticks = Object.keys(habit.history || {}).filter((d) => habit.history[d]).sort();
+		if (!ticks.length) continue;
+		const values = collect(wholeDays, (d) => {
+			if (d < ticks[0] || !habitDueOn(habit, d) || !active.has(d) || !near(ticks, d, LAPSE_DAYS)) return void 0;
+			return habit.history[d] ? 1 : 0;
+		});
+		for (const [d, v] of values) {
+			const k = kept.get(d) || [0, 0];
+			kept.set(d, [k[0] + v, k[1] + 1]);
+		}
+		add({
+			id: `habit:${habit.id}`,
+			label: habit.name,
+			area: "habits",
+			family: familyOf(habit.name, `habit:${habit.id}`),
+			kind: "yesno",
+			when: "day",
+			lever: true,
+			better: "up",
+			logged: true,
+			more: `you do “${habit.name}”`,
+			thing: `“${habit.name}”`,
+			values
+		});
+	}
+	if (state.habits.length >= 3) add({
+		id: "habits_kept",
+		label: "Habits kept",
+		area: "habits",
+		family: "habits",
+		kind: "percent",
+		when: "day",
+		outcome: true,
+		better: "up",
+		logged: true,
+		more: "you keep more habits",
+		moves: ["You keep more of your habits", "You keep fewer of your habits"],
+		values: collect(wholeDays, (d) => {
+			const k = kept.get(d);
+			return k && k[1] >= 2 ? k[0] / k[1] * 100 : void 0;
+		})
+	});
+	const eaten = /* @__PURE__ */ new Map();
+	for (const f of state.nutritionLogs || []) {
+		if (!inWindow(f.date)) continue;
+		const e = eaten.get(f.date) || {
+			n: 0,
+			calories: 0,
+			proteinG: 0,
+			sugarG: 0,
+			caffeineMg: 0,
+			alcoholG: 0
+		};
+		e.n++;
+		for (const k of [
+			"calories",
+			"proteinG",
+			"sugarG",
+			"caffeineMg",
+			"alcoholG"
+		]) e[k] += f.nutrients[k] || 0;
+		eaten.set(f.date, e);
+	}
+	const wholeFood = (key) => collect(wholeDays, (d) => {
+		const e = eaten.get(d);
+		return e && e.n >= 2 && e.calories >= 800 ? e[key] : void 0;
+	});
+	const food = (id, label, unit, key, more, better, family = "food") => {
+		const values = wholeFood(key);
+		if ([...values.values()].some((v) => v > 0)) add({
+			id,
+			label,
+			area: "food",
+			family,
+			kind: "amount",
+			unit,
+			when: "day",
+			lever: true,
+			better,
+			more,
+			values
+		});
+	};
+	food("calories", "Calories", "kcal", "calories", "you eat more");
+	food("protein", "Protein", "g", "proteinG", "you eat more protein", "up");
+	food("sugar", "Sugar", "g", "sugarG", "you eat more sugar", "down");
+	food("caffeine", "Caffeine", "mg", "caffeineMg", "you have more caffeine", void 0, "caffeine");
+	food("alcohol", "Alcohol", "g", "alcoholG", "you drink more alcohol", "down", "alcohol");
+	const events = (state.events || []).filter((e) => isValidDate(e.date)), starts = [...events.map((e) => e.date), ...(state.study?.courses || []).filter((c) => c.meetings?.length).map((c) => c.startsOn || (c.createdAt || today).slice(0, 10))].sort();
+	if (starts.length) {
+		const spent = /* @__PURE__ */ new Map();
+		for (const e of events) if (isValidTime(e.startTime) && isValidTime(e.endTime)) spent.set(e.date, (spent.get(e.date) || 0) + Math.max(0, toMinutes(e.endTime) - toMinutes(e.startTime)));
+		add({
+			id: "busy",
+			label: "Time in classes and events",
+			area: "schedule",
+			family: "busy",
+			kind: "hm",
+			when: "day",
+			lever: true,
+			more: "your calendar is fuller",
+			values: collect(wholeDays, (d) => d < starts[0] ? void 0 : (spent.get(d) || 0) + classesOn(state, d).reduce((n, c) => n + Math.max(0, toMinutes(c.end) - toMinutes(c.start)), 0))
+		});
+	}
+	const due = /* @__PURE__ */ new Map();
+	for (const t of state.tasks) if (isValidDate(t.dueDate)) due.set(t.dueDate, (due.get(t.dueDate) || 0) + 1);
+	if (due.size) {
+		const since = [...due.keys()].sort()[0];
+		add({
+			id: "deadlines",
+			label: "Things due",
+			area: "schedule",
+			family: "tasks",
+			kind: "count",
+			unit: "things due",
+			when: "day",
+			lever: true,
+			more: "more is due",
+			values: onActive(since, (d) => due.get(d) || 0)
+		});
+	}
+	const factors = /* @__PURE__ */ new Map();
+	const note = (label, d) => {
+		const k = label.toLocaleLowerCase(), f = factors.get(k) || {
+			label,
+			on: /* @__PURE__ */ new Set()
+		};
+		f.on.add(d);
+		factors.set(k, f);
+	};
+	for (const c of checkIns.values()) for (const f of c.factors) note(f, c.date);
+	for (const d of health.values()) for (const t of d.tags || []) note(t, d.date);
+	for (const [key, f] of factors) {
+		const since = [...f.on].sort()[0], tagged = [...health.values()].some((d) => d.tags?.some((t) => t.toLocaleLowerCase() === key));
+		add({
+			id: `factor:${key}`,
+			label: f.label,
+			area: "yours",
+			family: familyOf(f.label, /alcohol|drink|beer|wine/i.test(key) ? "alcohol" : /caffeine|coffee|energy drink/i.test(key) ? "caffeine" : `factor:${key}`),
+			kind: "yesno",
+			when: "day",
+			lever: true,
+			logged: true,
+			more: `you note “${f.label}”`,
+			thing: `“${f.label}”`,
+			values: collect(dates, (d) => f.on.has(d) ? 1 : d >= since && (checkIns.has(d) || tagged && health.has(d)) ? 0 : void 0)
+		});
+	}
+	return out;
+}
+/** Whether any of the sorted dates is within `days` of this one. */
+function near(sorted, date, days) {
+	let lo = 0, hi = sorted.length;
+	while (lo < hi) {
+		const mid = lo + hi >> 1;
+		if (sorted[mid] < date) lo = mid + 1;
+		else hi = mid;
+	}
+	const at = dayNumber(date);
+	return lo < sorted.length && dayNumber(sorted[lo]) - at <= days || lo > 0 && at - dayNumber(sorted[lo - 1]) <= days;
+}
+const MIN_SIDE = 6;
+const refOf = (s) => ({
+	id: s.id,
+	label: s.label,
+	area: s.area,
+	kind: s.kind,
+	when: s.when,
+	...s.unit ? { unit: s.unit } : {},
+	...s.better ? { better: s.better } : {}
+});
+const LINGERS = /* @__PURE__ */ new Set([
+	"training",
+	"alcohol",
+	"caffeine"
+]);
+/** Every pair worth comparing, decided before looking at the data. */
+function pairsOf(signals) {
+	const out = [], sameDay = /* @__PURE__ */ new Set(), habitFamilies = new Set(signals.filter((s) => s.area === "habits").map((s) => s.family));
+	for (const lever of signals) for (const outcome of signals) {
+		if (!lever.lever || !outcome.outcome || lever.id === outcome.id || lever.family === outcome.family) continue;
+		if (outcome.id === "habits_kept" && (lever.area === "habits" || habitFamilies.has(lever.family))) continue;
+		if (lever.area === "mind" && outcome.area === "mind") continue;
+		if (lever.when === "night") {
+			if (outcome.when === "day") out.push({
+				lever,
+				outcome,
+				lag: 0,
+				timing: "after_night"
+			});
+			continue;
+		}
+		if (outcome.when === "night") {
+			out.push({
+				lever,
+				outcome,
+				lag: 1,
+				timing: "that_night"
+			});
+			continue;
+		}
+		const key = [lever.id, outcome.id].sort().join("|");
+		if (!sameDay.has(key)) {
+			sameDay.add(key);
+			out.push({
+				lever,
+				outcome,
+				lag: 0,
+				timing: "same_day"
+			});
+		}
+		if (LINGERS.has(lever.family) || lever.area === "yours") out.push({
+			lever,
+			outcome,
+			lag: 1,
+			timing: "next_day"
+		});
+	}
+	return out;
+}
+/** Pairs there is outside reason to expect get a larger share of the error budget. Set in advance, never from the data. */
+function expectation({ lever, outcome }) {
+	const l = lever.family, o = outcome.family;
+	if (l === "sleep" && [
+		"mood",
+		"energy",
+		"focus",
+		"stress"
+	].includes(o)) return 4;
+	if ((l === "alcohol" || l === "caffeine") && (o === "sleep" || o === "heart")) return 4;
+	if (l === "training" && [
+		"mood",
+		"energy",
+		"sleep",
+		"stress"
+	].includes(o)) return 3;
+	if (l === "stress" && (o === "sleep" || o === "heart")) return 3;
+	if (l === "sleep" && [
+		"tasks",
+		"practice",
+		"quiz",
+		"habits"
+	].includes(o)) return 2;
+	if (l === "movement" && [
+		"mood",
+		"energy",
+		"sleep"
+	].includes(o)) return 2;
+	return 1;
+}
+function lineUp({ lever, outcome, lag }) {
+	const days = [], x = [], y = [];
+	for (const [date, v] of lever.values) {
+		const day = dayNumber(date), w = outcome.values.get(lag ? dateOfDay(day + lag) : date);
+		if (w !== void 0) {
+			days.push(day);
+			x.push(v);
+			y.push(w);
+		}
+	}
+	return {
+		days,
+		x,
+		y
+	};
+}
+function usable(pair, { days, x, y }) {
+	if (days.length < 21 || new Set(y).size < 2) return false;
+	if (pair.lever.kind === "yesno") {
+		const yes = x.filter((v) => v > 0).length;
+		return yes >= MIN_SIDE && x.length - yes >= MIN_SIDE;
+	}
+	return new Set(x).size >= 4;
+}
+/** Splits the days into more and less of the lever: yes or no, or the top and bottom third. Never hunts for the split that looks best. */
+function sides(lever, x) {
+	if (lever.kind === "yesno") return {
+		group: x.map((v) => v > 0 ? 1 : 0),
+		high: "Yes",
+		low: "No"
+	};
+	const sorted = [...x].sort((a, b) => a - b);
+	let lo = roundEdge(lever, quantile(sorted, 1 / 3)), hi = roundEdge(lever, quantile(sorted, 2 / 3));
+	if (lever.kind === "count" || lever.kind === "rating") {
+		lo = Math.floor(quantile(sorted, 1 / 3));
+		hi = Math.max(lo + 1, Math.ceil(quantile(sorted, 2 / 3)));
+	}
+	if (hi <= lo) {
+		lo = quantile(sorted, 1 / 3);
+		hi = quantile(sorted, 2 / 3);
+	}
+	if (hi <= lo) return void 0;
+	const group = x.map((v) => v >= hi ? 1 : v <= lo ? 0 : void 0);
+	if (group.filter((g) => g === 1).length < MIN_SIDE || group.filter((g) => g === 0).length < MIN_SIDE) return void 0;
+	const at = (v) => formatSignal(lever, v);
+	if (lo <= 0) return {
+		group,
+		high: `${at(hi)} or more`,
+		low: "None"
+	};
+	return lever.kind === "clock" ? {
+		group,
+		high: `${at(hi)} or later`,
+		low: `${at(lo)} or earlier`
+	} : {
+		group,
+		high: `${at(hi)} or more`,
+		low: `${at(lo)} or less`
+	};
+}
+const WHEN = {
+	after_night: "after",
+	same_day: "on days",
+	next_day: "the day after",
+	that_night: "the night after"
+};
+const titleOf$1 = (pair, up) => `${pair.outcome.moves[up ? 0 : 1]} ${WHEN[pair.timing]} ${pair.lever.thing ? `${pair.timing === "same_day" ? "with " : ""}${pair.lever.thing}` : pair.lever.more}`;
+const goodWay = (better, up) => better === void 0 ? void 0 : better === "up" === up;
+function describe(pair, lined, link, luck) {
+	const { lever, outcome } = pair, { days, x, y } = lined, split = sides(lever, x);
+	if (!split) return void 0;
+	const side = (want) => y.filter((_, i) => split.group[i] === want);
+	const hy = side(1), ly = side(0), up = link.r > 0;
+	const level = residuals(y, calendarTerms(days));
+	const of = (want) => mean(level.filter((_, i) => split.group[i] === want));
+	const difference = of(1) - of(0), raw = mean(hy) - mean(ly), spread = sd(y);
+	if (!spread || Math.sign(difference) !== (up ? 1 : -1) || Math.sign(raw) !== Math.sign(difference) || Math.abs(difference) < spread * .25) return void 0;
+	const id = `${lever.id}>${outcome.id}${pair.lag ? "+1" : ""}`;
+	const range = rangeOfDifference(days, level, split.group, seedOf(id));
+	const order = days.map((d, i) => [d, i]).sort((a, b) => a[0] - b[0]), half = Math.floor(order.length / 2);
+	const part = (list) => list.length < 14 ? void 0 : linkBetween(list.map((o) => o[0]), list.map((o) => x[o[1]]), list.map((o) => y[o[1]])).r;
+	const early = part(order.slice(0, half)), late = part(order.slice(half));
+	const steady = early === void 0 || late === void 0 ? void 0 : Math.sign(early) === Math.sign(link.r) && Math.sign(late) === Math.sign(link.r);
+	const clear = !!range && (range[0] > 0 || range[1] < 0);
+	const grade = luck <= .01 && link.n >= 40 && Math.abs(link.r) >= .3 && steady === true && clear ? "strong" : luck <= .1 && steady !== false && clear ? "likely" : "hint";
+	const steps = [];
+	if (lever.kind !== "yesno") {
+		const sorted = x.map((v, i) => [v, y[i]]).sort((a, b) => a[0] - b[0]), bins = Math.min(5, Math.floor(sorted.length / 7));
+		for (let b = 0, at = 0; b < bins && at < sorted.length; b++) {
+			let end = Math.round(sorted.length * (b + 1) / bins);
+			while (end < sorted.length && sorted[end][0] === sorted[end - 1][0]) end++;
+			const slice = sorted.slice(at, end);
+			if (slice.length) steps.push({
+				from: slice[0][0],
+				to: slice[slice.length - 1][0],
+				value: mean(slice.map((s) => s[1])),
+				days: slice.length
+			});
+			at = Math.max(at, end);
+		}
+	}
+	return {
+		id,
+		title: titleOf$1(pair, up),
+		lever: refOf(lever),
+		outcome: refOf(outcome),
+		lag: pair.lag,
+		timing: pair.timing,
+		level: grade,
+		helps: goodWay(outcome.better, up),
+		high: {
+			label: split.high,
+			value: mean(hy),
+			days: hy.length
+		},
+		low: {
+			label: split.low,
+			value: mean(ly),
+			days: ly.length
+		},
+		difference,
+		range,
+		r: link.r,
+		p: link.p,
+		luck,
+		days: link.n,
+		steady,
+		also: [],
+		steps,
+		points: order.map(([d, i]) => ({
+			date: dateOfDay(d),
+			x: x[i],
+			y: y[i]
+		}))
+	};
+}
+/** Notes where one lever's link disappears once another is accounted for, while the other's holds. */
+function untangle(findings, pairs) {
+	for (const a of findings) for (const b of findings) {
+		if (a === b || a.outcome.id !== b.outcome.id || a.explainedBy || b.explainedBy) continue;
+		const pa = pairs.get(a.id), pb = pairs.get(b.id);
+		const other = new Map(pb.lined.days.map((d, i) => [d + pb.pair.lag, pb.lined.x[i]]));
+		const days = [], xa = [], xb = [], y = [];
+		pa.lined.days.forEach((d, i) => {
+			const v = other.get(d + pa.pair.lag);
+			if (v !== void 0) {
+				days.push(d + pa.pair.lag);
+				xa.push(pa.lined.x[i]);
+				xb.push(v);
+				y.push(pa.lined.y[i]);
+			}
+		});
+		if (days.length < 28) continue;
+		const alone = Math.abs(linkBetween(days, xa, y).r), otherAlone = Math.abs(linkBetween(days, xb, y).r);
+		const held = Math.abs(linkBetween(days, xa, y, [xb]).r), otherHeld = Math.abs(linkBetween(days, xb, y, [xa]).r);
+		if (alone > .1 && held < alone * .5 && otherHeld > otherAlone * .7) a.explainedBy = b.lever.label;
+	}
+}
+const LEVELS = {
+	strong: 2,
+	likely: 1,
+	hint: 0
+};
+const strength = (f) => LEVELS[f.level] * 100 + Math.abs(f.r) * Math.sqrt(f.days) - (f.explainedBy ? 50 : 0) - (f.timing === "same_day" ? 1 : 0);
+/** One story per pair of families: "longer sleep" stands for bedtime too when both say the same. */
+function gather(findings, byId) {
+	const kept = [];
+	for (const f of [...findings].sort((a, b) => strength(b) - strength(a))) {
+		const same = kept.find((k) => byId.get(k.lever.id).family === byId.get(f.lever.id).family && byId.get(k.outcome.id).family === byId.get(f.outcome.id).family);
+		if (!same) {
+			kept.push(f);
+			continue;
+		}
+		const label = same.lever.id !== f.lever.id ? f.lever.label : same.outcome.id !== f.outcome.id ? f.outcome.label : "";
+		const plain = (t) => t.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+		if (label && ![
+			same.lever.label,
+			same.outcome.label,
+			...same.also
+		].some((l) => plain(l) === plain(label))) same.also.push(label);
+	}
+	return kept;
+}
+const RECENT = 14;
+/** What is different about the last two weeks, against the eight before them. */
+function changesOf(signals, today) {
+	const end = dayNumber(today), out = [];
+	for (const s of signals) {
+		if (!(s.outcome || [
+			"steps",
+			"workout",
+			"daylight"
+		].includes(s.id)) || s.id === "sleep_score") continue;
+		const recent = [], before = [];
+		for (const [d, v] of s.values) {
+			const ago = end - dayNumber(d);
+			if (ago < RECENT) recent.push(v);
+			else if (ago < 70) before.push(v);
+		}
+		if (recent.length < 7 || before.length < 20) continue;
+		const m = mean(before), spread = sd(before), gap = mean(recent) - m;
+		if (!spread) continue;
+		let carry = 0;
+		for (let i = 1; i < before.length; i++) carry += (before[i] - m) * (before[i - 1] - m);
+		const rho = clamp(carry / before.length / spread ** 2, 0, .7), inflate = (1 + rho) / (1 - rho);
+		const p = tTest(gap / Math.sqrt(spread ** 2 * inflate * (1 / recent.length + 1 / before.length)), (recent.length + before.length) / inflate - 2);
+		if (Math.abs(gap) < spread * .4) continue;
+		out.push({
+			signal: refOf(s),
+			recent: mean(recent),
+			before: m,
+			days: recent.length,
+			better: goodWay(s.better, gap > 0),
+			p,
+			since: dateOfDay(end - RECENT + 1),
+			text: `${s.label}: ${formatSignal(s, mean(recent))}, ${s.kind === "clock" ? gap > 0 ? "later" : "earlier" : gap > 0 ? "up" : "down"} ${s.kind === "clock" ? `by ${formatGap(s, gap)}` : `from ${formatSignal(s, m)}`}`
+		});
+	}
+	const q = falseDiscovery(out.map((c) => c.p));
+	return out.filter((_, i) => q[i] <= .1).sort((a, b) => a.p - b.p).map(({ p: _p, ...c }) => c).slice(0, 5);
+}
+/** Weekdays that are reliably better or worse. */
+function rhythmsOf(signals) {
+	const out = [];
+	for (const s of signals) {
+		if (!s.outcome || s.when === "night" || s.values.size < 42) continue;
+		const entries = [...s.values], days = entries.map((e) => dayNumber(e[0])), y = entries.map((e) => e[1]), byDay = [
+			[],
+			[],
+			[],
+			[],
+			[],
+			[],
+			[]
+		];
+		days.forEach((d, i) => byDay[weekdayOfDay(d)].push(y[i]));
+		const present = byDay.map((v, i) => ({
+			v,
+			i
+		})).filter((d) => d.v.length >= 4);
+		if (present.length < 5) continue;
+		const m = mean(y), between = byDay.reduce((n, v) => n + (v.length ? v.length * (mean(v) - m) ** 2 : 0), 0), within = byDay.reduce((n, v) => {
+			const w = mean(v);
+			return n + v.reduce((a, b) => a + (b - w) ** 2, 0);
+		}, 0);
+		const k = byDay.filter((v) => v.length).length, p = within ? fTest(between / (k - 1) / (within / (y.length - k)), k - 1, y.length - k) : 1;
+		const ranked = present.map((d) => ({
+			weekday: d.i,
+			value: mean(d.v)
+		})).sort((a, b) => a.value - b.value);
+		const top = ranked[ranked.length - 1], bottom = ranked[0], flip = s.better === "down";
+		out.push({
+			signal: refOf(s),
+			best: flip ? bottom : top,
+			worst: flip ? top : bottom,
+			byDay: byDay.map((v) => v.length ? mean(v) : void 0),
+			days: y.length,
+			p
+		});
+	}
+	const q = falseDiscovery(out.map((r) => r.p));
+	return out.filter((_, i) => q[i] <= .05).sort((a, b) => a.p - b.p).map(({ p: _p, ...r }) => r).slice(0, 4);
+}
+function analyseSignals(signals, today, hidden = {}) {
+	const pairs = pairsOf(signals).map((pair) => ({
+		pair,
+		lined: lineUp(pair)
+	})).filter(({ pair, lined }) => usable(pair, lined));
+	const links = pairs.map(({ lined }) => linkBetween(lined.days, lined.x, lined.y)), luck = falseDiscovery(links.map((l) => l.p), pairs.map(({ pair }) => expectation(pair)));
+	const byId = new Map(signals.map((s) => [s.id, s])), found = [], source = /* @__PURE__ */ new Map();
+	links.forEach((link, i) => {
+		if (link.p > .05 && luck[i] > .1) return;
+		const f = describe(pairs[i].pair, pairs[i].lined, link, luck[i]);
+		if (f) {
+			found.push(f);
+			source.set(f.id, pairs[i]);
+		}
+	});
+	untangle(found, source);
+	const shown = gather(found, byId).filter((f) => !hidden[f.id]).sort((a, b) => strength(b) - strength(a));
+	return {
+		today,
+		findings: shown.filter((f) => f.level !== "hint").slice(0, 12),
+		hints: shown.filter((f) => f.level === "hint").sort((a, b) => a.p - b.p).slice(0, 6),
+		compared: pairs.length,
+		byLuck: Math.round(pairs.length * .05),
+		changes: changesOf(signals, today),
+		rhythms: rhythmsOf(signals),
+		coverage: signals.map((s) => ({
+			signal: refOf(s),
+			days: s.values.size,
+			needed: 21,
+			lever: s.lever,
+			outcome: s.outcome,
+			last: [...s.values.keys()].sort().pop()
+		}))
+	};
+}
+let cached;
+/** The records patterns are made from. When none has changed, neither has the answer. */
+const depsOf = (s, today) => [
+	today,
+	s.tasks,
+	s.habits,
+	s.journalEntries,
+	s.checkIns,
+	s.trackerItems,
+	s.healthDays,
+	s.workouts,
+	s.nutritionLogs,
+	s.events,
+	s.study,
+	s.workspaces,
+	s.preferences?.hiddenPatterns,
+	s.knowledgeItems
+];
+function findPatterns(state, today = getLocalDateString()) {
+	const deps = depsOf(state, today);
+	if (!cached || cached.deps.some((d, i) => d !== deps[i])) {
+		const signals = collectSignals(state, today);
+		cached = {
+			deps,
+			signals,
+			result: analyseSignals(signals, today, state.preferences?.hiddenPatterns)
+		};
+	}
+	return {
+		...cached.result,
+		signals: cached.signals
+	};
+}
+// src/utils/patterns/experiments.ts
+/**
+* Experiments: the way to find out whether a pattern is cause or coincidence. The app, not the user, decides by chance
+* which days get the change, so nothing about the day (mood, workload, weekday) can decide it instead.
+*
+* Every weekday is paired with the same weekday of the next week, and a coin flip gives the change to one of the two.
+* The result compares within those pairs, so a hard Tuesday is only ever compared with another Tuesday. Days count by
+* what was planned, whether or not it was done: leaving out the days it was "too hard" to do would bring the bias back.
+*/
+const EXPERIMENT_WEEKS = [
+	2,
+	4,
+	6
+];
+/** One character a day: "1" make the change, "0" don't. Each two weeks hold every weekday once of each. */
+function makePlan(weeks, random = Math.random) {
+	let plan = "";
+	for (let block = 0; block < weeks / 2; block++) {
+		let best = "";
+		for (let tries = 0; tries < 60; tries++) {
+			const first = Array.from({ length: 7 }, () => random() < .5 ? "1" : "0");
+			best = [...first, ...first.map((c) => c === "1" ? "0" : "1")].join("");
+			const on = first.filter((c) => c === "1").length;
+			if (on >= 2 && on <= 5 && !/1{5}|0{5}/.test(plan + best)) break;
+		}
+		plan += best;
+	}
+	return plan;
+}
+const text$1 = (v, max) => typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, max) : "";
+function normalizeExperiment(raw) {
+	const r = raw;
+	if (!r || typeof r !== "object" || typeof r.id !== "string" || !r.id || !isValidDate(r.startsOn)) return void 0;
+	const title = text$1(r.title, 120), change = text$1(r.change, 200), outcome = text$1(r.outcome, 160), weeks = EXPERIMENT_WEEKS.find((w) => w === r.weeks);
+	if (!title || !change || !outcome || !weeks || typeof r.plan !== "string" || r.plan.length !== weeks * 7 || !/^[01]+$/.test(r.plan)) return void 0;
+	const now = (/* @__PURE__ */ new Date()).toISOString(), otherwise = text$1(r.otherwise, 200), note = typeof r.note === "string" ? r.note.trim().slice(0, 2e3) : "", t = r.track;
+	return {
+		id: r.id,
+		title,
+		change,
+		...otherwise ? { otherwise } : {},
+		outcome,
+		outcomeLabel: text$1(r.outcomeLabel, 80) || outcome,
+		lag: r.lag === 1 ? 1 : 0,
+		startsOn: r.startsOn,
+		weeks,
+		plan: r.plan,
+		...t && typeof t.signal === "string" && (t.op === ">=" || t.op === "<=") && Number.isFinite(t.value) ? { track: {
+			signal: t.signal,
+			op: t.op,
+			value: t.value
+		} } : {},
+		done: Object.fromEntries(Object.entries(r.done || {}).filter(([d, v]) => isValidDate(d) && typeof v === "boolean")),
+		skipped: [...new Set((Array.isArray(r.skipped) ? r.skipped : []).filter(isValidDate))].sort(),
+		...isValidDate(r.stoppedOn) ? { stoppedOn: r.stoppedOn } : {},
+		...r.patternId ? { patternId: String(r.patternId).slice(0, 300) } : {},
+		...note ? { note } : {},
+		createdAt: typeof r.createdAt === "string" ? r.createdAt : now,
+		updatedAt: typeof r.updatedAt === "string" ? r.updatedAt : now
+	};
+}
+const lastDay = (e) => shiftDate(e.startsOn, e.plan.length - 1);
+/** Finished only once the last day's outcome can be in. */
+function stageOf(e, today = getLocalDateString()) {
+	if (e.stoppedOn) return "stopped";
+	if (today < e.startsOn) return "upcoming";
+	return today > shiftDate(lastDay(e), e.lag) ? "finished" : "running";
+}
+/** The smallest difference an experiment this long could be expected (4 times in 5) to show, from how much the outcome varies already. */
+function detectable(outcome, weeks) {
+	const values = outcome ? [...outcome.values.values()] : [];
+	if (values.length < 10) return void 0;
+	const pairs = weeks / 2 * 7;
+	return (tCritical(.1, pairs - 1) + .86) * sd(values) * Math.SQRT2 / Math.sqrt(pairs);
+}
+/** Signals that aren't one decision a person can make in the morning. */
+const NOT_A_CHOICE = /* @__PURE__ */ new Set([
+	"stress",
+	"tasks",
+	"busy",
+	"deadlines",
+	"calories",
+	"practice"
+]);
+/** The experiment that would settle a pattern, or nothing when it can't be tried or shouldn't be (less sleep, more alcohol). */
+function ideaFrom(f, signals) {
+	const lever = signals.find((s) => s.id === f.lever.id), outcome = signals.find((s) => s.id === f.outcome.id);
+	if (!lever || !outcome || f.helps === void 0 || NOT_A_CHOICE.has(lever.id)) return void 0;
+	const more = f.helps, drink = lever.family === "alcohol" || lever.family === "caffeine";
+	if (lever.better && lever.better === "up" !== more || drink && more) return void 0;
+	const lag = lever.when === "night" || f.lag === 1 ? 1 : 0;
+	const base = {
+		outcome: outcome.id,
+		outcomeLabel: outcome.label,
+		lag,
+		patternId: f.id,
+		weeks: (detectable(outcome, 2) ?? Infinity) <= Math.abs(f.difference) ? 2 : 4
+	};
+	const aim = (change, title, op, value, otherwise) => ({
+		...base,
+		title,
+		change,
+		...otherwise ? { otherwise } : {},
+		track: {
+			signal: lever.id,
+			op,
+			value
+		}
+	});
+	const xs = [...lever.values.values()].sort((a, b) => a - b), at = (q) => roundEdge(lever, xs[Math.floor((xs.length - 1) * q)]);
+	if (lever.kind === "yesno") {
+		const name = lever.label;
+		if (lever.id === "workout") return aim("Work out", `Does working out change ${outcome.label.toLocaleLowerCase()}?`, ">=", 1, "Rest, or just a walk");
+		return more ? aim(lever.area === "habits" ? `Do “${name}”` : `Make room for “${name}”`, `Does “${name}” change ${outcome.label.toLocaleLowerCase()}?`, ">=", 1, "Leave it for today") : aim(`Skip “${name}”`, `Does skipping “${name}” change ${outcome.label.toLocaleLowerCase()}?`, "<=", 0, "As usual");
+	}
+	const value = at(more ? .7 : .3), said = formatSignal(lever, value);
+	switch (lever.id) {
+		case "sleep": return aim(`Get at least ${said} of sleep tonight`, `Does longer sleep change ${outcome.label.toLocaleLowerCase()}?`, ">=", value, "Your usual night");
+		case "bedtime": return aim(`Be asleep by ${said}`, `Does an earlier night change ${outcome.label.toLocaleLowerCase()}?`, "<=", value, "Your usual bedtime");
+		case "steps": return aim(`Walk at least ${said}`, `Does walking more change ${outcome.label.toLocaleLowerCase()}?`, ">=", value, "Your usual day");
+		case "daylight": return aim(`Get ${said} of daylight`, `Does more daylight change ${outcome.label.toLocaleLowerCase()}?`, ">=", value, "Your usual day");
+		default: return aim(`${more ? "At least" : "No more than"} ${said} of ${lever.label.toLocaleLowerCase()}`, `Does ${more ? "more" : "less"} ${lever.label.toLocaleLowerCase()} change ${outcome.label.toLocaleLowerCase()}?`, more ? ">=" : "<=", value, "Your usual day");
+	}
+}
+function newExperiment(idea, startsOn, random) {
+	const now = (/* @__PURE__ */ new Date()).toISOString();
+	return normalizeExperiment({
+		...idea,
+		id: crypto.randomUUID(),
+		startsOn,
+		plan: makePlan(idea.weeks, random),
+		done: {},
+		skipped: [],
+		createdAt: now,
+		updatedAt: now
+	});
+}
+/** Records something about one day. `undefined` takes the mark back. */
+function markDay(e, date, change) {
+	const done = { ...e.done };
+	if (change.done === null) delete done[date];
+	else if (change.done !== void 0) done[date] = change.done;
+	const skipped = change.skipped === void 0 ? e.skipped : change.skipped ? [.../* @__PURE__ */ new Set([...e.skipped, date])].sort() : e.skipped.filter((d) => d !== date);
+	return {
+		...e,
+		done,
+		skipped,
+		updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+	};
+}
+// src/services/patternTools.ts
+/** How the assistant reads Patterns, keeps the daily check-in and runs experiments. The numbers are worked out by the app, never by the model. */
+const text = (description) => ({
+	type: "string",
+	description
+});
+const day = text("YYYY-MM-DD. Defaults to today.");
+const scale = (low, high) => ({
+	type: "integer",
+	minimum: 1,
+	maximum: 5,
+	description: `1 (${low}) to 5 (${high}).`
+});
+const ratings = Object.fromEntries(RATINGS.map((r) => [r.key, scale(r.low.toLowerCase(), r.high.toLowerCase())]));
+const fn$5 = (name, description, properties, required = []) => ({
+	type: "function",
+	function: {
+		name,
+		description,
+		parameters: {
+			type: "object",
+			properties,
+			required,
+			additionalProperties: false
+		}
+	}
+});
+const PATTERN_READ_TOOL = fn$5("life_patterns", "What goes with what across the user's whole life: sleep, movement, mood, energy, focus, stress, habits, tasks finished, study, food and their calendar, compared day by day. Returns patterns with real averages, how sure they are and what to keep in mind, plus recent changes, weekday rhythms, experiments with results, and what isn't tracked enough to say. Use for \"what affects my…\", \"why am I tired / unproductive / stressed\", \"what helps me…\", \"any patterns?\", and before giving advice about their routines. Never work out correlations yourself.", { about: text("Optional: the one thing they asked about, such as energy, sleep, tasks finished or a habit's name.") });
+const PATTERN_TOOLS = [
+	fn$5("log_check_in", "Record how a day felt: mood, energy, focus and stress from 1 to 5, and things that were true that day which might matter (\"Late caffeine\", \"Saw friends\"). Merges into the day's check-in. Use when they tell you how they feel or slept, or what they did that could affect them. Never guess a rating they didn't give; ask for a number if it's unclear.", {
+		date: day,
+		...ratings,
+		factors: {
+			type: "array",
+			items: { type: "string" },
+			maxItems: 12,
+			description: "Short names, reusing the user's own wording from earlier check-ins."
+		},
+		note: text("Anything else, in their words.")
+	}),
+	fn$5("update_check_in", "Correct a day's check-in: change or clear ratings, remove factors, rewrite the note.", {
+		date: text("YYYY-MM-DD of an existing check-in."),
+		...ratings,
+		clearRatings: {
+			type: "array",
+			items: {
+				type: "string",
+				enum: RATINGS.map((r) => r.key)
+			}
+		},
+		addFactors: {
+			type: "array",
+			items: { type: "string" },
+			maxItems: 12
+		},
+		removeFactors: {
+			type: "array",
+			items: { type: "string" },
+			maxItems: 12
+		},
+		replaceNote: text("The full new note."),
+		clearNote: { type: "boolean" }
+	}, ["date"]),
+	fn$5("delete_check_in", "Delete one day's check-in. Only when the user explicitly asks.", { date: text("YYYY-MM-DD.") }, ["date"]),
+	fn$5("create_experiment", "Start an experiment that tests whether a change really makes a difference. The app picks at random which days get the change and compares each with the same weekday without it. Give patternId to test a pattern from life_patterns, or change and outcome for anything else. Agree on it with the user first, and only ever test something safe: never less sleep, skipped medication, fasting, or more alcohol or caffeine.", {
+		patternId: text("A pattern's id from life_patterns that has a suggested experiment."),
+		title: text("The question it answers: \"Does a walk change focus?\""),
+		change: text("What to do on the days that call for it, specific enough to know if it was done."),
+		otherwise: text("What the other days look like. Leave out for \"as usual\"."),
+		outcome: text("The id of what it's judged by, from life_patterns canBeMeasured: energy, focus, mood, stress, tasks, sleep…"),
+		nextDay: {
+			type: "boolean",
+			description: "True when the change shows the next day, or that night (sleep)."
+		},
+		weeks: {
+			type: "integer",
+			enum: [
+				2,
+				4,
+				6
+			],
+			description: "2 is enough for a big effect; 4 or 6 for a subtle one."
+		},
+		startsOn: text("YYYY-MM-DD, today or later. Defaults to tomorrow.")
+	}),
+	fn$5("update_experiment", "Record or change something in an experiment: whether the change was done on a day, a day to leave out (ill, travelling), its name or note, or ending it early. The plan and what it measures can't change once it has begun: end it and start another.", {
+		experimentId: text("ID of the experiment."),
+		date: text("The day done or leaveOut is about. Defaults to today."),
+		done: {
+			type: "boolean",
+			description: "Whether they made the change that day."
+		},
+		leaveOut: {
+			type: "boolean",
+			description: "True leaves the day out of the result, false counts it again. Only for days something unusual got in the way, never because the change wasn't made."
+		},
+		stop: {
+			type: "boolean",
+			description: "End it now."
+		},
+		newTitle: { type: "string" },
+		note: text("Replaces its note.")
+	}, ["experimentId"]),
+	fn$5("delete_experiment", "Delete an experiment and its record. Only when the user explicitly asks; to end one early use update_experiment with stop.", { experimentId: text("ID of the experiment.") }, ["experimentId"]),
+	fn$5("hide_pattern", "Stop showing a pattern the user finds wrong, obvious or unwelcome, or show it again.", {
+		patternId: text("The pattern's id."),
+		hidden: {
+			type: "boolean",
+			description: "False brings it back. Defaults to true."
+		}
+	}, ["patternId"])
+];
+const NAMES = new Set(PATTERN_TOOLS.map((t) => t.function.name));
+const isPatternTool = (name) => NAMES.has(name);
+const patternsRecord = (state) => ({
+	id: "patterns",
+	hiddenPatterns: state.preferences?.hiddenPatterns || {}
+});
+function preparePatternMutation(name, args, state) {
+	const today = getLocalDateString(), now = (/* @__PURE__ */ new Date()).toISOString();
+	if (args.date !== void 0 && !isValidDate(args.date)) throw new Error("date must be YYYY-MM-DD.");
+	if (name === "log_check_in" || name === "update_check_in" || name === "delete_check_in") {
+		const date = args.date || today, old = checkInFor(state, date);
+		if (date > today) throw new Error("A check-in is for today or an earlier day.");
+		if (name !== "log_check_in" && !old) throw new Error(`There is no check-in for ${date}.`);
+		if (name === "delete_check_in") return {
+			type: "checkin",
+			action: name,
+			expected: old,
+			record: old,
+			remove: true
+		};
+		if (!Object.keys(args).some((k) => k !== "date")) throw new Error("Give at least one rating, factor or note.");
+		const drop = new Set((args.removeFactors || []).map((f) => f.trim().toLocaleLowerCase())), next = {
+			...old || { createdAt: now },
+			date,
+			updatedAt: now
+		};
+		for (const { key } of RATINGS) if (args[key] !== void 0) next[key] = args[key];
+		for (const key of args.clearRatings || []) delete next[key];
+		const known = new Map((state.checkIns || []).flatMap((c) => c.factors.map((f) => [f.toLocaleLowerCase(), f])));
+		next.factors = cleanFactors([...(old?.factors || []).filter((f) => !drop.has(f.toLocaleLowerCase())), ...(args.factors || args.addFactors || []).map((f) => known.get(f.trim().toLocaleLowerCase()) || f)]);
+		if (typeof args.note === "string") next.note = [old?.note, args.note.trim()].filter(Boolean).join("\n");
+		if (typeof args.replaceNote === "string") next.note = args.replaceNote;
+		if (args.clearNote) delete next.note;
+		const record = normalizeCheckIn(next);
+		if (!isRated(record) && !record.factors.length && !record.note) throw new Error(name === "log_check_in" ? "Give at least one rating, factor or note." : "That would leave the check-in empty. Use delete_check_in to remove it.");
+		return {
+			type: "checkin",
+			action: name,
+			record,
+			...old ? { expected: old } : {}
+		};
+	}
+	if (name === "hide_pattern") {
+		const before = patternsRecord(state), hiddenPatterns = { ...before.hiddenPatterns };
+		if (args.hidden === false) {
+			if (!hiddenPatterns[args.patternId]) throw new Error("That pattern isn't hidden.");
+			delete hiddenPatterns[args.patternId];
+		} else {
+			const p = findPatterns(state, today);
+			if (![...p.findings, ...p.hints].some((f) => f.id === args.patternId)) throw new Error("Unknown pattern. Use an id from life_patterns.");
+			hiddenPatterns[args.patternId] = today;
+		}
+		return {
+			type: "patterns",
+			action: name,
+			expected: before,
+			record: {
+				id: "patterns",
+				hiddenPatterns
+			}
+		};
+	}
+	const experiments = state.experiments || [];
+	if (name === "create_experiment") {
+		if (experiments.length >= 200) throw new Error(`There are already 200 experiments. Delete some first.`);
+		const startsOn = args.startsOn || shiftDate(today, 1);
+		if (!isValidDate(startsOn) || startsOn < today) throw new Error("startsOn must be today or later, as YYYY-MM-DD.");
+		const signals = collectSignals(state, today);
+		let idea;
+		if (args.patternId) {
+			const p = findPatterns(state, today), f = [...p.findings, ...p.hints].find((x) => x.id === args.patternId);
+			if (!f) throw new Error("Unknown pattern. Use an id from life_patterns.");
+			idea = ideaFrom(f, p.signals);
+			if (!idea && !args.change) throw new Error("That pattern has no safe or practical experiment of its own. Give a change to try instead.");
+		}
+		const outcome = args.outcome || idea?.outcome, known = signals.find((s) => s.id === outcome), rated = RATINGS.find((r) => r.key === outcome);
+		if (!outcome || !known && !rated) throw new Error(`outcome must be one of: ${[.../* @__PURE__ */ new Set([...RATINGS.map((r) => r.key), ...signals.filter((s) => s.outcome).map((s) => s.id)])].join(", ")}.`);
+		const change = args.change || idea?.change;
+		if (!change) throw new Error("Say what the change is.");
+		const lag = known?.when === "night" ? 1 : args.nextDay === void 0 ? idea?.lag ?? 0 : args.nextDay ? 1 : 0;
+		return {
+			type: "experiment",
+			action: name,
+			record: newExperiment({
+				...args.change ? {} : idea,
+				title: args.title || idea?.title || `Does it change ${(known?.label || rated.label).toLocaleLowerCase()}?`,
+				change,
+				otherwise: args.otherwise || (args.change ? void 0 : idea?.otherwise),
+				outcome,
+				outcomeLabel: known?.label || rated.label,
+				lag,
+				weeks: args.weeks || idea?.weeks || 2,
+				...args.patternId ? { patternId: args.patternId } : {}
+			}, startsOn)
+		};
+	}
+	const e = experiments.find((x) => x.id === args.experimentId);
+	if (!e) throw new Error("Experiment ID not found. Use an id from life_patterns.");
+	if (name === "delete_experiment") return {
+		type: "experiment",
+		action: name,
+		expected: e,
+		record: e,
+		remove: true
+	};
+	if (name !== "update_experiment") throw new Error(`Unknown mutation ${name}`);
+	let next = e;
+	const date = args.date || today;
+	if (args.done !== void 0 || args.leaveOut !== void 0) {
+		if (date < e.startsOn || date > lastDay(e)) throw new Error(`${date} is not part of this experiment (${e.startsOn} to ${lastDay(e)}).`);
+		if (args.done !== void 0 && date > today) throw new Error("That day hasn't happened yet.");
+		next = markDay(next, date, {
+			...args.done === void 0 ? {} : { done: args.done },
+			...args.leaveOut === void 0 ? {} : { skipped: args.leaveOut }
+		});
+	}
+	if (args.stop) {
+		if (!["running", "upcoming"].includes(stageOf(e, today))) throw new Error("It has already ended.");
+		next = {
+			...next,
+			stoppedOn: today
+		};
+	}
+	if (args.newTitle !== void 0) next = {
+		...next,
+		title: args.newTitle
+	};
+	if (args.note !== void 0) next = {
+		...next,
+		note: args.note
+	};
+	if (next === e) throw new Error("Say what to change: done, leaveOut, stop, newTitle or note.");
+	return {
+		type: "experiment",
+		action: name,
+		expected: e,
+		record: normalizeExperiment({
+			...next,
+			updatedAt: now
+		})
+	};
+}
 // src/data/foods.json
 var foods_default = [
 	{
@@ -24939,6 +27580,26 @@ function restoreEntry(state, entry, all) {
 /** Whether it still has a home: a deck needs its course. */
 const canRestore = (state, e) => !(e.collection === "study.decks" || e.collection === "study.quizzes") || studyOf(state).courses.some((c) => c.id === e.record.courseId);
 // src/utils/taskState.ts
+/** Now, as the local "YYYY-MM-DDTHH:MM" a finished task keeps. */
+function finishStamp(now = wallNow()) {
+	return `${getLocalDateString(now)}T${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+}
+/** Notes when a task was finished as it goes from open to done, and forgets it when it is reopened. */
+function withFinishTime(next, before, now) {
+	if (!isTaskDone(next)) {
+		if (!next.completedAt) return next;
+		const { completedAt: _old, ...open } = next;
+		return open;
+	}
+	if (before && isTaskDone(before)) return next.completedAt === before.completedAt ? next : {
+		...next,
+		completedAt: before.completedAt
+	};
+	return next.completedAt ? next : {
+		...next,
+		completedAt: finishStamp(now)
+	};
+}
 /**
 * Normalizes a Task to ensure a single, consistent source of truth.
 * The `status` field ('not_started' | 'in_progress' | 'completed') is the canonical state.
@@ -24975,18 +27636,26 @@ function normalizeTask(raw) {
 		domain: raw.domain,
 		...normalizeEstimate(raw.estimate) ? { estimate: normalizeEstimate(raw.estimate) } : {},
 		...isRemindAt(raw.remindAt) ? { remindAt: raw.remindAt } : {},
+		...completed && isRemindAt(raw.completedAt) ? { completedAt: raw.completedAt } : {},
 		...raw.dueDate !== "" && normalizeRepeat(raw.repeat) ? { repeat: normalizeRepeat(raw.repeat) } : {}
 	};
+}
+/**
+* Checks if a task is completed based on its canonical status.
+*/
+function isTaskDone(task) {
+	if (task.status) return task.status === "completed";
+	return !!task.completed;
 }
 /**
 * Sets the status of a task and synchronizes the completed flag.
 */
 function setTaskStatus(task, nextStatus) {
-	return {
+	return withFinishTime({
 		...task,
 		status: nextStatus,
 		completed: nextStatus === "completed"
-	};
+	}, task);
 }
 // src/utils/emailInbox.ts
 const inboxOf = (state) => {
@@ -27035,7 +29704,8 @@ const MUTATION_TOOLS = [
 	...PLAN_TOOLS,
 	...STUDY_TOOLS,
 	...MANAGE_TOOLS,
-	...FILE_TOOLS
+	...FILE_TOOLS,
+	...PATTERN_TOOLS
 ];
 const recordTypes = [
 	"task",
@@ -27054,7 +29724,9 @@ const recordTypes = [
 	"progress_photo",
 	"nutrition_log",
 	"custom_food",
-	"file"
+	"file",
+	"checkin",
+	"experiment"
 ];
 const str = { type: "string" };
 const date$1 = {
@@ -27087,6 +29759,7 @@ function tool(name, description, properties, required = []) {
 	};
 }
 const READ_TOOLS = [
+	PATTERN_READ_TOOL,
 	tool("list_resume_versions", "List uploaded résumé versions and the current default for a Career workspace. Returns metadata only, never file contents. Use real returned IDs to record which version the user used for an application; do not assume past applications used today's default.", {
 		workspaceId: str,
 		offset: cursorSchema
@@ -27287,6 +29960,7 @@ function recordTitle(record, fallback) {
 	if (typeof r.title === "string" && r.title) return r.title;
 	if (typeof r.imageRef === "string" && typeof r.date === "string") return `${poseLabel(r.pose || "front")} photo (${r.date})`;
 	if (typeof r.id === "string" && r.id.startsWith("health-")) return `Health ${String(r.date)}`;
+	if (typeof r.id === "string" && r.id.startsWith("checkin-")) return `Check-in ${String(r.date)}`;
 	return fallback;
 }
 const RESTORED_TYPES = {
@@ -27302,6 +29976,7 @@ const RESTORED_TYPES = {
 	workouts: "workout",
 	workoutPlans: "workout_plan",
 	studioFiles: "file",
+	experiments: "experiment",
 	"study.courses": "course",
 	"study.decks": "deck",
 	"study.quizzes": "quiz"
@@ -27376,7 +30051,9 @@ const MUTATION_COLLECTIONS = {
 	progress_photo: "progressPhotos",
 	nutrition_log: "nutritionLogs",
 	custom_food: "customFoods",
-	file: "studioFiles"
+	file: "studioFiles",
+	checkin: "checkIns",
+	experiment: "experiments"
 };
 const STUDY_COLLECTIONS = {
 	course: "courses",
@@ -27520,6 +30197,13 @@ function applyMutation(state, mutation) {
 			}
 		};
 	}
+	if (mutation.type === "patterns") return {
+		...state,
+		preferences: {
+			...state.preferences,
+			hiddenPatterns: mutation.record.hiddenPatterns
+		}
+	};
 	if (mutation.type === "plan") {
 		const { planning, dayPlans } = mutation.record, { planning: _p, dayPlans: _d, ...rest } = state.preferences || {};
 		return {
@@ -27762,6 +30446,7 @@ function prepareMutation(name, args, state) {
 	]) if (args[field]) validDate(args[field]);
 	const id = crypto.randomUUID();
 	if (isFileTool(name)) return prepareFileMutation(name, args, state);
+	if (isPatternTool(name)) return preparePatternMutation(name, args, state);
 	switch (name) {
 		case "create_task": {
 			const { section, subsection } = resolveTaskGroup(state, args.section, args.subsection);
@@ -28278,7 +30963,7 @@ function prepareMutation(name, args, state) {
 				...planningOf(state),
 				...args
 			};
-			if (toMinutes(next.end) - toMinutes(next.start) < 60) throw new Error("The day has to end at least an hour after it starts.");
+			if (toMinutes$1(next.end) - toMinutes$1(next.start) < 60) throw new Error("The day has to end at least an hour after it starts.");
 			return {
 				type: "plan",
 				action: name,
@@ -29655,6 +32340,7 @@ function prepareMutation(name, args, state) {
 }
 // src/services/actionPolicy.ts
 const READ = /* @__PURE__ */ new Set([
+	"life_patterns",
 	"list_resume_versions",
 	"health_summary",
 	"body_summary",
@@ -29777,7 +32463,14 @@ const INTERNAL = /* @__PURE__ */ new Set([
 	"restore_note_version",
 	"create_file",
 	"update_file",
-	"delete_file"
+	"delete_file",
+	"log_check_in",
+	"update_check_in",
+	"delete_check_in",
+	"create_experiment",
+	"update_experiment",
+	"delete_experiment",
+	"hide_pattern"
 ]);
 /**
 * Unknown tools are treated as the riskiest tier, so a new integration is gated until it is classified.
@@ -30104,6 +32797,8 @@ const RECORD_COLLECTIONS = [
 	"noteFolders",
 	"routines",
 	"studioFiles",
+	"checkIns",
+	"experiments",
 	"conversations",
 	"study.courses",
 	"study.folders",
@@ -30318,6 +33013,12 @@ function createSerializer() {
 var PreferencesConflict = class extends Error {};
 const BATCH_RECORDS = 200;
 const BATCH_BYTES = 15e5;
+/** Collections added by the latest migrations, by the name a person knows them by. */
+const NEWER_COLLECTIONS = {
+	studioFiles: "files",
+	checkIns: "check-ins",
+	experiments: "experiments"
+};
 /**
 * Keeps a workspace in sync with per-record cloud storage. Saves send only records that changed since the
 * server last confirmed them, one save at a time. When two devices edit the same record, the version
@@ -30342,8 +33043,8 @@ var RecordSync = class {
 	queued;
 	/** Set when this database turns out not to accept connected memories yet. */
 	legacyMemory = false;
-	/** Set when this database does not accept files yet (migration 202612260001): everything else still saves. */
-	filesHeld = false;
+	/** Kinds of record this database does not accept yet (its newest migrations haven't run): everything else still saves. */
+	held = /* @__PURE__ */ new Set();
 	running;
 	/** Records replaced by another device's version during the last refresh. */
 	lastRefreshConflicts = 0;
@@ -30408,7 +33109,7 @@ var RecordSync = class {
 		const changes = diffRecords(state, this.synced, this.serialize).filter((c) => !this.conflicted.has(recordKey(c.collection, c.id)));
 		for (const whole of batches(changes)) {
 			const result = await this.saveBatch(whole);
-			const batch = this.filesHeld ? whole.filter((c) => c.collection !== "studioFiles") : whole;
+			const batch = this.held.size ? whole.filter((c) => !this.held.has(c.collection)) : whole;
 			const byKey = new Map(batch.map((c) => [recordKey(c.collection, c.id), c]));
 			for (const saved of result.saved) {
 				const key = recordKey(saved.collection, saved.id);
@@ -30446,10 +33147,11 @@ var RecordSync = class {
 		for (const change of changes) if (change.baseRevision === 0 && change.data === null) this.synced.delete(recordKey(change.collection, change.id));
 		if (this.conflicted.size) this.onRemoteChange();
 		await this.savePreferences(state);
-		if (this.filesHeld && changes.some((c) => c.collection === "studioFiles" && c.data)) throw new Error("Files can't be saved to your account until its database is updated. Everything else is saved.");
+		const waiting = [...new Set(changes.filter((c) => c.data && this.held.has(c.collection)).map((c) => NEWER_COLLECTIONS[c.collection]))];
+		if (waiting.length) throw new Error(`${waiting.join(" and ").replace(/^./, (c) => c.toUpperCase())} can't be saved to your account until its database is updated. Everything else is saved.`);
 	}
 	async saveBatch(whole) {
-		const batch = this.filesHeld ? whole.filter((c) => c.collection !== "studioFiles") : whole;
+		const batch = this.held.size ? whole.filter((c) => !this.held.has(c.collection)) : whole;
 		if (!batch.length) return {
 			saved: [],
 			conflicts: []
@@ -30463,8 +33165,9 @@ var RecordSync = class {
 		try {
 			return await this.transport.saveRecords(wire(this.legacyMemory));
 		} catch (error) {
-			if (!this.filesHeld && /invalid record studioFiles/i.test(error instanceof Error ? error.message : String(error?.message ?? ""))) {
-				this.filesHeld = true;
+			const refused = /invalid record (\w+)/i.exec(error instanceof Error ? error.message : String(error?.message ?? ""))?.[1];
+			if (refused && Object.hasOwn(NEWER_COLLECTIONS, refused) && !this.held.has(refused)) {
+				this.held.add(refused);
 				return this.saveBatch(whole);
 			}
 			if (this.legacyMemory || !batch.some((c) => c.collection === "memory") || !/invalid record memory/i.test(error instanceof Error ? error.message : String(error?.message ?? ""))) throw error;
@@ -31654,7 +34357,9 @@ const REFERENCE_PATTERN = new RegExp(`\\[(${[
 	"progress_photo",
 	"nutrition_log",
 	"custom_food",
-	"file"
+	"file",
+	"checkin",
+	"experiment"
 ].join("|")}):([^\\]\\n]+)\\]`, "g");
 /** The last three open what Home offers, from anywhere: in a conversation, Home's own buttons aren't on screen. */
 const APP_ACTIONS = [
@@ -31699,6 +34404,7 @@ const RECORD_TYPES = [
 	"nutrition_log",
 	"custom_food",
 	"file",
+	"experiment",
 	"conversation"
 ];
 const PAGES = {
@@ -31737,6 +34443,10 @@ const PAGES = {
 	files: {
 		tab: "files",
 		title: "Files"
+	},
+	patterns: {
+		tab: "patterns",
+		title: "Patterns"
 	},
 	settings: {
 		tab: "settings",
@@ -31964,6 +34674,16 @@ const TOOL_AREAS = {
 		"update_planning_settings",
 		"email_suggestions",
 		"update_email_suggestions"
+	],
+	patterns: [
+		"life_patterns",
+		"log_check_in",
+		"update_check_in",
+		"delete_check_in",
+		"create_experiment",
+		"update_experiment",
+		"delete_experiment",
+		"hide_pattern"
 	],
 	routines: [
 		"create_routine",

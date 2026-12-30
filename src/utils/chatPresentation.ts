@@ -2,7 +2,7 @@ import { AIMessage, BrainState } from "../types";
 import { plainIrisUi, repairLeakedToolCalls } from "./irisUi";
 
 export type ChatSource = NonNullable<AIMessage["sources"]>[number];
-export const REFERENCE_TYPES = ["task", "habit", "journal", "knowledge", "event", "tracker", "course", "document", "deck", "quiz", "health", "workout", "workout_plan", "progress_photo", "nutrition_log", "custom_food", "file"] as const;
+export const REFERENCE_TYPES = ["task", "habit", "journal", "knowledge", "event", "tracker", "course", "document", "deck", "quiz", "health", "workout", "workout_plan", "progress_photo", "nutrition_log", "custom_food", "file", "checkin", "experiment"] as const;
 export const REFERENCE_PATTERN = new RegExp(`\\[(${REFERENCE_TYPES.join("|")}):([^\\]\\n]+)\\]`, "g");
 export function findRecord(state: BrainState | null | undefined, type: string, id: string) {
   if (!state) return undefined;
@@ -24,6 +24,8 @@ export function findRecord(state: BrainState | null | undefined, type: string, i
     case "nutrition_log": return state.nutritionLogs?.find(r => r.id === id);
     case "custom_food": return state.customFoods?.find(r => r.id === id);
     case "file": return state.studioFiles?.find(r => r.id === id);
+    case "checkin": return state.checkIns?.find(r => r.id === id);
+    case "experiment": return state.experiments?.find(r => r.id === id);
     default: return undefined;
   }
 }
@@ -34,7 +36,7 @@ export function referenceTitle(type: string, id: string, sources?: AIMessage["so
     if ("title" in record && record.title) return record.title;
     if ("subject" in record && record.subject) return record.subject;
     if ("imageRef" in record && "date" in record) return `${String((record as { pose?: string }).pose || "front")} photo (${record.date})`;
-    if ("date" in record) return `Health ${record.date}`;
+    if ("date" in record) return `${type === "checkin" ? "Check-in" : "Health"} ${record.date}`;
     return "Untitled";
   }
   return sources?.find(s => s.type === type && s.id === id)?.title || `Unavailable ${type === "knowledge" ? "note" : type.replace(/_/g, " ")}`;

@@ -1,4 +1,6 @@
 import { normalizeStudioFiles } from "../utils/studioFiles";
+import { normalizeCheckIns } from "../utils/patterns/checkIns";
+import { normalizeExperiments } from "../utils/patterns/experiments";
 import { normalizeAgentMemory } from "./agentMemory";
 import { normalizeHealthDays } from "../utils/health";
 import { normalizeProgressPhotos } from "../utils/bodyProgress";
@@ -622,6 +624,8 @@ function buildBrainState(storedState: Partial<BrainState>, targetUserId: string)
     nutritionLogs: normalizeNutritionLogs(storedState.nutritionLogs),
     customFoods: normalizeCustomFoods(storedState.customFoods),
     studioFiles: normalizeStudioFiles(storedState.studioFiles),
+    checkIns: normalizeCheckIns(storedState.checkIns),
+    experiments: normalizeExperiments(storedState.experiments),
     workspaces: normalizeWorkspaces(storedState.workspaces),
     study: normalizeStudy(storedState.study),
     noteFolders,

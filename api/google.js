@@ -19,6 +19,7 @@ new TextEncoder();
 new Set(FILE_KINDS);
 // src/services/actionPolicy.ts
 const READ = /* @__PURE__ */ new Set([
+	"life_patterns",
 	"list_resume_versions",
 	"health_summary",
 	"body_summary",
@@ -141,7 +142,14 @@ const INTERNAL = /* @__PURE__ */ new Set([
 	"restore_note_version",
 	"create_file",
 	"update_file",
-	"delete_file"
+	"delete_file",
+	"log_check_in",
+	"update_check_in",
+	"delete_check_in",
+	"create_experiment",
+	"update_experiment",
+	"delete_experiment",
+	"hide_pattern"
 ]);
 /**
 * Unknown tools are treated as the riskiest tier, so a new integration is gated until it is classified.

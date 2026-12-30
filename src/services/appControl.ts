@@ -54,13 +54,13 @@ export interface PageResult {
 }
 
 const RECORD_TYPES = ["knowledge", "folder", "task", "event", "habit", "journal", "tracker", "course", "document", "deck", "quiz", "routine", "workspace",
-  "workout", "workout_plan", "health", "progress_photo", "nutrition_log", "custom_food", "file", "conversation"] as const;
+  "workout", "workout_plan", "health", "progress_photo", "nutrition_log", "custom_food", "file", "experiment", "conversation"] as const;
 type Target = { type: string; id: string; title: string };
 
 const PAGES: Record<string, { tab: string; title: string }> = {
   chat: { tab: "home", title: "Chat" }, tasks: { tab: "tasks", title: "Tasks" }, events: { tab: "events", title: "Events" },
   notes: { tab: "knowledge", title: "Notes" }, habits: { tab: "habits", title: "Habits" }, journal: { tab: "journal", title: "Journal" },
-  routines: { tab: "routines", title: "Routines" }, workspaces: { tab: "workspaces", title: "Workspaces" }, files: { tab: "files", title: "Files" }, settings: { tab: "settings", title: "Settings" },
+  routines: { tab: "routines", title: "Routines" }, workspaces: { tab: "workspaces", title: "Workspaces" }, files: { tab: "files", title: "Files" }, patterns: { tab: "patterns", title: "Patterns" }, settings: { tab: "settings", title: "Settings" },
 };
 const PANELS: Record<string, { panel: AppPanel; title: string }> = {
   memory: { panel: "memory", title: "Memory" }, catch_up: { panel: "catch_up", title: "Catch up" }, activity: { panel: "activity", title: "Activity" },
@@ -170,7 +170,7 @@ function openable(state: BrainState): Target[] {
     ...list("course", state.study?.courses, r => [r.code, r.name].filter((v, i, all) => v && all.indexOf(v) === i).join(" ")),
     ...list("document", state.study?.documents, titled), ...list("deck", state.study?.decks, titled), ...list("quiz", state.study?.quizzes, titled),
     ...list("routine", state.routines, titled), ...list("workspace", state.workspaces, titled), ...list("workout_plan", state.workoutPlans, titled),
-    ...list("workout", state.workouts, titled), ...list("custom_food", state.customFoods, titled), ...list("file", state.studioFiles, titled), ...list("conversation", state.conversations, r => r.aiTitle || r.title),
+    ...list("workout", state.workouts, titled), ...list("custom_food", state.customFoods, titled), ...list("file", state.studioFiles, titled), ...list("experiment", state.experiments, titled), ...list("conversation", state.conversations, r => r.aiTitle || r.title),
   ];
 }
 

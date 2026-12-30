@@ -1,8 +1,20 @@
 import { Task, TaskStatus } from "../types";
 import { isValidTime } from "./events";
-import { getLocalDateString } from "./habitStreaks";
+import { getLocalDateString, wallNow } from "./habitStreaks";
 import { isRemindAt } from "./nudges";
 import { normalizeEstimate, normalizeRepeat } from "./repeat";
+
+/** Now, as the local "YYYY-MM-DDTHH:MM" a finished task keeps. */
+export function finishStamp(now = wallNow()): string {
+  return `${getLocalDateString(now)}T${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+}
+
+/** Notes when a task was finished as it goes from open to done, and forgets it when it is reopened. */
+export function withFinishTime(next: Task, before?: Task, now?: Date): Task {
+  if (!isTaskDone(next)) { if (!next.completedAt) return next; const { completedAt: _old, ...open } = next; return open; }
+  if (before && isTaskDone(before)) return next.completedAt === before.completedAt ? next : { ...next, completedAt: before.completedAt };
+  return next.completedAt ? next : { ...next, completedAt: finishStamp(now) };
+}
 
 /**
  * Normalizes a Task to ensure a single, consistent source of truth.
@@ -49,6 +61,7 @@ export function normalizeTask(raw: Partial<Task> & { id: string; title: string }
     domain: raw.domain,
     ...(normalizeEstimate(raw.estimate) ? { estimate: normalizeEstimate(raw.estimate) } : {}),
     ...(isRemindAt(raw.remindAt) ? { remindAt: raw.remindAt } : {}),
+    ...(completed && isRemindAt(raw.completedAt) ? { completedAt: raw.completedAt } : {}),
     // Repeating needs a date to count from.
     ...(raw.dueDate !== "" && normalizeRepeat(raw.repeat) ? { repeat: normalizeRepeat(raw.repeat) } : {}),
   };
@@ -68,11 +81,11 @@ export function isTaskDone(task: { status?: TaskStatus; completed?: boolean }): 
  * Sets the status of a task and synchronizes the completed flag.
  */
 export function setTaskStatus(task: Task, nextStatus: TaskStatus): Task {
-  return {
+  return withFinishTime({
     ...task,
     status: nextStatus,
     completed: nextStatus === "completed",
-  };
+  }, task);
 }
 
 /**

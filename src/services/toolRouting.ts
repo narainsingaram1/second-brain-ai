@@ -22,6 +22,7 @@ export const TOOL_AREAS = {
   organize: ["create_workspace", "update_workspace", "delete_workspace", "create_section", "rename_section", "delete_section",
     "rename_subsection", "delete_subsection", "create_note_folder", "update_note_folder", "delete_note_folder", "suggest_note_filing", "list_deleted", "restore_deleted", "note_versions", "restore_note_version"],
   plan: ["whats_slipping", "put_off_slipping", "update_reminder_settings", "plan_day", "save_day_plan", "update_planning_settings", "email_suggestions", "update_email_suggestions"],
+  patterns: ["life_patterns", "log_check_in", "update_check_in", "delete_check_in", "create_experiment", "update_experiment", "delete_experiment", "hide_pattern"],
   routines: ["create_routine", "update_routine", "delete_routine"],
 } as const;
 export type ToolArea = keyof typeof TOOL_AREAS;
@@ -37,12 +38,13 @@ const AREA_WORDS: Record<ToolArea, RegExp> = {
   health: /\b(sleep|slept|asleep|naps?|steps|workouts?|exercis\w*|running|ran|gym|lift\w*|heart rate|hrv|bench\w*|squat\w*|deadlift\w*|\d+ ?reps|\d+ ?x ?\d+|sets? of \d+|(push|pull|leg|arm|chest|back) day|ppl|(training|workout) (split|plan|log)|cardio|muscles?|bulk\w*|cut(ting)?|recomp\w*|plateau\w*|personal records?|1rm|one rep max|dumbbells?|barbells?|pull-?ups?|push-?ups?|resting hr|recovery|recovered|weigh\w*|health|tired|exhausted|vo2|calories|kcal|apple (watch|health)|training|strain|progress photos?|physique|body ?fat|measurements?|waist|chest|bicep|thigh|hip|lean mass|scale|weigh-?ins?|before and after|nutrition|macros?|protein|carbs?|carbohydrates?|fats?|fiber|sodium|sugar|vitamins?|minerals?|breakfast|lunch|dinner|snacks?|ate|eat(ing)?|foods?|meals?|diet|tdee)\b/i,
   organize: /\b(workspaces?|sections?|subsections?|folders?|delet\w+|restor\w+|undo|bring back|recover|trash|(older|earlier|previous) versions?|version history|file (it|this|these|them|my)|filing|tag(s|ged|ging)?|rename|reorgani[sz]e|organi[sz]e|categor(y|ies))\b/i,
   plan: /\b(remind(er|ers)?|forg[eo]t(ting|ten)?|slip(s|ped|ping)?|catch(ing)? (me |my)?(self )?up|caught up|miss(ed|ing)?|on track|up to date|notif\w*|follow.?ups?|e-?mails?|inbox|gmail|plan(s|ned|ning)?|re-?plan|schedul\w*|my (day|morning|afternoon|evening)|free (time|slot)|busy|fit in|time (for|to)|time.?block\w*|what should i|what now|overwhelmed|behind|running late|prioriti\w*|focus)\b/i,
+  patterns: /\b(patterns?|correlat\w*|affect(s|ed|ing)?|impact(s|ed|ing)?|influenc\w*|makes? me|help(s|ing)? me (sleep|focus|feel|concentrate)|why (am|do|can'?t|don'?t|was|did) i|experiments?|test (if|whether)|check(ing|ed)?.?in|moods?|energy|energi[sz]ed|focus(ed|ing)?|stress\w*|anxious|tired|exhausted|drained|burn(ed|t)? ?out|productiv\w*|feel(ing|s)?|felt|caffeine|coffee|alcohol|drank|insights?|trends?|habits?)\b/i,
   routines: /\b(routines?|automat\w*|recurring|daily|weekly|monthly|every (day|morning|evening|night|week|month|weekday|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|each (day|morning|week)|on a schedule|schedule[ds]? (it|this)|remind me every)\b/i,
 };
 /** A course code such as "CS 2110" or "MATH1552". Case matters, so "in 2026" is not one. */
 const COURSE_CODE = /\b[A-Z]{2,4} ?\d{3,4}\b/;
 /** Record types whose earlier mention in the conversation means its area is in play ("mark it rejected"). */
-const AREA_OF_RECORD: Record<string, ToolArea> = { tracker: "career", course: "study", document: "study", deck: "study", quiz: "study", health: "health", workout: "health", workout_plan: "health", progress_photo: "health", nutrition_log: "health", custom_food: "health", workspace: "organize", folder: "organize", section: "organize", routine: "routines" };
+const AREA_OF_RECORD: Record<string, ToolArea> = { tracker: "career", course: "study", document: "study", deck: "study", quiz: "study", health: "health", workout: "health", workout_plan: "health", progress_photo: "health", nutrition_log: "health", custom_food: "health", workspace: "organize", folder: "organize", section: "organize", routine: "routines", checkin: "patterns", experiment: "patterns" };
 
 /** Areas the conversation so far, plus the newest message and any attached files, is about. Images may hold anything, so they open every area. */
 export function conversationAreas(prompt: string, history: AIMessage[], hasImages = false, files: FileAttachment[] = []): Set<ToolArea> {
@@ -71,6 +73,7 @@ const AREA_LABELS: Record<ToolArea, string> = {
   health: "health: the health summary, nutrition tracker (logging meals, calories, macros, micronutrients, custom foods, nutrition goals), body weight and progress photos, logging and correcting health days, health targets, workouts and training plans, the exercise library",
   organize: "organize: workspaces, task sections and subsections, note folders",
   plan: "plan: plan a day around classes, events, habits and tasks, change the plan, planning settings, and things to do found in email",
+  patterns: "patterns: what goes with what across their days (sleep, mood, energy, focus, stress, habits, tasks, food), the daily check-in, and experiments that test a change",
   routines: "routines: work you do on your own on a schedule (create, change, pause, delete)",
 };
 

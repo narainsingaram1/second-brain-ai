@@ -58,11 +58,11 @@ export function rollRepeats(tasks: Task[], today = getLocalDateString()): Task[]
   const ids = new Set(tasks.map((t) => t.id)), added: Task[] = [];
   const kept = tasks.map((task) => {
     if (!task.repeat || task.status !== "completed") return task;
-    const { repeat, ...done } = task;
+    const { repeat, ...done } = task, { completedAt: _finished, ...again } = task;
     const from = task.dueDate || today;
     const next = nextOccurrence(repeat, from, from < today ? shiftDate(today, 1) : from);
     const id = `${task.id.replace(/~\d{4}-\d{2}-\d{2}$/, "")}~${next}`;
-    if (next && !ids.has(id)) added.push({ ...task, id, dueDate: next, status: "not_started", completed: false,
+    if (next && !ids.has(id)) added.push({ ...again, id, dueDate: next, status: "not_started", completed: false,
       // Its reminder keeps the same distance from the due date.
       ...(task.remindAt && task.dueDate ? { remindAt: `${shiftDate(task.remindAt.slice(0, 10), Math.round((Date.parse(`${next}T12:00:00Z`) - Date.parse(`${task.dueDate}T12:00:00Z`)) / 86_400_000))}${task.remindAt.slice(10)}` } : {}),
       repeat: repeat.every === "month" && !repeat.monthDay ? { ...repeat, monthDay: Number(from.slice(8)) } : repeat,
