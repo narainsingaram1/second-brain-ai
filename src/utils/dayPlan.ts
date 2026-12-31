@@ -1,6 +1,6 @@
-import type { BrainState, DayPlan, Habit, PlanBlock, PlanningSettings, Task } from "../types";
+import type { BrainState, DayPlan, PlanBlock, PlanningSettings, Task } from "../types";
 import { eventTimeLabel, isValidTime } from "./events";
-import { getLocalDateString, wallNow } from "./habitStreaks";
+import { getLocalDateString, habitDueOn, wallNow } from "./habitStreaks";
 import { classesOn, normalizeEstimate, shiftDate, weekdayOf } from "./repeat";
 import { reviewSummary } from "./review";
 
@@ -49,10 +49,7 @@ export function minutesLeft(task: Task): number {
   return Math.max(10, Math.ceil(left / STEP) * STEP);
 }
 
-export function habitDueOn(habit: Habit, date: string): boolean {
-  const day = weekdayOf(date), weekend = day === 0 || day === 6;
-  return habit.frequency === "daily" || (habit.frequency === "weekends") === weekend;
-}
+export { habitDueOn };
 const EXERCISE = /\b(gym|work ?out|lift(ing)?|exercise|training|train)\b/i;
 
 export interface BusyTime { id: string; title: string; date?: string; endDate?: string; startTime?: string; endTime?: string; location?: string }

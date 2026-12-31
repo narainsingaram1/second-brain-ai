@@ -256,6 +256,28 @@ function wallNow() {
 function getLocalDateString(d = wallNow()) {
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+/**
+* Parses a YYYY-MM-DD string into a local Date object.
+*/
+function parseDateStr(str) {
+	const [y, m, d] = str.split("-").map(Number);
+	return new Date(y, m - 1, d);
+}
+/**
+* Checks if a date falls on a weekend (Saturday = 6, Sunday = 0).
+*/
+function isWeekend(d) {
+	const day = d.getDay();
+	return day === 0 || day === 6;
+}
+/** Whether a habit is scheduled on a date. */
+function habitDueOn(habit, date) {
+	return !isOffDay(parseDateStr(date), habit.frequency);
+}
+/** Days the schedule leaves out: they never break a streak. */
+function isOffDay(d, frequency) {
+	return frequency === "weekdays" ? isWeekend(d) : frequency === "weekends" ? !isWeekend(d) : false;
+}
 // src/utils/repeat.ts
 const weekdayOf = (date) => (/* @__PURE__ */ new Date(`${date}T12:00:00`)).getDay();
 function minutesLabel(minutes) {
@@ -310,6 +332,17 @@ String.raw`^(?:(?:please|pls|also|and|oh|ok(?:ay)?|hey|so|btw|fyi|actually|just)
 new TextEncoder();
 // src/services/recordSync.ts
 var PreferencesConflict = class extends Error {};
+/**
+* The database refused a save. `collection` is the kind of record it named; without one, it doesn't know a kind of
+* record in the save (its newest migrations haven't run), which has nothing to do with the record's size.
+*/
+var RecordRefused = class extends Error {
+	collection;
+	constructor(collection) {
+		super(collection ? `Your account's database refused a record (${collection}). It may be damaged or over the size limit.` : "Your account's database doesn't accept this kind of record yet. It needs its latest update.");
+		this.collection = collection;
+	}
+};
 // src/services/supabaseBrain.ts
 const PAGE$1 = 1e3;
 /** Per-record storage over Supabase. Every call runs as the signed-in user, so row-level security applies. */
@@ -359,7 +392,7 @@ function supabaseRecordTransport(userId, client = getSupabase()) {
 		},
 		async saveRecords(changes) {
 			const { data, error } = await client.rpc("save_records", { p_changes: changes });
-			if (error?.code === "22023") throw new Error("A record could not be saved because it is invalid or too large.");
+			if (error?.code === "22023") throw new RecordRefused(/invalid record (\S+)/i.exec(error.message)?.[1]);
 			if (error) throw fail("save your changes");
 			return data;
 		},
@@ -1772,10 +1805,6 @@ function minutesLeft(task) {
 	const total = task.estimate || guessMinutes(task), steps = task.subtasks || [];
 	const left = steps.length ? total * (1 - steps.filter((s) => s.completed).length / steps.length) : total;
 	return Math.max(10, Math.ceil(left / STEP) * STEP);
-}
-function habitDueOn(habit, date) {
-	const day = weekdayOf(date), weekend = day === 0 || day === 6;
-	return habit.frequency === "daily" || habit.frequency === "weekends" === weekend;
 }
 const STREAK_WORTH_SAVING = 3;
 /** A moment on the user's own clock, "YYYY-MM-DDTHH:MM", with no time zone: it means that time wherever they are. */

@@ -35,6 +35,23 @@ export interface SavedRecord { collection: RecordCollection; id: string; revisio
 const BATCH_RECORDS = 200;
 const BATCH_BYTES = 1_500_000;
 
+/**
+ * The database refused a save. `collection` is the kind of record it named; without one, it doesn't know a kind of
+ * record in the save (its newest migrations haven't run), which has nothing to do with the record's size.
+ */
+export class RecordRefused extends Error {
+  constructor(readonly collection?: string) {
+    super(collection ? `Your account's database refused a record (${collection}). It may be damaged or over the size limit.`
+      : "Your account's database doesn't accept this kind of record yet. It needs its latest update.");
+  }
+}
+/** The collection a refusal names, "" when it names none, or undefined when the error is something else. */
+function refusedCollection(error: unknown): string | undefined {
+  if (error instanceof RecordRefused) return error.collection ?? "";
+  const message = error instanceof Error ? error.message : String((error as { message?: unknown })?.message ?? "");
+  return /invalid record (\w+)/i.exec(message)?.[1] ?? (/invalid change$/i.test(message) ? "" : undefined);
+}
+
 /** Collections added by the latest migrations, by the name a person knows them by. */
 const NEWER_COLLECTIONS: Record<string, string> = { studioFiles: "files", checkIns: "check-ins", experiments: "experiments" };
 
@@ -154,13 +171,27 @@ export class RecordSync {
     try {
       return await this.transport.saveRecords(wire(this.legacyMemory));
     } catch (error) {
-      const refused = /invalid record (\w+)/i.exec(error instanceof Error ? error.message : String((error as { message?: unknown })?.message ?? ""))?.[1];
+      const refused = refusedCollection(error);
+      if (refused === "") {
+        // Nothing was saved, and the database didn't say which kind it doesn't know: send each newer kind on its own.
+        const newer = [...new Set(batch.map(c => c.collection).filter(c => Object.hasOwn(NEWER_COLLECTIONS, c)))];
+        if (!newer.length) throw error;
+        const rest = batch.filter(c => !newer.includes(c.collection));
+        if (newer.length === 1 && !rest.length) { this.held.add(newer[0]); return { saved: [], conflicts: [] }; }
+        const saved: Awaited<ReturnType<RecordTransport["saveRecords"]>> = { saved: [], conflicts: [] };
+        for (const part of [rest, ...newer.map(kind => batch.filter(c => c.collection === kind))]) {
+          const result = await this.saveBatch(part);
+          saved.saved.push(...result.saved);
+          saved.conflicts.push(...result.conflicts);
+        }
+        return saved;
+      }
       if (refused && Object.hasOwn(NEWER_COLLECTIONS, refused) && !this.held.has(refused)) {
         this.held.add(refused);
         return this.saveBatch(whole);
       }
       // A database still on the older memory rules rejects the whole batch, so retrying without the new fields also rescues the other records.
-      if (this.legacyMemory || !batch.some(c => c.collection === "memory") || !/invalid record memory/i.test(error instanceof Error ? error.message : String((error as { message?: unknown })?.message ?? ""))) throw error;
+      if (this.legacyMemory || !batch.some(c => c.collection === "memory") || refused !== "memory") throw error;
       this.legacyMemory = true;
       return this.transport.saveRecords(wire(true));
     }

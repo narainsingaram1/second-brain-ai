@@ -1,5 +1,5 @@
 import "../iris-card.css";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ArrowRight, ArrowUpRight, Check, LayoutList, Minus, Plus, RotateCcw, X } from "lucide-react";
 import type { BrainState, CalendarEvent, Habit, Task } from "../types";
 import type { CardChange } from "../services/irisCards";
@@ -8,6 +8,7 @@ import { getLocalDateString } from "../utils/habitStreaks";
 import { RecordIcon } from "./SourceReferences";
 import { MarkdownView } from "./MarkdownView";
 import { StudyText } from "./academic/StudyText";
+import { ViewCard } from "./view/ViewCard";
 import { studyFence } from "./academic/StudyDiagram";
 import { habitWeeklyTarget, habitWeeks, parseIrisUi, type IrisCardState, type IrisUiSpec } from "../utils/irisUi";
 
@@ -15,7 +16,8 @@ export interface IrisCardActions {
   /** False while the reply is still streaming or Iris is busy; controls stay visible but can't be used. */
   interactive: boolean;
   onReply?: (text: string) => void;
-  onAddTasks?: (spec: Extract<IrisUiSpec, { type: "checklist" }>, indexes: number[]) => Promise<void>;
+  /** `path` places a checklist that sits inside a composed card. */
+  onAddTasks?: (spec: Extract<IrisUiSpec, { type: "checklist" }>, indexes: number[], path?: string) => Promise<void>;
   onChange?: (next: IrisCardState) => void;
   onChangeRecords?: (changes: CardChange[]) => Promise<void>;
   onOpenRecord?: (type: string, id: string, title: string) => void;
@@ -281,22 +283,27 @@ function Steps({ spec, saved, actions }: CardProps<Spec<"steps">>) {
 
 const Unavailable = () => <p className="iris-unavailable">This card couldn’t be displayed</p>;
 
-/** Renders one card from the model's description, using only the components defined here. */
+function drawCard(spec: IrisUiSpec, saved: IrisCardState, actions: IrisCardActions, state: BrainState | null | undefined, writing = false): ReactNode {
+  const cardProps = { saved, actions };
+  switch (spec.type) {
+    case "view": return <ViewCard view={spec} state={state} {...cardProps} writing={writing} card={(inner, innerSaved, innerActions) => drawCard(inner, innerSaved, innerActions, state, writing)} />;
+    case "records": return <Records spec={spec} state={state} actions={actions} />;
+    case "stats": return <Stats spec={spec} />;
+    case "schedule": return <Schedule spec={spec} state={state} actions={actions} />;
+    case "compare": return <Compare spec={spec} {...cardProps} />;
+    case "steps": return <Steps spec={spec} {...cardProps} />;
+    case "checklist": return <Checklist spec={spec} {...cardProps} />;
+    case "choices": return <Choices spec={spec} {...cardProps} />;
+    case "quiz": return <Quiz spec={spec} {...cardProps} />;
+    case "chart": return <HabitChart spec={spec} state={state} />;
+  }
+}
+
+const NO_STATE: IrisCardState = {};
+/** Renders one card from the model's description, using only the components defined here. It fills in as it is written. */
 export function IrisCard({ code, complete, state, saved, actions }: { code: string; complete: boolean; state?: BrainState | null; saved?: IrisCardState; actions: IrisCardActions }) {
-  if (!complete) return <div className="iris-skeleton" role="status"><LayoutList size={15} aria-hidden="true" />Preparing card…</div>;
-  const spec = parseIrisUi(code);
-  if (!spec) return <Unavailable />;
-  const cardProps = { saved: saved || {}, actions };
-  const cards: Record<IrisUiSpec["type"], () => ReactNode> = {
-    records: () => <Records spec={spec as never} state={state} actions={actions} />,
-    stats: () => <Stats spec={spec as never} />,
-    schedule: () => <Schedule spec={spec as never} state={state} actions={actions} />,
-    compare: () => <Compare spec={spec as never} {...cardProps} />,
-    steps: () => <Steps spec={spec as never} {...cardProps} />,
-    checklist: () => <Checklist spec={spec as never} {...cardProps} />,
-    choices: () => <Choices spec={spec as never} {...cardProps} />,
-    quiz: () => <Quiz spec={spec as never} {...cardProps} />,
-    chart: () => <HabitChart spec={spec as never} state={state} />,
-  };
-  return <>{cards[spec.type]()}</>;
+  const spec = useMemo(() => parseIrisUi(code), [code]);
+  // A quiz waits until it is whole: its answers come last, and half a question isn't one.
+  if (!complete && (!spec || spec.type === "quiz" || spec.type === "records" && !state)) return <div className="iris-skeleton" role="status"><LayoutList size={15} aria-hidden="true" />Preparing card…</div>;
+  return spec ? <>{drawCard(spec, saved || NO_STATE, actions, state, !complete)}</> : <Unavailable />;
 }

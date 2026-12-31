@@ -56,7 +56,7 @@ export function mentionsRecordTitle(text: string, title: string): boolean {
 }
 
 export function readableMessage(message: Pick<AIMessage, "content" | "sources">, state?: BrainState | null): string {
-  return plainIrisUi(repairLeakedToolCalls(message.content)).replace(REFERENCE_PATTERN, (_, type: string, id: string) => referenceTitle(type, id, message.sources, state));
+  return plainIrisUi(repairLeakedToolCalls(message.content), state).replace(REFERENCE_PATTERN, (_, type: string, id: string) => referenceTitle(type, id, message.sources, state));
 }
 export function conversationTitle(messages: AIMessage[]): string {
   const first = messages.find(m => m.role === "user");

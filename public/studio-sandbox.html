@@ -83,7 +83,7 @@ let frame, worker;
 const tell = (message, transfer) => app.postMessage(message, "*", transfer || []);
 addEventListener("message", event => {
   const data = event.data || {};
-  if (frame && event.source === frame.contentWindow) { if (data.type === "page-error") tell({ type: "page-error", message: String(data.message), line: Number(data.line) || 0 }); return; }
+  if (frame && event.source === frame.contentWindow) { if (data.type === "page-error") tell({ type: "page-error", message: String(data.message), line: Number(data.line) || 0 }); else if (data.type === "page-size") tell({ type: "page-size", height: Number(data.height) || 0 }); return; }
   if (self.origin !== "null" || event.source !== app) return;
   if (data.type === "page") {
     if (frame) frame.remove();

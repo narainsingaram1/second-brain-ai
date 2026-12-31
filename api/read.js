@@ -542,6 +542,17 @@ String.raw`^(?:(?:please|pls|also|and|oh|ok(?:ay)?|hey|so|btw|fyi|actually|just)
 new TextEncoder();
 // src/services/recordSync.ts
 var PreferencesConflict = class extends Error {};
+/**
+* The database refused a save. `collection` is the kind of record it named; without one, it doesn't know a kind of
+* record in the save (its newest migrations haven't run), which has nothing to do with the record's size.
+*/
+var RecordRefused = class extends Error {
+	collection;
+	constructor(collection) {
+		super(collection ? `Your account's database refused a record (${collection}). It may be damaged or over the size limit.` : "Your account's database doesn't accept this kind of record yet. It needs its latest update.");
+		this.collection = collection;
+	}
+};
 // src/services/supabaseBrain.ts
 const PAGE$1 = 1e3;
 /** Per-record storage over Supabase. Every call runs as the signed-in user, so row-level security applies. */
@@ -591,7 +602,7 @@ function supabaseRecordTransport(userId, client = getSupabase()) {
 		},
 		async saveRecords(changes) {
 			const { data, error } = await client.rpc("save_records", { p_changes: changes });
-			if (error?.code === "22023") throw new Error("A record could not be saved because it is invalid or too large.");
+			if (error?.code === "22023") throw new RecordRefused(/invalid record (\S+)/i.exec(error.message)?.[1]);
 			if (error) throw fail("save your changes");
 			return data;
 		},

@@ -29,6 +29,7 @@ import { navigateToRecord } from "../utils/recordNavigation";
 import { mergeNoteCards, noteCards, withNoteCards } from "../utils/review";
 import { lastExplanation, withExplanation } from "../utils/explain";
 import { strugglesOf } from "../utils/weakSpots";
+import { openPractice } from "../utils/practice";
 import { folderExists, markNoteOpen, mergeTags, relatedLinks } from "../utils/noteFiling";
 import { FilingStrip } from "./notes/FilingStrip";
 import { noteMaterial } from "../services/studyAI";
@@ -67,6 +68,7 @@ import {
   MoreHorizontal,
   GraduationCap,
   History,
+  Target,
 } from "lucide-react";
 
 interface NoteEditorProps {
@@ -299,6 +301,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
     return () => lectureRecorder.setViewing(undefined);
   }, [note.id]);
   useEffect(() => markNoteOpen(note.id), [note.id]);
+  const practiceNote = () => { flushSave(); openPractice({ kind: "notes", ids: [note.id] }); };
   /** Saves a change to where the note is filed, together with the words typed so far. */
   const saveFiling = (status: NoteFiling["status"], change: Partial<KnowledgeItem> = {}) => {
     if (!note.filing) return;
@@ -798,6 +801,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             {learnCards.length > 0 && <em>{learnCards.length}</em>}
           </button>
 
+          <button type="button" onClick={practiceNote} disabled={generating}
+            className="note-bar-btn has-label" title="Answer new questions made from this note">
+            <Target size={15} />
+            <span>Practice</span>
+          </button>
+
           <div className="relative" data-note-menu>
             <button type="button" onClick={() => { setAiMenuOpen(!aiMenuOpen); setMathMenuOpen(false); }} disabled={isAILoading}
               aria-expanded={aiMenuOpen} className="note-bar-btn has-label is-ai" title="AI writing tools">
@@ -1089,7 +1098,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         folderId={folderId} folders={folderOptions} onFolder={handleFolderChange}
         newTag={newTagInput} onNewTag={setNewTagInput} onAddTag={handleAddTag}
         recording={!!session} onRecord={() => { setRecorderOpen(true); editorRootRef.current?.closest(".workspace-main")?.scrollTo({ top: 0 }); }}
-        learnCount={learnCards.length} learnDisabled={generating} onLearn={() => { flushSave(); setLearnOpen(true); }}
+        learnCount={learnCards.length} learnDisabled={generating} onLearn={() => { flushSave(); setLearnOpen(true); }} onPractice={practiceNote}
         related={contextOpen} relatedCount={connectionCount} onRelated={() => {
           if (!contextOpen) requestAnimationFrame(() => requestAnimationFrame(() => editorRootRef.current?.querySelector(".nx-context-panel")?.scrollIntoView({ block: "start", behavior: "smooth" })));
           toggleContextRail();

@@ -1,8 +1,8 @@
 import type { BrainState } from "../types";
 import { normalizeAgentMemory } from "../services/agentMemory";
-import { bm25Counts, termCounts, tokenize } from "../services/brainRetrieval";
 import { courseLabel, courseTasks, studyOf } from "./study";
 import { stripNoteImages } from "./noteImages";
+import { noteConnections } from "./noteConnections";
 import { extractLinksFromText, noteTitleOf } from "./noteLinks";
 
 export type GraphNodeKind =
@@ -316,33 +316,9 @@ export function buildKnowledgeGraph(
         const hay = `${noteTitleOf(n)} ${folder?.name || ""} ${(n.tags || []).join(" ")}`.toLowerCase();
         const matchesCode = !!codeNorm && codeNorm.length >= 3 && hay.replace(/\s+/g, "").includes(codeNorm);
         const matchesName = nameNorm.length >= 5 && hay.includes(nameNorm);
-        if (matchesCode || matchesName || (folder?.workspaceId && folder.workspaceId === course.workspaceId)) {
+        if (matchesCode || matchesName) {
           addEdge(`knowledge:${n.id}`, courseNodeId, "structure", 0.6, course.code || course.name);
         }
-      }
-    }
-
-    // Connect notes that share a non-generic domain or same non-workspace folder into subtle topical clusters
-    const notesByGroup = new Map<string, { label: string; ids: string[] }>();
-    for (const n of state.knowledgeItems || []) {
-      const folder = n.folderId ? folderById.get(n.folderId) : undefined;
-      if (folder && !folder.workspaceId) {
-        const key = `folder:${folder.id}`;
-        const g = notesByGroup.get(key) ?? { label: folder.name, ids: [] };
-        g.ids.push(`knowledge:${n.id}`);
-        notesByGroup.set(key, g);
-      } else if (n.domain && !["notes", "general", "untitled"].includes(n.domain.trim().toLowerCase())) {
-        const key = `domain:${n.domain.trim().toLowerCase()}`;
-        const g = notesByGroup.get(key) ?? { label: n.domain.trim(), ids: [] };
-        g.ids.push(`knowledge:${n.id}`);
-        notesByGroup.set(key, g);
-      }
-    }
-    for (const group of notesByGroup.values()) {
-      if (group.ids.length < 2 || group.ids.length > 16) continue;
-      const anchor = group.ids[0];
-      for (let i = 1; i < group.ids.length; i++) {
-        addEdge(anchor, group.ids[i], "structure", 0.35, group.label);
       }
     }
   }
@@ -362,42 +338,10 @@ export function buildKnowledgeGraph(
     }
   }
 
-  // 6. Semantic bridges (local BM25 similarity between Notes & Journal entries when not already directly linked)
+  // 6. What Iris found when filing, and notes that share distinctive words (utils/noteConnections.ts). Links are above.
   if (enabledEdges.has("semantic")) {
-    const docs = [
-      ...(state.knowledgeItems || []).map(n => ({
-        id: `knowledge:${n.id}`,
-        text: `${noteTitleOf(n)} ${(n.tags || []).join(" ")} ${cleanSnippet(n.content || n.summary)}`,
-      })),
-      ...(state.journalEntries || []).slice(0, 40).map(j => ({
-        id: `journal:${j.id}`,
-        text: `${j.title} ${cleanSnippet(j.content)}`,
-      })),
-    ].filter(d => d.text.trim().length >= 24);
-
-    if (docs.length >= 2 && docs.length <= 160) {
-      const docTerms = docs.map(d => termCounts(tokenize(d.text)));
-      const directSet = new Set<string>();
-      for (const edge of edgeMap.values()) {
-        directSet.add(`${edge.source}::${edge.target}`);
-        directSet.add(`${edge.target}::${edge.source}`);
-      }
-
-      docs.forEach((doc, idx) => {
-        const qTokens = docTerms[idx].terms.slice(0, 28);
-        if (qTokens.length < 3) return;
-        const scores = bm25Counts(docTerms, qTokens);
-        const selfScore = scores[idx] || 1;
-        const best = scores
-          .map((s, j) => ({ j, ratio: s / selfScore }))
-          .filter(x => x.j !== idx && x.ratio >= 0.25 && !directSet.has(`${doc.id}::${docs[x.j].id}`))
-          .sort((a, b) => b.ratio - a.ratio)
-          .slice(0, 2);
-
-        for (const match of best) {
-          addEdge(doc.id, docs[match.j].id, "semantic", Math.min(0.85, match.ratio), "similar concept");
-        }
-      });
+    for (const c of noteConnections(state)) {
+      if (c.kind !== "linked") addEdge(c.a, c.b, "semantic", c.strength, c.reasons[0].label.toLowerCase());
     }
   }
 

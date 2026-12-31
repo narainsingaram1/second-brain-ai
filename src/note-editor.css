@@ -28,6 +28,17 @@
 .note-prose sup { top: -.5em; } .note-prose sub { bottom: -.25em; }
 .note-prose.is-pen { cursor: text; }
 
+/* ---- Top buttons: they go by the bar's own width, since either sidebar may be open. ------------------- */
+.note-toolbar { container: notetop / inline-size; }
+@container notetop (max-width: 1040px) { .note-mode-switch button span { display: none; } }
+@container notetop (max-width: 940px) {
+  .note-bar-start { flex: 1 1 0; }
+  .note-bar-end { flex-shrink: 0; flex-wrap: nowrap; gap: 2px; }
+  .note-folder-select { min-width: 0; }
+  .note-bar-btn.has-label span { display: none; }
+  .note-bar-btn.has-label { padding: 0 8px; }
+}
+
 /* ---- Bar --------------------------------------------------------------------------------------------- */
 .note-rich-text { position: relative; }
 .note-format-shell { container: notebar / inline-size; z-index: 18; margin-bottom: 22px; padding: 6px 0; }

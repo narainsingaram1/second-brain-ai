@@ -1,6 +1,6 @@
 import type { BrainState, StudioFile, StudioFileKind } from "../types";
 import type { OpenRouterTool } from "./openrouter";
-import { applyTextEdits, changeFile, checkFileContent, cleanFileTitle, editSheetCells, FILE_KINDS, fileSummary, type FileChange } from "../utils/studioFiles";
+import { applyTextEdits, changeFile, checkFileContent, cleanFileTitle, editSheetCells, FILE_KINDS, fileSummary, MAX_FILE_BYTES, type FileChange } from "../utils/studioFiles";
 import { sheetErrors } from "../utils/sheet";
 import { DECK_THEMES } from "../utils/slides";
 import { runOutput } from "./runOutputs";
@@ -10,6 +10,8 @@ import { runOutput } from "./runOutputs";
  * text, so it writes the file itself; Word, Excel, PowerPoint and PDF copies are made on the user's device.
  */
 const text = (description: string) => ({ type: "string", description });
+/** A file's own text may be as long as storage takes, unlike other fields. */
+const fileText = (description: string) => ({ ...text(description), maxLength: MAX_FILE_BYTES });
 const content = "The whole file as text. document: Markdown (headings, lists, tables, > quotes, $math$, ```mermaid diagrams, ```chart blocks, images). sheet: CSV, a cell starting with = is a formula, each sheet under its own \"=== Name ===\" line. slides: Markdown slides separated by a line of ---. page: one complete HTML document with its CSS and JavaScript inline. code: the source, nothing around it.";
 export const FILE_TOOLS: OpenRouterTool[] = [
   { type: "function", function: { name: "create_file",
@@ -19,7 +21,7 @@ export const FILE_TOOLS: OpenRouterTool[] = [
       title: text("Short and specific, without a file extension."),
       language: text("code only: the language, e.g. python."),
       theme: { type: "string", enum: Object.keys(DECK_THEMES), description: "slides only. paper (warm, serif headings), plain (white, blue), night (dark), brick (warm red)." },
-      content: text(content),
+      content: fileText(content),
       fromOutput: text("Instead of content: a text or CSV file your run_code call wrote, by the fromOutput value it returned. Use it for data you computed rather than typing it out again."),
     } } } },
   { type: "function", function: { name: "update_file",
@@ -30,12 +32,12 @@ export const FILE_TOOLS: OpenRouterTool[] = [
         find: { type: "string" }, replace: { type: "string" }, all: { type: "boolean", description: "Replace every match." } } } },
       cells: { type: "array", minItems: 1, maxItems: 400, description: "Spreadsheets: cells to set. An empty value clears one.", items: { type: "object", additionalProperties: false, required: ["cell", "value"], properties: {
         cell: text("B4, or Budget!B4 when there are several sheets."), value: text("Text, a number, or a formula starting with =.") } } },
-      append: text("Text added at the end: another section, more slides (starting with ---) or more rows."),
+      append: fileText("Text added at the end: another section, more slides (starting with ---) or more rows."),
       newTitle: { type: "string" }, language: { type: "string" },
       theme: { type: "string", enum: Object.keys(DECK_THEMES) },
       restoreVersion: { type: "integer", minimum: 1, description: "Bring back an earlier version by its number from read_record." },
       note: text("What changed, in a few words, for the version history."),
-      content: text(`Only for a full rewrite. ${content}`),
+      content: fileText(`Only for a full rewrite. ${content}`),
       fromOutput: text("Replace the content with a file your run_code call wrote."),
     } } } },
   { type: "function", function: { name: "delete_file", description: "Delete a file made with create_file. Only when the user explicitly asks.",

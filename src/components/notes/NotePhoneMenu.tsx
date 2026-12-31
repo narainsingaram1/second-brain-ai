@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlignLeft, CheckSquare, ChevronDown, Code, Copy, Download, Folder, GraduationCap, Mic, Network, PenLine, Pin, Plus, Sigma, Sparkles, Star, Tag, Trash2, Type, WandSparkles } from "lucide-react";
+import { AlignLeft, CheckSquare, ChevronDown, Code, Copy, Download, Folder, GraduationCap, Mic, Network, PenLine, Pin, Plus, Sigma, Sparkles, Star, Tag, Target, Trash2, Type, WandSparkles } from "lucide-react";
 import { haptic } from "../../utils/haptics";
 import { PhoneSheet, SheetRow, SheetSelect } from "../PhoneSheet";
 
@@ -10,7 +10,7 @@ interface Props {
   folderId: string | null; folders: { id: string; label: string }[]; onFolder: (id: string | null) => void;
   newTag: string; onNewTag: (tag: string) => void; onAddTag: () => void;
   recording: boolean; onRecord: () => void;
-  learnCount: number; learnDisabled: boolean; onLearn: () => void;
+  learnCount: number; learnDisabled: boolean; onLearn: () => void; onPractice: () => void;
   related: boolean; relatedCount: number; onRelated: () => void;
   aiBusy: boolean; onAI: (action: "summarize" | "tasks" | "polish" | "expand") => void;
   autocomplete: boolean; autocompleteReady: boolean; onAutocomplete: () => void;
@@ -40,6 +40,7 @@ export function NotePhoneMenu(p: Props) {
       <div className="msheet-group">
         <SheetRow icon={Mic} label={p.recording ? "Show recording" : "Record a lecture"} onClick={then(p.onRecord)} />
         <SheetRow icon={GraduationCap} label="Learn this note" detail={p.learnCount || undefined} disabled={p.learnDisabled} onClick={then(p.onLearn)} />
+        <SheetRow icon={Target} label="Practice this note" disabled={p.learnDisabled} onClick={then(p.onPractice)} />
         <SheetRow icon={Network} label={p.related ? "Hide related notes" : "Show related notes"} detail={p.relatedCount || undefined} onClick={then(p.onRelated)} />
       </div>
       <p className="msheet-caption">Ask AI to</p>

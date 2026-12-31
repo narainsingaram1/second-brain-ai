@@ -70,3 +70,26 @@ export function draftReader(): (event: DraftEvent) => FileDraft | null {
   let content = "";
   return ({ draft, from, add }) => { if (!draft) { content = ""; return null; } content = content.slice(0, from) + add; return { ...draft, content }; };
 }
+
+type Call = { id: string; type: "function"; function: { name: string; arguments: string } };
+/** The create_file call a reply was cut off in, when enough of it was written to go on from. Calls before it are whole. */
+export function cutFileCall(calls: Call[] | undefined): { call: Call; before: Call[]; args: Record<string, string> } | null {
+  const call = calls?.at(-1);
+  if (!call || call.function.name !== "create_file") return null;
+  try { JSON.parse(call.function.arguments); return null; } catch { /* Cut off, as expected. */ }
+  const args = partialFields(call.function.arguments);
+  return KINDS.has(args.kind) && args.title?.trim() && args.content?.trim() ? { call, before: calls!.slice(0, -1), args } : null;
+}
+/** Text to continue from: back to the end of the last whole line, so the rest starts on a fresh one. */
+export function wholeLines(text: string): string {
+  const end = text.lastIndexOf("\n") + 1;
+  return end && text.length - end < 2000 && text.slice(0, end).trim() ? text.slice(0, end) : text;
+}
+/** Joins the rest of a file to its start, dropping a wrapping fence and any lines the model wrote a second time. */
+export function joinFileText(start: string, rest: string): string {
+  const more = /^\s*```(?:markdown|md|csv|text)\s*\n([\s\S]*?)\n```\s*$/.exec(rest)?.[1] ?? rest;
+  for (let n = Math.min(start.length, more.length, 2000); n >= 20; n--)
+    // Repeated markup or spacing alone (a second closing tag) isn't a repeat of the text.
+    if (start.endsWith(more.slice(0, n)) && (more.slice(0, n).match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= 12) return start + more.slice(n);
+  return start + more;
+}

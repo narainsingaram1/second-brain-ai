@@ -9,6 +9,7 @@ import { createPortal } from "react-dom";
 import { BrowserConfirmCard } from "./components/BrowserConfirmCard";
 import { APP_COMMAND_EVENT } from "./services/appControl";
 import type { HomeTool } from "./components/review/ReviewDialogs";
+import { PRACTICE_EVENT, type PracticeScope } from "./utils/practice";
 import { revealPassage } from "./utils/revealText";
 import { viewingOf } from "./utils/viewing";
 import { currentStudioFile, openStudioFile } from "./utils/studioPanel";
@@ -18,6 +19,7 @@ import { loadCachedState, loadInitialState, persistLatestBrainState, writeEmerge
 import { rebaseEdits } from "./utils/rebaseEdits";
 import { initAuth } from "./services/auth";
 import { syncHabitStreaks, getLocalDateString } from "./utils/habitStreaks";
+import { habitsToday } from "./utils/habitBoard";
 import { tidyHistory, watchChanges } from "./services/localHistory";
 import { withInbox } from "./utils/emailInbox";
 import { rollRepeats } from "./utils/repeat";
@@ -1299,6 +1301,11 @@ export const App: React.FC = () => {
   useEffect(() => { if (pageQuestion && !chatVisibleRef.current && !isVoiceOpen && !document.querySelector("[aria-modal=true]")) setIsIrisOpen(true); }, [pageQuestion]); // eslint-disable-line react-hooks/exhaustive-deps
   /** What Home offers, opened by Iris while Home itself isn't on screen. */
   const [homeTool, setHomeTool] = useState<HomeTool | null>(null);
+  useEffect(() => {
+    const open = (event: Event) => setHomeTool({ practice: (event as CustomEvent<PracticeScope>).detail });
+    window.addEventListener(PRACTICE_EVENT, open);
+    return () => window.removeEventListener(PRACTICE_EVENT, open);
+  }, []);
 
   /** Carries out what Iris opens or switches (services/appControl.ts). Only the screen changes, never the data. */
   const beforeIris = useRef<{ primary: PaneTarget; split: SplitState } | null>(null);
@@ -1310,6 +1317,11 @@ export const App: React.FC = () => {
     if (command.do === "used") {
       // She worked the page herself. Once that was all, it is left in view.
       if (voice) setVoiceLeaving(true); else if (command.done) setIsIrisOpen(false);
+      return;
+    }
+    if (command.do === "practice") {
+      setHomeTool({ practice: command.scope });
+      if (voice) setVoiceLeaving(true); else setIsIrisOpen(false);
       return;
     }
     if (command.do === "control" && (command.action === "start_review" || command.action === "plan_day" || command.action === "week_review")) {
@@ -1862,12 +1874,14 @@ export const App: React.FC = () => {
               instanceId={paneId}
               inSplitPane={inSplit}
               isFocused={isPaneFocused}
-              onSelectedNoteChange={noteId => patchPaneMeta(paneIndex, { noteId })}
+              onSelectedNoteChange={noteId => patchPaneMeta(paneIndex, { noteId, ...(noteId ? { map: null } : {}) })}
               onFolderChange={folderId => {
                 // Once you move on, the folder another page asked for no longer applies (Home would reopen it).
                 if (paneIndex === 0) setNotesFolder(null);
                 patchPaneMeta(paneIndex, { folderId });
               }}
+              initialMap={target.map}
+              onMapLeft={() => { if (target.map != null) patchPaneMeta(paneIndex, { map: null }); }}
               onOpenNoteInSplit={openNoteInSplit}
               onOpenWorkspace={(id) => (inSplit ? assignPane(paneIndex, { tab: `workspace:${id}` }) : setActiveTab(`workspace:${id}`))}
               onSaveNote={handleSaveKnowledge}
@@ -1916,6 +1930,8 @@ export const App: React.FC = () => {
     );
   };
 
+  const todaysHabits = habitsToday(state.habits, getLocalDateString());
+
   return (
     <div inert={isVoiceOpen} className="synapse-app h-[var(--app-viewport-height,100dvh)] overflow-hidden flex font-sans transition-colors duration-300 relative">
       {syncError && activeTab !== "settings" && (
@@ -1932,6 +1948,8 @@ export const App: React.FC = () => {
       <Sidebar
         activeTab={focusedTab}
         workspaces={state.workspaces}
+        habitsDone={todaysHabits.done}
+        habitsDue={todaysHabits.due}
         onPrefetchPage={prefetchPage}
         history={historyRail}
         onNewChat={stableNewChat}

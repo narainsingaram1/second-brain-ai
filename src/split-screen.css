@@ -328,48 +328,6 @@
   margin-top: 4px;
 }
 
-/* Subtle split button on PageBrowser items */
-.page-browser-row {
-  position: relative;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-}
-
-.page-browser-row > .page-browser-item {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding-right: 34px;
-}
-
-.page-browser-split-btn {
-  position: absolute;
-  right: 6px;
-  top: 50%;
-  transform: translateY(-50%);
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--workspace-muted);
-  opacity: 0;
-  transition: opacity 120ms var(--ease), background-color 120ms var(--ease), color 120ms var(--ease);
-}
-
-.page-browser-row:hover .page-browser-split-btn,
-.page-browser-row:focus-within .page-browser-split-btn {
-  opacity: 1;
-}
-
-.page-browser-split-btn:hover {
-  background: var(--workspace-panel);
-  color: var(--workspace-ink);
-}
-
 /* Pane Destination Picker modal (reuses PageBrowser aesthetic) */
 .pane-picker {
   width: min(100%, 640px);
@@ -824,16 +782,6 @@
   .note-bar-end > .split-toggle-btn,
   .note-fullscreen-button[aria-pressed="false"] {
     display: none !important;
-  }
-}
-
-@container pane (min-width: 440px) and (max-width: 767px) {
-  .workspace-page .stat-strip.is-three {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .workspace-page .stat-strip.is-three > :not(:first-child) {
-    border-top: 0;
-    border-left: 1px solid var(--iris-edge-subtle);
   }
 }
 

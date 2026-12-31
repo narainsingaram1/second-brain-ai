@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { getManagedSession, getSupabase } from "./managedAuth";
 import type { BrainState } from "../types";
 import type { RecordCollection, StoredRecord } from "./brainRecords";
-import { PreferencesConflict, type RecordTransport } from "./recordSync";
+import { PreferencesConflict, RecordRefused, type RecordTransport } from "./recordSync";
 import { legacyMemoryRecord, type AgentMemory } from "./agentMemory";
 
 export async function readManagedBrain(knownRevision?: number) {
@@ -85,7 +85,8 @@ export function supabaseRecordTransport(userId: string, client: SupabaseClient<a
     },
     async saveRecords(changes) {
       const { data, error } = await client.rpc("save_records", { p_changes: changes });
-      if (error?.code === "22023") throw new Error("A record could not be saved because it is invalid or too large.");
+      // The database names the record it refused, or names none when it doesn't know that kind of record at all.
+      if (error?.code === "22023") throw new RecordRefused(/invalid record (\S+)/i.exec(error.message)?.[1]);
       if (error) throw fail("save your changes");
       return data as Awaited<ReturnType<RecordTransport["saveRecords"]>>;
     },

@@ -1,38 +1,20 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ArrowUpRight,
-  Compass,
-  Eye,
-  EyeOff,
-  Maximize2,
-  Minus,
-  Network,
-  Plus,
-  RefreshCw,
-  Search,
-  Sparkles,
-  Tag,
-  X,
-} from "lucide-react";
+import { Compass, Maximize2, Network } from "lucide-react";
 import type { BrainState } from "../types";
 import {
   buildKnowledgeGraph,
   type GraphEdge,
-  type GraphEdgeKind,
   type GraphNode,
   type GraphNodeKind,
 } from "../utils/knowledgeGraph";
 import { navigateToRecord } from "../utils/recordNavigation";
-import { RecordTypeIcon } from "./RecordMentionMenu";
 import { type LinkTargetType } from "../utils/noteLinks";
 
 interface KnowledgeGraphViewProps {
   state: BrainState | null | undefined;
   initialFocusNodeId?: string | null;
-  compact?: boolean;
   onOpenFullGraph?: (nodeId?: string) => void;
   onOpenNoteById?: (noteId: string) => void;
-  onInsertLink?: (node: GraphNode) => void;
 }
 
 interface ThemePalette {
@@ -47,25 +29,6 @@ interface ThemePalette {
   gridDot: string;
   kinds: Record<GraphNodeKind, string>;
 }
-
-const ALL_KINDS: Array<{ id: GraphNodeKind; label: string }> = [
-  { id: "knowledge", label: "Notes" },
-  { id: "journal", label: "Journal" },
-  { id: "course", label: "Courses" },
-  { id: "task", label: "Tasks" },
-  { id: "event", label: "Events" },
-  { id: "tracker", label: "Career" },
-  { id: "tag", label: "Tags" },
-  { id: "memory", label: "Memories" },
-];
-
-const ALL_EDGES: Array<{ id: GraphEdgeKind; label: string; style: string }> = [
-  { id: "explicit", label: "Links & @mentions", style: "solid" },
-  { id: "tag", label: "Shared tags", style: "soft" },
-  { id: "structure", label: "Courses & folders", style: "soft" },
-  { id: "semantic", label: "Semantic bridges", style: "dashed" },
-  { id: "memory", label: "Memories", style: "soft" },
-];
 
 function readThemePalette(): ThemePalette {
   const isDark = typeof document !== "undefined" && document.documentElement.classList.contains("dark");
@@ -126,7 +89,7 @@ interface SimState {
   panning: { startX: number; startY: number; camX: number; camY: number; moved: boolean } | null;
 }
 
-function stepSimulation(sim: SimState, width: number, height: number, compact: boolean, activeFocus: string | null) {
+function stepSimulation(sim: SimState, width: number, height: number, activeFocus: string | null) {
   const { nodes, edges, nodeById } = sim;
   if (!nodes.length) return;
   if (sim.alpha < 0.01 && !sim.draggingNode) return;
@@ -135,7 +98,7 @@ function stepSimulation(sim: SimState, width: number, height: number, compact: b
   const cx = width / 2;
   const cy = height / 2;
   const count = nodes.length;
-  const repulsion = compact ? 2500 : count > 90 ? 3400 : 4500;
+  const repulsion = 2500;
 
   for (let i = 0; i < count; i++) {
     const a = nodes[i];
@@ -150,7 +113,7 @@ function stepSimulation(sim: SimState, width: number, height: number, compact: b
         d2 = dx * dx + dy * dy;
       }
       const d = Math.sqrt(d2);
-      const minDist = a.radius + b.radius + (compact ? 42 : 58);
+      const minDist = a.radius + b.radius + 42;
       let force = (repulsion / (d2 + 120)) * alpha;
       if (d < minDist) {
         force += (minDist - d) * 0.28;
@@ -171,10 +134,10 @@ function stepSimulation(sim: SimState, width: number, height: number, compact: b
     const d = Math.sqrt(dx * dx + dy * dy) || 1;
     const ideal =
       e.kind === "explicit"
-        ? (compact ? 92 : 134)
+        ? 92
         : e.kind === "tag" || e.kind === "structure"
-          ? (compact ? 106 : 154)
-          : (compact ? 122 : 178);
+          ? 106
+          : 122;
     const stiffness = e.kind === "explicit" ? 0.08 : e.kind === "semantic" ? 0.036 : 0.055;
     const diff = (d - ideal) * stiffness * alpha * (0.65 + e.weight * 0.35);
     const fx = (dx / d) * diff;
@@ -185,7 +148,7 @@ function stepSimulation(sim: SimState, width: number, height: number, compact: b
 
   for (const n of nodes) {
     if (sim.draggingNode === n) continue;
-    const pull = n.id === activeFocus && compact ? 0.14 : n.degree === 0 ? 0.025 : 0.016;
+    const pull = n.id === activeFocus ? 0.14 : n.degree === 0 ? 0.025 : 0.016;
     n.vx += (cx - n.x) * pull * alpha;
     n.vy += (cy - n.y) * pull * alpha;
     n.vx *= 0.8;
@@ -200,35 +163,21 @@ function stepSimulation(sim: SimState, width: number, height: number, compact: b
 export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
   state,
   initialFocusNodeId = null,
-  compact = false,
   onOpenFullGraph,
   onOpenNoteById,
-  onInsertLink,
 }) => {
-  const [enabledKinds, setEnabledKinds] = useState<Set<GraphNodeKind>>(
-    () => new Set(ALL_KINDS.map(k => k.id)),
-  );
-  const [enabledEdges, setEnabledEdges] = useState<Set<GraphEdgeKind>>(
-    () => new Set(ALL_EDGES.map(e => e.id)),
-  );
-  const [includeOrphans, setIncludeOrphans] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
   const [focusNodeId, setFocusNodeId] = useState<string | null>(initialFocusNodeId);
-  const [focusDepth, setFocusDepth] = useState<1 | 2 | "all">(compact ? 1 : "all");
   const [selectedId, setSelectedId] = useState<string | null>(initialFocusNodeId);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
-  const [zoomUi, setZoomUi] = useState(1);
-  const [layoutSeed, setLayoutSeed] = useState(0);
 
   useEffect(() => {
     setFocusNodeId(initialFocusNodeId);
     setSelectedId(initialFocusNodeId);
-    if (compact) setFocusDepth(1);
-  }, [initialFocusNodeId, compact]);
+  }, [initialFocusNodeId]);
 
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [size, setSize] = useState({ width: compact ? 300 : 920, height: compact ? 216 : 600 });
+  const [size, setSize] = useState({ width: 300, height: 216 });
 
   useEffect(() => {
     const el = containerRef.current;
@@ -248,15 +197,12 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
   const graph = useMemo(
     () =>
       buildKnowledgeGraph(state, {
-        enabledKinds,
-        enabledEdges,
-        includeOrphans: compact ? false : includeOrphans,
-        focusNodeId: focusDepth === "all" ? null : focusNodeId,
-        focusDepth,
+        focusNodeId,
+        focusDepth: 1,
         width: size.width,
         height: size.height,
       }),
-    [state, enabledKinds, enabledEdges, includeOrphans, compact, focusNodeId, focusDepth, size.width, size.height, layoutSeed],
+    [state, focusNodeId, size.width, size.height],
   );
 
   const hasNodes = graph.nodes.length > 0;
@@ -275,8 +221,8 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
 
   const requestDraw = useRef<() => void>(() => {});
   const fitOnSettle = useRef(false);
-  const interactiveRef = useRef({ selectedId, hoveredId, searchQuery, focusNodeId });
-  interactiveRef.current = { selectedId, hoveredId, searchQuery, focusNodeId };
+  const interactiveRef = useRef({ selectedId, hoveredId, focusNodeId });
+  interactiveRef.current = { selectedId, hoveredId, focusNodeId };
 
   const fitCamera = () => {
     const { nodes } = simRef.current;
@@ -290,8 +236,8 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
     }
     const spanX = Math.max(140, maxX - minX);
     const spanY = Math.max(120, maxY - minY);
-    const pad = compact ? 0.84 : 0.86;
-    const k = Math.max(0.32, Math.min(compact ? 1.25 : 1.45, Math.min((size.width * pad) / spanX, (size.height * pad) / spanY)));
+    const pad = 0.84;
+    const k = Math.max(0.32, Math.min(1.25, Math.min((size.width * pad) / spanX, (size.height * pad) / spanY)));
     const midX = (minX + maxX) / 2;
     const midY = (minY + maxY) / 2;
     simRef.current.cam = {
@@ -299,7 +245,6 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
       x: size.width / 2 - midX * k,
       y: size.height / 2 - midY * k,
     };
-    setZoomUi(k);
     requestDraw.current();
   };
 
@@ -308,7 +253,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
     const prevMap = simRef.current.nodeById;
     const nodes: GraphNode[] = graph.nodes.map(n => {
       const prev = prevMap.get(n.id);
-      return prev && layoutSeed === 0
+      return prev
         ? { ...n, x: prev.x, y: prev.y, vx: prev.vx * 0.4, vy: prev.vy * 0.4 }
         : { ...n };
     });
@@ -328,13 +273,13 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
     fitOnSettle.current = nodes.length > 0;
     fitCamera();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graph, layoutSeed]);
+  }, [graph]);
 
   // Re-fit gently on container resize
   useEffect(() => {
     if (simRef.current.nodes.length) fitCamera();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [compact, size.width, size.height]);
+  }, [size.width, size.height]);
 
   // Physics + Canvas Render Loop
   useEffect(() => {
@@ -360,7 +305,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
       const sim = simRef.current;
       const deadline = performance.now() + 3;
       for (let step = 0; step < 4 && (sim.alpha >= 0.01 || sim.draggingNode); step++) {
-        stepSimulation(sim, size.width, size.height, compact, interactiveRef.current.focusNodeId);
+        stepSimulation(sim, size.width, size.height, interactiveRef.current.focusNodeId);
         if (performance.now() >= deadline) break;
       }
       const settling = sim.nodes.length > 0 && sim.alpha >= 0.01;
@@ -383,10 +328,9 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
       ctx.fillRect(0, 0, size.width, size.height);
 
       const { nodes, edges, nodeById, neighbors, cam } = simRef.current;
-      const { selectedId: selId, hoveredId: hovId, searchQuery: sq, focusNodeId: focId } = interactiveRef.current;
-      const spotlightId = hovId || selId || (compact ? focId : null);
+      const { selectedId: selId, hoveredId: hovId, focusNodeId: focId } = interactiveRef.current;
+      const spotlightId = hovId || selId || focId;
       const spotlightSet = spotlightId ? neighbors.get(spotlightId) : undefined;
-      const searchNorm = sq.trim().toLowerCase();
 
       // Architectural dot grid in world space
       const step = 28 * cam.k;
@@ -474,12 +418,10 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
       for (const n of nodes) {
         const isSelected = n.id === selId;
         const isHovered = n.id === hovId;
-        const isFocusedCenter = compact && n.id === focId;
+        const isFocusedCenter = n.id === focId;
         const isNeighbor = !!spotlightSet?.has(n.id);
-        const matchesSearch = !!searchNorm && n.label.toLowerCase().includes(searchNorm);
         const dimmed =
-          (!!spotlightId && !isSelected && !isHovered && !isFocusedCenter && !isNeighbor) ||
-          (!!searchNorm && !matchesSearch);
+          (!!spotlightId && !isSelected && !isHovered && !isFocusedCenter && !isNeighbor);
 
         const color = palette.kinds[n.kind] || palette.accent;
         const r = n.radius;
@@ -488,7 +430,7 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
         ctx.globalAlpha = dimmed ? 0.38 : 1;
 
         // Subtle focus ring
-        if (isSelected || isHovered || isFocusedCenter || matchesSearch) {
+        if (isSelected || isHovered || isFocusedCenter) {
           ctx.beginPath();
           ctx.arc(n.x, n.y, r + 4.5 / Math.max(0.8, cam.k), 0, Math.PI * 2);
           ctx.fillStyle = color;
@@ -533,9 +475,8 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
 
       const priorityOf = (n: GraphNode) =>
         (n.id === selId || n.id === hovId ? 1000 : 0) +
-        (compact && n.id === focId ? 900 : 0) +
+        (n.id === focId ? 900 : 0) +
         (spotlightSet?.has(n.id) ? 500 : 0) +
-        (searchNorm && n.label.toLowerCase().includes(searchNorm) ? 400 : 0) +
         n.degree * 10;
 
       const labelOrder = [...nodes].sort((a, b) => priorityOf(b) - priorityOf(a));
@@ -544,24 +485,22 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
       for (const n of labelOrder) {
         const isSelected = n.id === selId;
         const isHovered = n.id === hovId;
-        const isFocusedCenter = compact && n.id === focId;
+        const isFocusedCenter = n.id === focId;
         const isNeighbor = !!spotlightSet?.has(n.id);
-        const matchesSearch = !!searchNorm && n.label.toLowerCase().includes(searchNorm);
-        const mustShow = isSelected || isHovered || isFocusedCenter || matchesSearch;
+        const mustShow = isSelected || isHovered || isFocusedCenter;
 
         const showLabel =
           mustShow ||
           isNeighbor ||
-          (compact && nodes.length <= 16) ||
+          nodes.length <= 16 ||
           (!spotlightId && (cam.k >= 0.68 && (n.degree >= 1 || n.kind === "knowledge" || n.kind === "course"))) ||
           cam.k >= 1.2;
 
         if (!showLabel) continue;
         const dimmed =
-          (!!spotlightId && !isSelected && !isHovered && !isFocusedCenter && !isNeighbor) ||
-          (!!searchNorm && !matchesSearch);
+          (!!spotlightId && !isSelected && !isHovered && !isFocusedCenter && !isNeighbor);
 
-        const maxChars = compact ? 18 : 26;
+        const maxChars = 18;
         const label = n.label.length > maxChars ? `${n.label.slice(0, maxChars - 1)}…` : n.label;
         const yPos = n.y + n.radius + 5;
         const metrics = ctx.measureText(label);
@@ -611,11 +550,11 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
       observer.disconnect();
       document.removeEventListener("visibilitychange", drawSoon);
     };
-  }, [size.width, size.height, compact, hasNodes]);
+  }, [size.width, size.height, hasNodes]);
 
   useEffect(() => {
     requestDraw.current();
-  }, [selectedId, hoveredId, searchQuery, focusNodeId]);
+  }, [selectedId, hoveredId, focusNodeId]);
 
   // Pointer hit-testing in world coordinates
   const toWorld = (clientX: number, clientY: number) => {
@@ -690,11 +629,9 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
     if (wasClick) {
       if (dragged) {
         setSelectedId(dragged.id);
-        if (compact && dragged.id !== focusNodeId) {
+        if (dragged.id !== focusNodeId) {
           openNodeRecord(dragged);
         }
-      } else if (!compact) {
-        setSelectedId(null);
       }
     }
   };
@@ -707,7 +644,6 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
     cam.x = originX - (originX - cam.x) * scale;
     cam.y = originY - (originY - cam.y) * scale;
     cam.k = nextK;
-    setZoomUi(nextK);
     requestDraw.current();
   };
 
@@ -729,294 +665,43 @@ export const KnowledgeGraphView: React.FC<KnowledgeGraphViewProps> = ({
       return;
     }
     if (node.kind === "tag") {
-      setSearchQuery(node.label.replace(/^#/, ""));
       return;
     }
     navigateToRecord(node.kind as LinkTargetType, node.recordId, node.label, state);
   };
 
-  const toggleKind = (kind: GraphNodeKind) =>
-    setEnabledKinds(prev => {
-      const next = new Set(prev);
-      if (next.has(kind) && next.size > 1) next.delete(kind);
-      else next.add(kind);
-      return next;
-    });
-
-  const toggleEdge = (edgeKind: GraphEdgeKind) =>
-    setEnabledEdges(prev => {
-      const next = new Set(prev);
-      if (next.has(edgeKind) && next.size > 1) next.delete(edgeKind);
-      else next.add(edgeKind);
-      return next;
-    });
-
-  const selectedNode = useMemo(
-    () => graph.nodes.find(n => n.id === selectedId) || null,
-    [graph.nodes, selectedId],
-  );
-
-  const selectedNeighbors = useMemo(() => {
-    if (!selectedNode) return [];
-    const byId = new Map(graph.nodes.map(n => [n.id, n]));
-    const list: Array<{ node: GraphNode; edge: GraphEdge; direction: "out" | "in" | "peer" }> = [];
-    for (const e of graph.edges) {
-      if (e.source === selectedNode.id && byId.has(e.target)) {
-        list.push({ node: byId.get(e.target)!, edge: e, direction: e.directed ? "out" : "peer" });
-      } else if (e.target === selectedNode.id && byId.has(e.source)) {
-        list.push({ node: byId.get(e.source)!, edge: e, direction: e.directed ? "in" : "peer" });
-      }
-    }
-    return list.sort((a, b) => b.edge.weight - a.edge.weight);
-  }, [selectedNode, graph.nodes, graph.edges]);
-
-  const jumpToSearchMatch = (value: string) => {
-    setSearchQuery(value);
-    const q = value.trim().toLowerCase();
-    if (!q) return;
-    const match = simRef.current.nodes.find(n => n.label.toLowerCase().includes(q));
-    if (match) {
-      setSelectedId(match.id);
-      simRef.current.cam = {
-        ...simRef.current.cam,
-        x: size.width / 2 - match.x * simRef.current.cam.k,
-        y: size.height / 2 - match.y * simRef.current.cam.k,
-      };
-    }
-  };
-
-  if (compact) {
-    return (
-      <div className="nx-graph-mini">
-        <div className="nx-graph-mini-head">
-          <div className="nx-graph-mini-title">
-            <Network size={13} />
-            <span>Local graph</span>
-            <em>{Math.max(0, graph.nodes.length - 1)} connected</em>
-          </div>
-          {onOpenFullGraph && (
-            <button type="button" className="nx-graph-mini-expand" onClick={() => onOpenFullGraph(focusNodeId || undefined)}>
-              <Maximize2 size={12} /> Full graph
-            </button>
-          )}
-        </div>
-        <div ref={containerRef} className="nx-graph-mini-canvas">
-          {graph.nodes.length > 1 ? (
-            <canvas
-              ref={canvasRef}
-              style={{ width: "100%", height: "100%", cursor: hoveredId ? "pointer" : "grab" }}
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp}
-              onWheel={onWheel}
-            />
-          ) : (
-            <div className="nx-graph-mini-empty">
-              <Compass size={16} />
-              <span>Add [[links]], @mentions, or #tags to connect this note.</span>
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <section className="nx-graph-shell" aria-label="Knowledge Graph">
-      {/* Top toolbar */}
-      <div className="nx-graph-bar">
-        <label className="nx-graph-search">
-          <Search size={14} />
-          <input
-            type="search"
-            placeholder="Find node in graph…"
-            value={searchQuery}
-            onChange={e => jumpToSearchMatch(e.target.value)}
-          />
-          {searchQuery && (
-            <button type="button" aria-label="Clear search" onClick={() => setSearchQuery("")}>
-              <X size={13} />
-            </button>
-          )}
-        </label>
-
-        <div className="nx-graph-depth" role="group" aria-label="Graph scope">
-          {([
-            ["all", "All"],
-            [2, "2-hop"],
-            [1, "1-hop"],
-          ] as const).map(([depth, label]) => (
-            <button
-              key={String(depth)}
-              type="button"
-              disabled={depth !== "all" && !focusNodeId}
-              aria-pressed={focusDepth === depth}
-              onClick={() => setFocusDepth(depth)}
-              title={depth === "all" ? "Show entire graph" : "Show neighborhood around selected node"}
-            >
-              {label}
-            </button>
-          ))}
+    <div className="nx-graph-mini">
+      <div className="nx-graph-mini-head">
+        <div className="nx-graph-mini-title">
+          <Network size={13} />
+          <span>Connections</span>
+          <em>{Math.max(0, graph.nodes.length - 1)} connected</em>
         </div>
-
-        <button
-          type="button"
-          className={`nx-graph-pill ${includeOrphans ? "is-on" : ""}`}
-          onClick={() => setIncludeOrphans(v => !v)}
-          title="Include records that don't have links yet"
-        >
-          {includeOrphans ? <Eye size={13} /> : <EyeOff size={13} />}
-          <span>Unlinked</span>
-        </button>
-
-        <div className="nx-graph-stats">
-          <span>{graph.nodes.length} nodes</span>
-          <span>·</span>
-          <span>{graph.edges.length} connections</span>
-        </div>
-      </div>
-
-      {/* Filter pills row */}
-      <div className="nx-graph-filters">
-        <div className="nx-graph-filter-group" aria-label="Node types">
-          {ALL_KINDS.map(k => (
-            <button
-              key={k.id}
-              type="button"
-              className={`nx-graph-chip ${enabledKinds.has(k.id) ? "is-on" : ""}`}
-              onClick={() => toggleKind(k.id)}
-            >
-              <span className={`nx-gdot nx-gdot-${k.id}`} />
-              <span>{k.label}</span>
-            </button>
-          ))}
-        </div>
-        <div className="nx-graph-filter-group" aria-label="Connection layers">
-          {ALL_EDGES.map(e => (
-            <button
-              key={e.id}
-              type="button"
-              className={`nx-graph-edge-chip ${enabledEdges.has(e.id) ? "is-on" : ""}`}
-              onClick={() => toggleEdge(e.id)}
-            >
-              <span className={`nx-eline is-${e.style}`} />
-              <span>{e.label}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {/* Main Canvas + Inspector */}
-      <div className={`nx-graph-stage ${selectedNode ? "has-inspector" : ""}`}>
-        <div ref={containerRef} className="nx-graph-canvas-wrap">
-          {graph.nodes.length > 0 ? (
-            <canvas
-              ref={canvasRef}
-              style={{ width: "100%", height: "100%", cursor: hoveredId ? "pointer" : "grab" }}
-              onPointerDown={onPointerDown}
-              onPointerMove={onPointerMove}
-              onPointerUp={onPointerUp}
-              onPointerCancel={onPointerUp}
-              onWheel={onWheel}
-            />
-          ) : (
-            <div className="nx-graph-empty">
-              <Network size={26} strokeWidth={1.3} />
-              <h3>Your knowledge graph starts here</h3>
-              <p>Create notes, tag them, or link records with [[ and @ to watch your connections grow.</p>
-            </div>
-          )}
-
-          {/* Bottom-left zoom & layout controls */}
-          <div className="nx-graph-controls">
-            <button type="button" aria-label="Zoom out" onClick={() => zoomAt(0.84)}><Minus size={14} /></button>
-            <span>{Math.round(zoomUi * 100)}%</span>
-            <button type="button" aria-label="Zoom in" onClick={() => zoomAt(1.18)}><Plus size={14} /></button>
-            <button type="button" onClick={fitCamera} title="Fit graph to view">Fit</button>
-            <button type="button" onClick={() => setLayoutSeed(s => s + 1)} title="Re-run layout"><RefreshCw size={13} /></button>
-          </div>
-
-          {focusNodeId && focusDepth !== "all" && (
-            <div className="nx-graph-focus-banner">
-              <span>Focused on <strong>{graph.nodes.find(n => n.id === focusNodeId)?.label || "node"}</strong></span>
-              <button type="button" onClick={() => { setFocusDepth("all"); setFocusNodeId(null); }}>Show all</button>
-            </div>
-          )}
-        </div>
-
-        {/* Selected Node Inspector */}
-        {selectedNode && (
-          <aside className="nx-graph-inspector" aria-label="Selected node details">
-            <div className="nx-insp-head">
-              <span className={`nx-insp-badge nx-type-${selectedNode.kind}`}>
-                {selectedNode.kind === "tag" ? <Tag size={12} /> : selectedNode.kind === "memory" ? <Sparkles size={12} /> : <RecordTypeIcon type={selectedNode.kind as LinkTargetType} subkind={selectedNode.subkind} size={12} />}
-                <span>{selectedNode.subkind === "job_application" ? "Job App" : selectedNode.subkind === "leetcode" ? "LeetCode" : selectedNode.kind === "knowledge" ? "Note" : selectedNode.kind}</span>
-              </span>
-              <button type="button" className="nx-icon-btn" aria-label="Close inspector" onClick={() => setSelectedId(null)}>
-                <X size={14} />
-              </button>
-            </div>
-
-            <h3>{selectedNode.label}</h3>
-            {selectedNode.subtitle && <p className="nx-insp-sub">{selectedNode.subtitle}</p>}
-            {selectedNode.excerpt && <p className="nx-insp-excerpt">{selectedNode.excerpt}</p>}
-
-            <div className="nx-insp-actions">
-              {selectedNode.kind !== "tag" && (
-                <button type="button" className="nx-btn nx-btn-primary" onClick={() => openNodeRecord(selectedNode)}>
-                  Open <ArrowUpRight size={13} />
-                </button>
-              )}
-              <button
-                type="button"
-                className="nx-btn"
-                onClick={() => {
-                  setFocusNodeId(selectedNode.id);
-                  setFocusDepth(focusDepth === 1 && focusNodeId === selectedNode.id ? "all" : 1);
-                }}
-              >
-                <Compass size={13} />
-                <span>{focusDepth === 1 && focusNodeId === selectedNode.id ? "Show full" : "Focus 1-hop"}</span>
-              </button>
-              {onInsertLink && selectedNode.kind !== "tag" && selectedNode.kind !== "memory" && (
-                <button type="button" className="nx-btn" onClick={() => onInsertLink(selectedNode)}>
-                  Insert link
-                </button>
-              )}
-            </div>
-
-            <div className="nx-insp-links">
-              <h4>Connections ({selectedNeighbors.length})</h4>
-              {selectedNeighbors.length > 0 ? (
-                <ul>
-                  {selectedNeighbors.map(({ node, edge, direction }) => (
-                    <li key={`${edge.id}:${node.id}`}>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedId(node.id)}
-                        onDoubleClick={() => openNodeRecord(node)}
-                      >
-                        <span className={`nx-gdot nx-gdot-${node.kind}`} />
-                        <span className="nx-insp-link-title">{node.label}</span>
-                        <small>
-                          {edge.kind === "explicit"
-                            ? direction === "out"
-                              ? "links to"
-                              : "linked by"
-                            : edge.label || edge.kind}
-                        </small>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="nx-insp-empty">No connections match the active filters.</p>
-              )}
-            </div>
-          </aside>
+        {onOpenFullGraph && (
+          <button type="button" className="nx-graph-mini-expand" onClick={() => onOpenFullGraph(focusNodeId || undefined)}>
+            <Maximize2 size={12} /> Show on map
+          </button>
         )}
       </div>
-    </section>
+      <div ref={containerRef} className="nx-graph-mini-canvas">
+        {graph.nodes.length > 1 ? (
+          <canvas
+            ref={canvasRef}
+            style={{ width: "100%", height: "100%", cursor: hoveredId ? "pointer" : "grab" }}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={onPointerUp}
+            onPointerCancel={onPointerUp}
+            onWheel={onWheel}
+          />
+        ) : (
+          <div className="nx-graph-mini-empty">
+            <Compass size={16} />
+            <span>Add [[links]], @mentions, or #tags to connect this note.</span>
+          </div>
+        )}
+      </div>
+    </div>
   );
 };

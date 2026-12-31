@@ -592,6 +592,16 @@ export interface NoteExplanation {
   gaps: { missed: string; correct: string; question: string }[];
 }
 
+/** One sitting of practice, for one of the notes it drew on. */
+export interface NotePractice {
+  id: string;
+  at: string;
+  right: number;
+  total: number;
+  /** How the questions began, so the next sitting asks new ones. */
+  asked: string[];
+}
+
 /** Where a note belongs and what it relates to, worked out when it was saved. */
 export interface NoteFiling {
   at: string;
@@ -644,6 +654,8 @@ export interface KnowledgeItem {
   filing?: NoteFiling;
   /** Times the user explained this note back from memory, oldest first. */
   explanations?: NoteExplanation[];
+  /** Times the user practiced questions made from this note, oldest first. */
+  practice?: NotePractice[];
   /** Set on a weekly synthesis: the days it covers (YYYY-MM-DD). */
   synthesis?: { from: string; to: string };
 }
@@ -829,6 +841,10 @@ export interface IrisCardState {
   answers?: number[];
   /** Steps the user has ticked off. */
   done?: number[];
+  /** Sliders, switches and choices the user has set, by name. */
+  inputs?: Record<string, string | number | boolean | null>;
+  /** Progress on the cards inside a composed one, by their place in it. */
+  nested?: Record<string, IrisCardState>;
 }
 
 /**

@@ -25,7 +25,7 @@ export interface WeekNote { id: string; title: string; text: string; date: strin
 export interface WeekMaterial { from: string; to: string; notes: WeekNote[]; older: WeekNote[]; journal: { date: string; title: string; text: string }[]; struggles: string[] }
 
 /** Notes written or changed in the seven days up to today, newest first. */
-function weekNotes(state: BrainState, from: string, to: string): KnowledgeItem[] {
+export function weekNotes(state: BrainState, to: string, from = shift(to, -6)): KnowledgeItem[] {
   const day = (n: KnowledgeItem) => localDay(n.updatedAt) || localDay(n.createdAt) || n.startDate || "";
   return state.knowledgeItems.filter((n) => !n.synthesis && day(n) >= from && day(n) <= to).sort((a, b) => day(b).localeCompare(day(a)));
 }
@@ -36,11 +36,11 @@ export function weekMaterial(state: BrainState, today = getLocalDateString(), le
     const text = plainText(n);
     return { id: n.id, title: titleOf(n), date: localDay(n.updatedAt) || n.startDate, text: text.length > max ? `${text.slice(0, max)}…` : text };
   };
-  const week = weekNotes(state, from, today).filter((n) => !leaveOut.has(n.id) && wordCount(plainText(n)) >= MIN_WORDS).slice(0, MAX_WEEK_NOTES);
+  const week = weekNotes(state, today, from).filter((n) => !leaveOut.has(n.id) && wordCount(plainText(n)) >= MIN_WORDS).slice(0, MAX_WEEK_NOTES);
   const each = Math.max(1200, Math.floor(BUDGET / Math.max(1, week.length)));
   const notes = week.map((n) => view(n, each));
   // Older notes about the same things: what this week can connect back to.
-  const ids = new Set(weekNotes(state, from, today).map((n) => n.id));
+  const ids = new Set(weekNotes(state, today, from).map((n) => n.id));
   const earlier = state.knowledgeItems.filter((n) => !ids.has(n.id) && !n.synthesis && wordCount(plainText(n)) >= MIN_WORDS);
   const query = notes.flatMap((n) => [...tokenize(n.title), ...tokenize(n.title), ...tokenize(n.text.slice(0, 600))]);
   const scores = notes.length && earlier.length ? bm25(earlier.map((n) => tokenize(`${titleOf(n)} ${plainText(n).slice(0, 3000)}`)), query) : [];
@@ -55,7 +55,7 @@ export function weekMaterial(state: BrainState, today = getLocalDateString(), le
 export function synthesisDue(state: BrainState, today = getLocalDateString()): { due: boolean; count: number } {
   const from = shift(today, -6);
   if (state.knowledgeItems.some((n) => n.synthesis && n.synthesis.to >= from)) return { due: false, count: 0 };
-  const count = weekNotes(state, from, today).filter((n) => wordCount(plainText(n)) >= MIN_WORDS).length;
+  const count = weekNotes(state, today, from).filter((n) => wordCount(plainText(n)) >= MIN_WORDS).length;
   return { due: count >= MIN_WEEK_NOTES, count };
 }
 

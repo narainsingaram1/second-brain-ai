@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   ArrowUpRight, ChevronDown, ChevronRight, Columns2, Copy, FileText, Files, Folder, FolderInput, FolderPlus, Home, LayoutGrid,
-  Link2, List as ListIcon, Mic, Network, Palette, PanelLeft, Pencil, Pin, PinOff, Plus, Search, Trash2, X,
+  Link2, List as ListIcon, Mic, Network, Palette, PanelLeft, Pencil, Pin, PinOff, Plus, Search, Target, Trash2, X,
 } from "lucide-react";
 import type { BrainState, KnowledgeItem, NoteFolder, Workspace } from "../types";
 import { NoteEditor } from "./NoteEditor";
@@ -11,13 +11,14 @@ import { FolderTree, RenameInput, WorkspaceGlyph, type DropBinding } from "./not
 import { Menu, MenuDivider, MenuItem, MoveToList, byName } from "./notes/Menu";
 import { folderMoveBlocked, folderPath, subtreeIds } from "../utils/noteFolders";
 import { groupByDay, markNoteOpened, openedNotes, recentNotes, subscribeOpened, type RecentNote } from "../utils/recentNotes";
+import { openPractice, type PracticeScope } from "../utils/practice";
 import "../notes.css";
 import { stripNoteImages } from "../utils/noteImages";
 import { stripNoteFormatting } from "../utils/noteFormat";
 import { extractNoteLinks, type UnlinkedMentionHit } from "../utils/noteLinks";
 import { PageLoading } from "./AppSkeleton";
 
-const KnowledgeGraphView = lazy(() => import("./KnowledgeGraphView").then(module => ({ default: module.KnowledgeGraphView })));
+const NoteMap = lazy(() => import("./notes/NoteMap").then(module => ({ default: module.NoteMap })));
 interface NotesWorkspaceProps {
   items: KnowledgeItem[];
   folders: NoteFolder[];
@@ -49,11 +50,15 @@ interface NotesWorkspaceProps {
   onSelectedNoteChange?: (noteId: string | null) => void;
   /** Notifies parent split pane when the user switches folders. */
   onFolderChange?: (folderId: string | null) => void;
+  /** Asks for the map: "" for all of it, or the note or folder to show on it (knowledge:ID, folder:ID). */
+  initialMap?: string | null;
+  /** The user went on from a map that was asked for. */
+  onMapLeft?: () => void;
   /** Opens a specific note directly in the split pane. */
   onOpenNoteInSplit?: (noteId: string, folderId?: string | null) => void;
 }
 
-type View = { kind: "folder"; id: string | null } | { kind: "recent" } | { kind: "all" } | { kind: "pinned" } | { kind: "graph" };
+type View = { kind: "folder"; id: string | null } | { kind: "recent" } | { kind: "all" } | { kind: "pinned" } | { kind: "map" };
 type Sort = "updated" | "created" | "title";
 type DragItem = { kind: "note" | "folder"; id: string };
 interface Toast { message: string; undo?: () => void }
@@ -112,7 +117,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   items, folders, workspaces = [], brainState, rootFolderId, initialFolderId, onOpenWorkspace, onOpenInNotes,
   onSaveNote, onDeleteNote, onSaveFolder, onDeleteFolder, onLinkUnlinkedMention, openRouterKey, selectedModel, onGenerateTasks,
   initialSelectedNote, onClearInitialSelectedNote, instanceId, inSplitPane = false, isFocused = true,
-  onSelectedNoteChange, onFolderChange, onOpenNoteInSplit,
+  onSelectedNoteChange, onFolderChange, onOpenNoteInSplit, initialMap, onMapLeft,
 }) => {
   const scopeRoot = rootFolderId ?? null;
   const rootFolder = rootFolderId ? folders.find(f => f.id === rootFolderId) : undefined;
@@ -120,8 +125,8 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   const prefix = scoped ? "ws." : "";
   const sidebarDomId = `${instanceId ? `${instanceId}-` : ""}${prefix}notes-sidebar`;
 
-  const [view, setView] = useState<View>({ kind: "folder", id: initialFolderId ?? scopeRoot });
-  const [graphFocusId, setGraphFocusId] = useState<string | null>(null);
+  const [view, setView] = useState<View>(initialMap != null ? { kind: "map" } : { kind: "folder", id: initialFolderId ?? scopeRoot });
+  const [mapFocus, setMapFocus] = useState<string | null>(initialMap || null);
   const [selectedNote, setSelectedNote] = useState<KnowledgeItem | null>(initialSelectedNote || null);
   const [query, setQuery] = useState("");
   const [activeTag, setActiveTag] = useState<string | null>(null);
@@ -181,6 +186,15 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     setSelectedNote(initialSelectedNote);
     if (initialSelectedNote.folderId) setView({ kind: "folder", id: initialSelectedNote.folderId });
   }, [initialSelectedNote]);
+
+  // Iris can ask for the map while Notes is already open.
+  useEffect(() => {
+    if (initialMap == null) return;
+    setSelectedNote(null);
+    setQuery("");
+    setMapFocus(initialMap || null);
+    setView({ kind: "map" });
+  }, [initialMap]);
 
   // If the currently open note is deleted elsewhere (e.g. other split pane or AI), return to list.
   useEffect(() => {
@@ -348,6 +362,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     setActiveTag(null);
     setSideOpen(false);
     if (next.kind === "folder") onFolderChange?.(next.id);
+    if (next.kind !== "map") onMapLeft?.();
   };
   const toggle = (id: string, open?: boolean) =>
     setExpanded(prev => { const s = new Set(prev); (open ?? !s.has(id)) ? s.add(id) : s.delete(id); return s; });
@@ -529,7 +544,8 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     const found = itemsRef.current.find(n => n.id === id);
     if (found) {
       selectNote(found);
-      setGraphFocusId(null);
+      // Going back to the map finds it where you left off.
+      if (view.kind === "map") setMapFocus(`knowledge:${id}`);
     }
   };
 
@@ -558,6 +574,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
       {({ close, page, setPage }) => page === "move" ? moveMenu({ kind: "folder", id: f.id }, f.parentId || null, close, () => setPage("main")) : (
         <>
           {f.workspaceId && onOpenWorkspace && !scoped && <MenuItem icon={ArrowUpRight} onSelect={() => { close(); onOpenWorkspace(f.workspaceId!); }}>Open workspace</MenuItem>}
+          <MenuItem icon={Target} onSelect={() => { close(); openPractice({ kind: "folder", id: f.id }); }}>Practice this folder</MenuItem>
           <MenuItem icon={FolderPlus} onSelect={() => { close(); createFolder(f.id); }}>New folder inside</MenuItem>
           {!f.workspaceId && <>
             <MenuItem icon={Pencil} onSelect={() => { close(); setRenamingId(f.id); }}>Rename</MenuItem>
@@ -578,6 +595,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
           {onOpenNoteInSplit && (
             <MenuItem icon={Columns2} onSelect={() => { close(); onOpenNoteInSplit(n.id, folderOfNote(n)); }}>Open in split pane</MenuItem>
           )}
+          <MenuItem icon={Target} onSelect={() => { close(); openPractice({ kind: "notes", ids: [n.id] }); }}>Practice this note</MenuItem>
           <MenuItem icon={n.pinned ? PinOff : Pin} onSelect={() => { close(); togglePin(n); }}>{n.pinned ? "Unpin" : "Pin to top"}</MenuItem>
           <MenuItem icon={FolderInput} onSelect={() => setPage("move")}>Move to…</MenuItem>
           <MenuItem icon={Copy} onSelect={() => { close(); duplicateNote(n); }}>Duplicate</MenuItem>
@@ -702,11 +720,11 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   const atScopeRoot = view.kind === "folder" && currentId === scopeRoot;
   const isHome = atScopeRoot && !query;
   const folderCount = scopeFolders.length - (scoped ? 1 : 0);
-  const title = query ? "Search" : view.kind === "graph" ? "Knowledge graph" : view.kind === "all" ? "All notes" : view.kind === "pinned" ? "Pinned" : view.kind === "recent" ? "Recent" : atScopeRoot ? "Home" : currentFolder?.name || "Home";
+  const title = query ? "Search" : view.kind === "map" ? "Map" : view.kind === "all" ? "All notes" : view.kind === "pinned" ? "Pinned" : view.kind === "recent" ? "Recent" : atScopeRoot ? "Home" : currentFolder?.name || "Home";
   const subtitle = query
     ? `${plural(notes.length, "note")}${matchingFolders.length ? ` and ${plural(matchingFolders.length, "folder")}` : ""} match “${query.trim()}”`
-    : view.kind === "graph"
-      ? "Explore how your notes, journal entries, tags, tasks, courses, events, and memories connect"
+    : view.kind === "map"
+      ? "Your folders, and how the notes in them connect"
       : isHome
       ? [plural(scopeNotes.length, "note"), folderCount ? plural(folderCount, "folder") : ""].filter(Boolean).join(" in ")
       : view.kind === "recent"
@@ -715,6 +733,9 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
       ? [subfolders.length ? plural(subfolders.length, "folder") : "", plural(notes.length, "note")].filter(Boolean).join(" · ")
       : plural(notes.length, "note");
 
+  /** Practice covers what is on the page: these results, this folder, or what the last week added. */
+  const practiceScope = (): PracticeScope => query || activeTag || view.kind === "pinned" ? { kind: "notes", ids: notes.map(n => n.id), title: query ? `Notes matching “${query.trim()}”` : activeTag ? `#${activeTag}` : "Pinned" }
+    : view.kind === "folder" && currentId ? { kind: "folder", id: currentId } : scopeRoot ? { kind: "folder", id: scopeRoot } : { kind: view.kind === "all" ? "all" : "week" };
   const showHomeRecent = isHome && !activeTag && recent.length > 0;
   const empty = !showHomeRecent && !notes.length && !subfolders.length && !matchingFolders.length;
 
@@ -755,8 +776,8 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
             <Pin size={15} /><span>Pinned</span><em>{pinnedCount || ""}</em>
           </button>
           {brainState && (
-            <button type="button" className={`nx-nav-row ${view.kind === "graph" && listing ? "is-active" : ""}`} onClick={() => { setGraphFocusId(null); go({ kind: "graph" }); }}>
-              <Network size={15} /><span>Knowledge graph</span>
+            <button type="button" className={`nx-nav-row ${view.kind === "map" && listing ? "is-active" : ""}`} onClick={() => { setMapFocus(null); go({ kind: "map" }); }}>
+              <Network size={15} /><span>Map</span>
             </button>
           )}
         </nav>
@@ -815,8 +836,8 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
           onOpenFullGraph={nodeId => {
             selectNote(null);
             onClearInitialSelectedNote?.();
-            setGraphFocusId(nodeId || `knowledge:${selectedNote.id}`);
-            setView({ kind: "graph" });
+            setMapFocus(nodeId || `knowledge:${selectedNote.id}`);
+            setView({ kind: "map" });
           }}
           onLinkUnlinkedMention={onLinkUnlinkedMention}
           openRouterKey={openRouterKey}
@@ -858,7 +879,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
             </p>
           </div>
           <div className="nx-head-actions">
-            {view.kind !== "graph" && <>
+            {view.kind !== "map" && <>
               {(query || (view.kind !== "recent" && notes.length > 1)) && <label className="nx-sort">
                 <span className="nx-sort-label">
                   {sort === "updated" ? "Edited" : sort === "created" ? "Created" : "Title"}
@@ -879,17 +900,21 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
             {view.kind === "folder" && !query && (
               <button type="button" className="nx-btn nx-btn-quiet nx-btn-icon" onClick={() => createFolder(currentId)} aria-label="New folder" title="New folder"><FolderPlus size={15} /></button>
             )}
+            {scopeNotes.length > 0 && <button type="button" className="nx-btn nx-btn-quiet" onClick={() => openPractice(practiceScope())} title="Answer new questions made from these notes"><Target size={14} /> Practice</button>}
             <button type="button" className="nx-btn nx-btn-quiet" onClick={recordNote} title="New note that records a lecture or meeting and writes notes from it"><Mic size={14} /> Record</button>
             <button type="button" className="nx-btn nx-btn-primary" onClick={createNote}><Plus size={14} strokeWidth={2.4} /> New note</button>
           </div>
         </header>
 
-        {view.kind === "graph" && !query && brainState ? (
-          <Suspense fallback={<PageLoading label="Loading knowledge graph…" />}>
-            <KnowledgeGraphView
+        {view.kind === "map" && !query && brainState ? (
+          <Suspense fallback={<PageLoading label="Loading the map…" />}>
+            <NoteMap
               state={brainState}
-              initialFocusNodeId={graphFocusId}
-              onOpenNoteById={openNoteById}
+              rootFolderId={rootFolderId}
+              focus={mapFocus}
+              onOpenNote={openNoteById}
+              onOpenFolder={id => go({ kind: "folder", id })}
+              onMoveNote={(id, folderId) => move({ kind: "note", id }, folderId)}
             />
           </Suspense>
         ) : <>

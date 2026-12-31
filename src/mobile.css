@@ -184,7 +184,7 @@ html.is-phone .workspace-page .segmented { display: flex; width: 100%; }
 html.is-phone .workspace-page .segmented > button { flex: 1; justify-content: center; min-height: 34px; }
 
 /* Touch feedback: cards and rows dim briefly under the finger. */
-html.is-phone :is(.nx-folder, .nx-card, .nx-row, .ws-card, .task-row, .habit-card, .chat-suggestion, .chat-history-item, .page-browser-item):active {
+html.is-phone :is(.nx-folder, .nx-card, .nx-row, .ws-card, .task-row, .chat-suggestion, .chat-history-item, .pages-nav-item):active {
   background-color: var(--ios-press);
   transform: scale(.985);
   transition: transform 120ms ease, background-color 80ms ease;

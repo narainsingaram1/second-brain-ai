@@ -206,6 +206,12 @@ const STUDY_TOOLS: OpenRouterTool[] = [
     solid: { type: "array", maxItems: 6, items: s_, description: "Ideas they explained correctly." },
     gaps: { type: "array", maxItems: 4, items: { type: "object", properties: { missed: d_("What was missing or wrong."), correct: d_("What the note says."), question: d_("One question that would check it later.") }, required: ["missed", "correct", "question"], additionalProperties: false } },
   }, ["noteId", "explanation", "verdict"]),
+  fn("record_note_practice", "Record how the user did after you quizzed them in chat on a note with questions of your own. Missed questions join the note's review questions and come back in the daily review from tomorrow. One call per note, once they have answered everything. For questions from review_queue use review_cards instead. To give them a whole practice window rather than quizzing in chat, use open_in_app with view practice if you have it.", {
+    noteId: s_,
+    right: { type: "integer", minimum: 0, maximum: 60, description: "How many they got right." },
+    total: { type: "integer", minimum: 1, maximum: 60, description: "How many you asked." },
+    missed: { type: "array", maxItems: 20, items: { type: "object", properties: { question: d_("Makes sense on its own, without the note."), answer: d_("The right answer, 1 to 3 sentences.") }, required: ["question", "answer"], additionalProperties: false }, description: "Every question they missed." },
+  }, ["noteId", "right", "total"]),
   fn("create_weekly_synthesis", "Save the synthesis of the user's last seven days of notes as a note. Call week_digest first and write it from that: what the week was about, how the notes connect (including older ones), what is still unclear, what to do next. Under 450 words, no outside facts. It says what the pieces mean together, not a summary of each.", {
     content: d_("Markdown with ## headings. Link every note you mention as [[knowledge:ID|Title]] using IDs from week_digest."),
     title: d_("Only if the user wants a particular title."),
@@ -449,7 +455,7 @@ const MANAGE_TOOLS: OpenRouterTool[] = [
   fn("rename_subsection", "Rename a subsection within a task section; its tasks move with it.", { section: s_, subsection: d_("Current subsection name."), newName: s_ }, ["section", "subsection", "newName"]),
   fn("delete_subsection", "Delete a subsection. Its tasks move to the section's first remaining subsection. Only when the user explicitly asks.", { section: s_, subsection: s_ }, ["section", "subsection"]),
   fn("update_habit", "Change a habit (name, frequency, time of day, description) or un-check a day that was marked done by mistake.", {
-    habitId: s_, newName: s_, frequency: { type: "string", enum: ["daily", "weekdays", "weekends"] }, timeOfDay: { type: "string", enum: ["morning", "afternoon", "evening"] },
+    habitId: s_, newName: s_, frequency: { type: "string", enum: ["daily", "weekdays", "weekends"] }, timeOfDay: { type: "string", enum: ["morning", "afternoon", "evening", "any"], description: "any: no set time of day." },
     minutes: { type: "integer", minimum: 5, maximum: 480, description: "How long it takes, for planning the day." }, description: s_, unmarkDate: d_("YYYY-MM-DD to mark as not done."),
   }, ["habitId"]),
   fn("delete_habit", "Stop tracking a habit and delete its history. Only when the user explicitly asks.", { habitId: s_ }, ["habitId"]),
@@ -725,6 +731,7 @@ import { defaultTimeZone, MAX_ROUTINES, routineFields } from "../utils/routines"
 export { routineFields };
 import { followSubsectionRename, linkCourseToTasks, newCard, normalizeQuestion, removeCourse, studyOf, type Grade } from "../utils/study";
 import { normalizeExplanation, withExplanation } from "../utils/explain";
+import { savePractice, withPractice } from "../utils/practice";
 import { weakSpots } from "../utils/weakSpots";
 import { synthesisNote, weekMaterial, type WeekNote } from "../utils/synthesis";
 import { normalizePlanning, pinBlock, planDay, planningOf, savedPlan, toMinutes, withPlan } from "../utils/dayPlan";
@@ -862,7 +869,7 @@ export function validate(value: unknown, schema: any, path = "arguments"): void 
     if (schema.type === "integer" ? !Number.isInteger(value) : typeof value !== schema.type) throw new Error(`${path} must be ${schema.type}`);
     if (schema.enum && !schema.enum.includes(value)) throw new Error(`${path} has an unsupported value. Use one of: ${schema.enum.join(", ")}`);
     if (typeof value === "number" && (value < (schema.minimum ?? 0) || value > Number.MAX_SAFE_INTEGER)) throw new Error(`${path} is out of range`);
-    if (typeof value === "string" && (!value.trim() || value.length > 100000)) throw new Error(`${path} must be nonempty and at most 100000 characters`);
+    if (typeof value === "string" && (!value.trim() || value.length > (schema.maxLength ?? 100000))) throw new Error(`${path} must be nonempty and at most ${schema.maxLength ?? 100000} characters`);
   }
 }
 function validDate(value: string): void {
@@ -1747,6 +1754,15 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       if (!explanation) throw new Error("Give the user's explanation in their own words.");
       return { type: "knowledge", action: name, expected: note, record: withExplanation(note, explanation) };
     }
+    case "record_note_practice": {
+      const note = findIn(state.knowledgeItems, args.noteId, "Note");
+      const missed = (args.missed || []) as Array<{ question: string; answer: string }>;
+      if (args.right + missed.length > args.total) throw new Error("right plus missed is more than total.");
+      if (missed.some(m => !m.question.trim() || !m.answer.trim())) throw new Error("Each missed question needs its question and its answer.");
+      const saved = findIn(savePractice(state, { id, at: new Date().toISOString() }, missed.map((m, i) => ({ correct: false,
+        question: { id: `${id}-${i + 1}`, kind: "short", noteId: note.id, prompt: m.question.trim(), answer: m.answer.trim() } }))).knowledgeItems, note.id, "Note");
+      return { type: "knowledge", action: name, expected: note, record: withPractice(saved, { id, at: new Date().toISOString(), right: args.right, total: args.total, asked: missed.map(m => m.question.trim()) }) };
+    }
     case "create_weekly_synthesis": {
       const { from, to } = weekMaterial(state);
       if (!args.content.trim()) throw new Error("Write the synthesis first.");
@@ -1842,7 +1858,7 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       const history = { ...h.history };
       if (args.unmarkDate) delete history[args.unmarkDate];
       return { type: "habit", action: name, expected: h, record: syncHabitStreaks({ ...h, history, ...(newName ? { name: newName } : {}), ...(args.frequency ? { frequency: args.frequency } : {}),
-        ...(args.timeOfDay ? { timeOfDay: args.timeOfDay } : {}), ...(args.minutes ? { minutes: args.minutes } : {}), ...(args.description !== undefined ? { description: args.description.trim() } : {}) }) };
+        ...(args.timeOfDay ? { timeOfDay: args.timeOfDay === "any" ? undefined : args.timeOfDay } : {}), ...(args.minutes ? { minutes: args.minutes } : {}), ...(args.description !== undefined ? { description: args.description.trim() } : {}) }) };
     }
     case "delete_habit": { const h = findIn(state.habits, args.habitId, "Habit"); return { type: "habit", action: name, expected: h, record: h, remove: true }; }
     case "update_journal_entry": {

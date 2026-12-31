@@ -1,5 +1,5 @@
 import { DialogBackdrop } from "./workspace/DialogBackdrop";
-import React, { useEffect, useId, useRef, useState } from "react";
+import React, { useEffect, useId, useState } from "react";
 import { Task, TaskRepeat, TaskStatus } from "../types";
 import { deviceClock, isRemindAt, remindIn, remindLabel, shiftDay } from "../utils/nudges";
 import { minutesLabel, repeatLabel, weekdayOf } from "../utils/repeat";
@@ -9,6 +9,7 @@ import { X, Trash2 } from "lucide-react";
 import { formatTime } from "../utils/events";
 import { getLocalDateString } from "../utils/habitStreaks";
 import { CustomDatePicker } from "./CustomDatePicker";
+import { ChoiceGroup } from "./workspace/ChoiceGroup";
 
 interface TaskModalProps {
   isOpen: boolean;
@@ -57,48 +58,6 @@ const dateFromToday = (days: number) => {
   d.setDate(d.getDate() + days);
   return getLocalDateString(d);
 };
-
-/** A single-choice row of buttons that behaves as a radio group for keyboard and screen reader users. */
-function ChoiceGroup<T extends string>({ label, options, value, onChange, dot }: {
-  label: string;
-  options: Array<{ id: T; label: string }>;
-  value: T;
-  onChange: (value: T) => void;
-  dot: string;
-}) {
-  const labelId = useId();
-  const refs = useRef<Array<HTMLButtonElement | null>>([]);
-  const move = (event: React.KeyboardEvent, index: number) => {
-    const step = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-    if (!step) return;
-    event.preventDefault();
-    const next = (index + step + options.length) % options.length;
-    onChange(options[next].id);
-    refs.current[next]?.focus();
-  };
-  return (
-    <div className="task-field">
-      <span id={labelId} className="task-label">{label}</span>
-      <div role="radiogroup" aria-labelledby={labelId} className="task-choice">
-        {options.map((option, index) => (
-          <button
-            key={option.id}
-            ref={(node) => { refs.current[index] = node; }}
-            type="button"
-            role="radio"
-            aria-checked={value === option.id}
-            tabIndex={value === option.id ? 0 : -1}
-            onClick={() => onChange(option.id)}
-            onKeyDown={(event) => move(event, index)}
-          >
-            <span aria-hidden="true" className={`task-dot ${dot}-${option.id}`} />
-            {option.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
 
 export const TaskModal: React.FC<TaskModalProps> = ({
   isOpen,

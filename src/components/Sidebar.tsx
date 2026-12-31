@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CheckSquare, ChevronRight, FileText, FolderOpen, Layers, MessageCircle, PanelLeftClose, PanelLeftOpen, Plus, Shapes, Settings2, X, ChartSpline } from "lucide-react";
+import { CheckSquare, ChevronRight, FileText, Flame, FolderOpen, Layers, MessageCircle, PanelLeftClose, PanelLeftOpen, Plus, Shapes, Settings2, X, ChartSpline } from "lucide-react";
 import type { Workspace } from "../types";
 import { PageBrowser } from "./PageBrowser";
 
@@ -15,12 +15,16 @@ interface SidebarProps {
   chatBusy?: boolean;
   history?: ReactNode;
   workspaces?: Workspace[];
+  /** Today's habits, shown beside Habits until they are all done. */
+  habitsDone?: number;
+  habitsDue?: number;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
 
 const shortcuts = [
   { id: "tasks", label: "Tasks", Icon: CheckSquare },
+  { id: "habits", label: "Habits", Icon: Flame },
   { id: "knowledge", label: "Notes", Icon: FileText },
   { id: "files", label: "Files", Icon: Shapes },
   { id: "patterns", label: "Patterns", Icon: ChartSpline },
@@ -29,7 +33,7 @@ const shortcuts = [
 
 export const Sidebar = React.memo(function Sidebar({
   activeTab, setActiveTab, onOpenInSplit, collapsed, onToggleCollapse, onOpenSettings, onPrefetchPage, onNewChat,
-  chatBusy = false, history, workspaces = [], mobileOpen = false, onCloseMobile,
+  chatBusy = false, history, workspaces = [], habitsDone = 0, habitsDue = 0, mobileOpen = false, onCloseMobile,
 }: SidebarProps) {
   const [pagesOpen, setPagesOpen] = useState(false);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -111,12 +115,13 @@ export const Sidebar = React.memo(function Sidebar({
             {!collapsed && <span>Chat</span>}
           </button>
           {shortcuts.map(({ id, label, Icon }) => (
-            <button key={id} type="button" title={`${label} (⌘/Alt+Click to split)`} aria-label={label}
+            <button key={id} type="button" title={`${label}${id === "habits" && habitsDue ? `, ${habitsDone} of ${habitsDue} done today` : ""} (⌘/Alt+Click to split)`} aria-label={label}
               aria-current={activeShortcut === id ? "page" : undefined}
               onPointerEnter={event => { if (event.pointerType === "mouse") onPrefetchPage?.(id); }}
               onFocus={() => onPrefetchPage?.(id)} onClick={event => selectTab(id, event.metaKey || event.altKey)}>
               <Icon size={17} strokeWidth={1.65} />
               {!collapsed && <span>{label}</span>}
+              {!collapsed && id === "habits" && habitsDone < habitsDue && <small aria-hidden="true">{habitsDone}/{habitsDue}</small>}
             </button>
           ))}
           <button

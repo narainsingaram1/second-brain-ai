@@ -300,11 +300,10 @@ export const RelatedContextPanel: React.FC<{
   return (
     <aside className="nx-context-panel" aria-label="Related context">
       {showMiniGraph && (
-        <Suspense fallback={<PageLoading label="Loading knowledge graph…" />}>
+        <Suspense fallback={<PageLoading label="Loading connections…" />}>
           <KnowledgeGraphView
             state={state}
             initialFocusNodeId={`${current.type}:${current.id}`}
-            compact
             onOpenNoteById={onOpenNoteById}
             onOpenFullGraph={onOpenFullGraph}
           />

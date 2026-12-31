@@ -9,6 +9,8 @@ export interface PaneTarget {
   tab: string;
   noteId?: string | null;
   folderId?: string | null;
+  /** Notes shown as the map: "" for all of it, or the note or folder to show on it (knowledge:ID, folder:ID). */
+  map?: string | null;
   workspacePanel?: WorkspacePanelId;
   courseId?: string | null;
   /** The file open on the Files page. */
@@ -61,6 +63,7 @@ export function normalizePaneTarget(raw: unknown, fallback: PaneTarget = { tab: 
   const target: PaneTarget = { tab: normalizedTab };
   if (typeof input.noteId === "string" && input.noteId) target.noteId = input.noteId;
   if (typeof input.folderId === "string" && input.folderId) target.folderId = input.folderId;
+  if (typeof input.map === "string" && normalizedTab === "knowledge" && !target.noteId) target.map = input.map;
   if (typeof input.workspacePanel === "string" && VALID_WS_PANELS.has(input.workspacePanel as WorkspacePanelId)) {
     target.workspacePanel = input.workspacePanel as WorkspacePanelId;
   }
@@ -270,7 +273,7 @@ export function getPaneLabel(target: PaneTarget, state?: BrainState | null): Pan
       const folder = state?.noteFolders?.find(f => f.id === target.folderId);
       if (folder) return { primary: folder.name, secondary: "Notes" };
     }
-    return { primary: "Notes" };
+    return target.map != null ? { primary: "Map", secondary: "Notes" } : { primary: "Notes" };
   }
   if (target.tab.startsWith("workspace:")) {
     const wsId = target.tab.slice(10);
@@ -306,6 +309,7 @@ export function paneTargetKey(target: PaneTarget): string {
     target.courseId || "",
     target.folderId || "",
     target.noteId || "",
+    target.map ?? "-",
     target.fileId || "",
   ].join("|");
 }

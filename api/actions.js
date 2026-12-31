@@ -147,13 +147,21 @@ function isWeekend(d) {
 	const day = d.getDay();
 	return day === 0 || day === 6;
 }
+/** Whether a habit is scheduled on a date. */
+function habitDueOn(habit, date) {
+	return !isOffDay(parseDateStr(date), habit.frequency);
+}
+/** Days the schedule leaves out: they never break a streak. */
+function isOffDay(d, frequency) {
+	return frequency === "weekdays" ? isWeekend(d) : frequency === "weekends" ? !isWeekend(d) : false;
+}
 /**
 * Calculates the current real continuous streak for a habit.
 * - If today is marked complete, counts today and every consecutive completed day backward.
 * - If today is not yet marked complete, checks yesterday. If yesterday was completed, the streak
 *   remains alive (today is still in progress!) and counts consecutive completed days backward.
 * - If neither today nor yesterday was completed, current streak is 0.
-* - If frequency is 'weekdays', weekends are skipped and do not break the streak.
+* - Days a habit isn't scheduled (weekends for 'weekdays', weekdays for 'weekends') are skipped and do not break the streak.
 */
 function calculateHabitStreak(history = {}, frequency = "daily", referenceDateStr) {
 	const todayStr = referenceDateStr || getLocalDateString();
@@ -172,7 +180,7 @@ function calculateHabitStreak(history = {}, frequency = "daily", referenceDateSt
 		currentCheck = prevDay(currentCheck);
 	} else {
 		let yesterday = prevDay(today);
-		if (frequency === "weekdays") while (isWeekend(yesterday)) yesterday = prevDay(yesterday);
+		while (isOffDay(yesterday, frequency)) yesterday = prevDay(yesterday);
 		if (history[toDateStr(yesterday)]) {
 			currentCheck = yesterday;
 			streak = 1;
@@ -182,7 +190,7 @@ function calculateHabitStreak(history = {}, frequency = "daily", referenceDateSt
 	let safety = 0;
 	while (safety < 1e4) {
 		safety++;
-		if (frequency === "weekdays" && isWeekend(currentCheck)) {
+		if (isOffDay(currentCheck, frequency)) {
 			currentCheck = prevDay(currentCheck);
 			continue;
 		}
@@ -215,20 +223,20 @@ function calculateBestStreak(history = {}, frequency = "daily", referenceDateStr
 		const diffDays = Math.round(diffMs / 864e5);
 		if (diffDays === 0) continue;
 		if (diffDays === 1) currentChain++;
-		else if (frequency === "weekdays") {
-			let allWeekends = true;
+		else {
+			let allOff = true;
 			const step = new Date(lastDate);
 			step.setDate(step.getDate() + 1);
 			while (step < d) {
-				if (!isWeekend(step)) {
-					allWeekends = false;
+				if (!isOffDay(step, frequency)) {
+					allOff = false;
 					break;
 				}
 				step.setDate(step.getDate() + 1);
 			}
-			if (allWeekends) currentChain++;
+			if (allOff) currentChain++;
 			else currentChain = 1;
-		} else currentChain = 1;
+		}
 		lastDate = d;
 		maxStreak = Math.max(maxStreak, currentChain);
 	}
@@ -574,15 +582,15 @@ const emptyStudy = () => ({
 });
 const studyOf = (state) => state.study || emptyStudy();
 const ACADEMIC_SECTION = "Academic";
-const str$2 = (value, max = 2e3) => typeof value === "string" ? value.trim().slice(0, max) : "";
+const str$3 = (value, max = 2e3) => typeof value === "string" ? value.trim().slice(0, max) : "";
 const num$1 = (value, fallback) => Number.isFinite(value) ? Number(value) : fallback;
 /** Valid flashcards only, with every scheduling field in range. */
 function normalizeCards(value, today = getLocalDateString()) {
 	const seen = /* @__PURE__ */ new Set();
-	return (Array.isArray(value) ? value : []).filter((c) => c && typeof c.id === "string" && str$2(c.front) && str$2(c.back) && !seen.has(c.id) && !!seen.add(c.id)).map((c) => ({
+	return (Array.isArray(value) ? value : []).filter((c) => c && typeof c.id === "string" && str$3(c.front) && str$3(c.back) && !seen.has(c.id) && !!seen.add(c.id)).map((c) => ({
 		id: c.id,
-		front: str$2(c.front),
-		back: str$2(c.back),
+		front: str$3(c.front),
+		back: str$3(c.back),
 		...typeof c.sourceDocId === "string" ? { sourceDocId: c.sourceDocId } : {},
 		due: /^\d{4}-\d{2}-\d{2}$/.test(c.due) ? c.due : today,
 		interval: Math.max(0, num$1(c.interval, 0)),
@@ -607,19 +615,19 @@ function normalizeExhibit(value) {
 	return !table && codeLike >= Math.max(1, Math.ceil(lines.length / 3)) ? `\`\`\`\n${text}\n\`\`\`` : text.trim();
 }
 function normalizeQuestion(q) {
-	if (!q || typeof q !== "object" || !str$2(q.prompt)) return null;
+	if (!q || typeof q !== "object" || !str$3(q.prompt)) return null;
 	const id = typeof q.id === "string" && q.id ? q.id : crypto.randomUUID();
 	const exhibit = normalizeExhibit(q.exhibit).slice(0, 6e3);
 	const base = {
 		id,
-		prompt: str$2(q.prompt),
+		prompt: str$3(q.prompt),
 		...exhibit ? { exhibit } : {},
-		...str$2(q.explanation) ? { explanation: str$2(q.explanation) } : {},
+		...str$3(q.explanation) ? { explanation: str$3(q.explanation) } : {},
 		...typeof q.sourceDocId === "string" ? { sourceDocId: q.sourceDocId } : {}
 	};
-	const choices = Array.isArray(q.choices) ? q.choices.map((c) => str$2(c, 500)).filter(Boolean).slice(0, 6) : [];
+	const choices = Array.isArray(q.choices) ? q.choices.map((c) => str$3(c, 500)).filter(Boolean).slice(0, 6) : [];
 	if (q.type !== "short" && choices.length >= 2) {
-		const index = Number.isInteger(q.answerIndex) && q.answerIndex >= 0 && q.answerIndex < choices.length ? q.answerIndex : choices.findIndex((c) => c === str$2(q.answer, 500));
+		const index = Number.isInteger(q.answerIndex) && q.answerIndex >= 0 && q.answerIndex < choices.length ? q.answerIndex : choices.findIndex((c) => c === str$3(q.answer, 500));
 		if (index < 0) return null;
 		return {
 			...base,
@@ -629,11 +637,11 @@ function normalizeQuestion(q) {
 			answer: choices[index]
 		};
 	}
-	const accept = Array.isArray(q.accept) ? [...new Set(q.accept.map((a) => str$2(a, 200)).filter(Boolean))].slice(0, 10) : [];
-	return str$2(q.answer) ? {
+	const accept = Array.isArray(q.accept) ? [...new Set(q.accept.map((a) => str$3(a, 200)).filter(Boolean))].slice(0, 10) : [];
+	return str$3(q.answer) ? {
 		...base,
 		type: "short",
-		answer: str$2(q.answer),
+		answer: str$3(q.answer),
 		...accept.length ? { accept } : {}
 	} : null;
 }
@@ -819,7 +827,7 @@ const KG_PER_LB = .45359237;
 const fromUnit = (value, unit) => unit === "lb" ? value * KG_PER_LB : value;
 const DATE$2 = /^\d{4}-\d{2}-\d{2}$/;
 const num = (v, lo, hi, digits = 3) => typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? Math.round(v * 10 ** digits) / 10 ** digits : void 0;
-const text$3 = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : void 0;
+const text$4 = (v, max) => typeof v === "string" && v.trim() ? v.trim().slice(0, max) : void 0;
 const SET_KINDS = [
 	"warmup",
 	"working",
@@ -843,31 +851,31 @@ function normalizeSet(value) {
 function normalizeWorkoutExercise(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const e = value;
-	const name = text$3(e.name, 80), exerciseId = text$3(e.exerciseId, 120);
+	const name = text$4(e.name, 80), exerciseId = text$4(e.exerciseId, 120);
 	if (!name || !exerciseId) return void 0;
 	const out = {
-		id: text$3(e.id, 80) || crypto.randomUUID(),
+		id: text$4(e.id, 80) || crypto.randomUUID(),
 		exerciseId,
 		name,
 		sets: (Array.isArray(e.sets) ? e.sets : []).slice(0, 50).map(normalizeSet).filter((s) => !!s)
 	};
-	const note = text$3(e.note, 1e3);
+	const note = text$4(e.note, 1e3);
 	if (note) out.note = note;
 	return out;
 }
 function normalizeWorkout(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const w = value;
-	const id = text$3(w.id, 200), date = typeof w.date === "string" && DATE$2.test(w.date) ? w.date : void 0;
+	const id = text$4(w.id, 200), date = typeof w.date === "string" && DATE$2.test(w.date) ? w.date : void 0;
 	if (!id || !date) return void 0;
 	const now = (/* @__PURE__ */ new Date()).toISOString();
 	const out = {
 		id,
 		date,
-		name: text$3(w.name, 120) || "Workout",
+		name: text$4(w.name, 120) || "Workout",
 		exercises: (Array.isArray(w.exercises) ? w.exercises : []).slice(0, 60).map(normalizeWorkoutExercise).filter((e) => !!e),
-		createdAt: text$3(w.createdAt, 40) || now,
-		updatedAt: text$3(w.updatedAt, 40) || now
+		createdAt: text$4(w.createdAt, 40) || now,
+		updatedAt: text$4(w.updatedAt, 40) || now
 	};
 	for (const key of [
 		"planId",
@@ -875,10 +883,10 @@ function normalizeWorkout(value) {
 		"startedAt",
 		"finishedAt"
 	]) {
-		const v = text$3(w[key], 200);
+		const v = text$4(w[key], 200);
 		if (v) out[key] = v;
 	}
-	const duration = num(w.durationMin, 0, 1440, 0), note = text$3(w.note, 4e3);
+	const duration = num(w.durationMin, 0, 1440, 0), note = text$4(w.note, 4e3);
 	if (duration !== void 0) out.durationMin = duration;
 	if (note) out.note = note;
 	return out;
@@ -886,16 +894,16 @@ function normalizeWorkout(value) {
 function normalizePlanExercise(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const e = value;
-	const name = text$3(e.name, 80), exerciseId = text$3(e.exerciseId, 120);
+	const name = text$4(e.name, 80), exerciseId = text$4(e.exerciseId, 120);
 	if (!name || !exerciseId) return void 0;
 	const out = {
-		id: text$3(e.id, 80) || crypto.randomUUID(),
+		id: text$4(e.id, 80) || crypto.randomUUID(),
 		exerciseId,
 		name,
 		sets: num(e.sets, 1, 20, 0) ?? 3,
-		reps: text$3(e.reps, 20) || "8-12"
+		reps: text$4(e.reps, 20) || "8-12"
 	};
-	const rest = num(e.restSec, 0, 1800, 0), note = text$3(e.note, 500);
+	const rest = num(e.restSec, 0, 1800, 0), note = text$4(e.note, 500);
 	if (rest !== void 0) out.restSec = rest;
 	if (note) out.note = note;
 	return out;
@@ -903,10 +911,10 @@ function normalizePlanExercise(value) {
 function normalizePlanDay(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const d = value;
-	const name = text$3(d.name, 60);
+	const name = text$4(d.name, 60);
 	if (!name) return void 0;
 	const out = {
-		id: text$3(d.id, 80) || crypto.randomUUID(),
+		id: text$4(d.id, 80) || crypto.randomUUID(),
 		name,
 		exercises: (Array.isArray(d.exercises) ? d.exercises : []).slice(0, 30).map(normalizePlanExercise).filter((e) => !!e)
 	};
@@ -919,7 +927,7 @@ function normalizePlanDay(value) {
 function normalizeWorkoutPlan(value) {
 	if (!value || typeof value !== "object") return void 0;
 	const p = value;
-	const id = text$3(p.id, 200), name = text$3(p.name, 80);
+	const id = text$4(p.id, 200), name = text$4(p.name, 80);
 	if (!id || !name) return void 0;
 	const now = (/* @__PURE__ */ new Date()).toISOString();
 	const out = {
@@ -927,10 +935,10 @@ function normalizeWorkoutPlan(value) {
 		name,
 		active: p.active === true,
 		days: (Array.isArray(p.days) ? p.days : []).slice(0, 14).map(normalizePlanDay).filter((d) => !!d),
-		createdAt: text$3(p.createdAt, 40) || now,
-		updatedAt: text$3(p.updatedAt, 40) || now
+		createdAt: text$4(p.createdAt, 40) || now,
+		updatedAt: text$4(p.updatedAt, 40) || now
 	};
-	const description = text$3(p.description, 1e3);
+	const description = text$4(p.description, 1e3);
 	if (description) out.description = description;
 	return out;
 }
@@ -2047,23 +2055,23 @@ const VERDICTS = [
 	"partial",
 	"shaky"
 ];
-const str$1 = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
+const str$2 = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
 /** A well-formed explanation from anything the model or a sync returned, or null. */
 function normalizeExplanation(value, today = /* @__PURE__ */ new Date()) {
-	const text = str$1(value?.text, 6e3);
+	const text = str$2(value?.text, 6e3);
 	if (!text) return null;
 	const gaps = (Array.isArray(value.gaps) ? value.gaps : []).map((g) => ({
-		missed: str$1(g?.missed, 400),
-		correct: str$1(g?.correct, 800),
-		question: str$1(g?.question, 400)
+		missed: str$2(g?.missed, 400),
+		correct: str$2(g?.correct, 800),
+		question: str$2(g?.question, 400)
 	})).filter((g) => g.missed && g.correct).slice(0, 6);
 	const given = VERDICTS.includes(value.verdict) ? value.verdict : gaps.length ? "partial" : "solid";
 	return {
-		id: str$1(value.id, 80) || crypto.randomUUID(),
-		at: str$1(value.at, 40) || today.toISOString(),
+		id: str$2(value.id, 80) || crypto.randomUUID(),
+		at: str$2(value.at, 40) || today.toISOString(),
 		text,
 		verdict: given === "solid" && gaps.length ? "partial" : given,
-		solid: (Array.isArray(value.solid) ? value.solid : []).map((s) => str$1(s, 300)).filter(Boolean).slice(0, 6),
+		solid: (Array.isArray(value.solid) ? value.solid : []).map((s) => str$2(s, 300)).filter(Boolean).slice(0, 6),
 		gaps
 	};
 }
@@ -2721,6 +2729,8 @@ const FILE_KINDS = [
 	"page",
 	"code"
 ];
+/** The database refuses records over 512 KB; the text gets most of that and earlier versions share the rest. */
+const MAX_FILE_BYTES = 28e4;
 const MAX_RECORD_BYTES = 48e4;
 /** The user's own typing makes one version per sitting, not one per pause. */
 const OWN_VERSION_GAP_MS = 6e5;
@@ -2731,7 +2741,8 @@ function cleanFileTitle(value) {
 	return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 160) : "";
 }
 function checkFileContent(content) {
-	if (storedBytes(content) > 28e4) throw new Error("That file is too long to save. Split it into two files.");
+	const size = storedBytes(content);
+	if (size > 28e4) throw new Error(`That file is too long to save (${Math.ceil(size / 1e3)} KB; the most is ${MAX_FILE_BYTES / 1e3} KB). Split it into two files.`);
 	return content;
 }
 /** Drops the oldest versions until the record fits. */
@@ -2881,9 +2892,14 @@ function runOutput(key) {
 * How the assistant makes and changes files (documents, spreadsheets, slides, interactive pages, code). A file is plain
 * text, so it writes the file itself; Word, Excel, PowerPoint and PDF copies are made on the user's device.
 */
-const text$2 = (description) => ({
+const text$3 = (description) => ({
 	type: "string",
 	description
+});
+/** A file's own text may be as long as storage takes, unlike other fields. */
+const fileText = (description) => ({
+	...text$3(description),
+	maxLength: MAX_FILE_BYTES
 });
 const content = "The whole file as text. document: Markdown (headings, lists, tables, > quotes, $math$, ```mermaid diagrams, ```chart blocks, images). sheet: CSV, a cell starting with = is a formula, each sheet under its own \"=== Name ===\" line. slides: Markdown slides separated by a line of ---. page: one complete HTML document with its CSS and JavaScript inline. code: the source, nothing around it.";
 const FILE_TOOLS = [
@@ -2901,15 +2917,15 @@ const FILE_TOOLS = [
 						type: "string",
 						enum: [...FILE_KINDS]
 					},
-					title: text$2("Short and specific, without a file extension."),
-					language: text$2("code only: the language, e.g. python."),
+					title: text$3("Short and specific, without a file extension."),
+					language: text$3("code only: the language, e.g. python."),
 					theme: {
 						type: "string",
 						enum: Object.keys(DECK_THEMES),
 						description: "slides only. paper (warm, serif headings), plain (white, blue), night (dark), brick (warm red)."
 					},
-					content: text$2(content),
-					fromOutput: text$2("Instead of content: a text or CSV file your run_code call wrote, by the fromOutput value it returned. Use it for data you computed rather than typing it out again.")
+					content: fileText(content),
+					fromOutput: text$3("Instead of content: a text or CSV file your run_code call wrote, by the fromOutput value it returned. Use it for data you computed rather than typing it out again.")
 				}
 			}
 		}
@@ -2924,7 +2940,7 @@ const FILE_TOOLS = [
 				additionalProperties: false,
 				required: ["fileId"],
 				properties: {
-					fileId: text$2("ID of the file."),
+					fileId: text$3("ID of the file."),
 					edits: {
 						type: "array",
 						minItems: 1,
@@ -2954,12 +2970,12 @@ const FILE_TOOLS = [
 							additionalProperties: false,
 							required: ["cell", "value"],
 							properties: {
-								cell: text$2("B4, or Budget!B4 when there are several sheets."),
-								value: text$2("Text, a number, or a formula starting with =.")
+								cell: text$3("B4, or Budget!B4 when there are several sheets."),
+								value: text$3("Text, a number, or a formula starting with =.")
 							}
 						}
 					},
-					append: text$2("Text added at the end: another section, more slides (starting with ---) or more rows."),
+					append: fileText("Text added at the end: another section, more slides (starting with ---) or more rows."),
 					newTitle: { type: "string" },
 					language: { type: "string" },
 					theme: {
@@ -2971,9 +2987,9 @@ const FILE_TOOLS = [
 						minimum: 1,
 						description: "Bring back an earlier version by its number from read_record."
 					},
-					note: text$2("What changed, in a few words, for the version history."),
-					content: text$2(`Only for a full rewrite. ${content}`),
-					fromOutput: text$2("Replace the content with a file your run_code call wrote.")
+					note: text$3("What changed, in a few words, for the version history."),
+					content: fileText(`Only for a full rewrite. ${content}`),
+					fromOutput: text$3("Replace the content with a file your run_code call wrote.")
 				}
 			}
 		}
@@ -2987,7 +3003,7 @@ const FILE_TOOLS = [
 				type: "object",
 				additionalProperties: false,
 				required: ["fileId"],
-				properties: { fileId: text$2("ID of the file.") }
+				properties: { fileId: text$3("ID of the file.") }
 			}
 		}
 	}
@@ -3317,10 +3333,6 @@ function minutesLeft(task) {
 	const total = task.estimate || guessMinutes(task), steps = task.subtasks || [];
 	const left = steps.length ? total * (1 - steps.filter((s) => s.completed).length / steps.length) : total;
 	return Math.max(10, Math.ceil(left / STEP$2) * STEP$2);
-}
-function habitDueOn(habit, date) {
-	const day = weekdayOf$1(date), weekend = day === 0 || day === 6;
-	return habit.frequency === "daily" || habit.frequency === "weekends" === weekend;
 }
 const EXERCISE = /\b(gym|work ?out|lift(ing)?|exercise|training|train)\b/i;
 const overlap = (a, b) => a.start < b.end && b.start < a.end;
@@ -3723,8 +3735,8 @@ const plural = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const clip = (s, n) => s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s;
 const EXAM = /\b(exam|midterm|final exam|finals?|quiz|test|presentation|interview)\b/i;
 const PREP = /\b(study|studying|review|prep|prepare|practice|read|revise|outline|rehearse|slides?)\b/i;
-const COMMON = new Set("the and for with that this from have has had was were are you your our not but can will would should could need needs must about into over some more than then them they what when where which who how why out off all any its it's been being just also get got make made take done task todo note week day today tomorrow exam midterm final finals quiz test presentation interview study studying review prep prepare practice read revise".split(" "));
-const words = (s) => [...new Set((s.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter((w) => w.length > 2 && !COMMON.has(w)))];
+const COMMON$1 = new Set("the and for with that this from have has had was were are you your our not but can will would should could need needs must about into over some more than then them they what when where which who how why out off all any its it's been being just also get got make made take done task todo note week day today tomorrow exam midterm final finals quiz test presentation interview study studying review prep prepare practice read revise".split(" "));
+const words = (s) => [...new Set((s.toLocaleLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter((w) => w.length > 2 && !COMMON$1.has(w)))];
 /** Finds whether something is already a task, without comparing every pair. */
 function taskIndex(tasks) {
 	const byWord = /* @__PURE__ */ new Map(), sizes = tasks.map((t, i) => {
@@ -17939,6 +17951,12 @@ function resolveExercise(name, exerciseId) {
 	};
 }
 // src/utils/training.ts
+const isWorkingSet = (s) => s.kind !== "warmup";
+/** A set counts once it has something in it. Sets left empty in the logger are ignored. */
+const isLogged = (s) => !!(s.reps || s.seconds || s.distanceKm);
+const setVolume = (s) => (s.weightKg || 0) * (s.reps || 0);
+const sessionVolume = (w) => w.exercises.reduce((n, ex) => n + ex.sets.filter((s) => isWorkingSet(s) && isLogged(s)).reduce((m, s) => m + setVolume(s), 0), 0);
+const sessionSets = (w) => w.exercises.reduce((n, ex) => n + ex.sets.filter((s) => isWorkingSet(s) && isLogged(s)).length, 0);
 const isFinished = (w) => !!w.finishedAt || !w.startedAt;
 // src/utils/patterns/checkIns.ts
 /** The daily check-in: four quick ratings and what was true that day. It is what most patterns are measured against. */
@@ -19249,20 +19267,20 @@ function makePlan(weeks, random = Math.random) {
 	}
 	return plan;
 }
-const text$1 = (v, max) => typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, max) : "";
+const text$2 = (v, max) => typeof v === "string" ? v.trim().replace(/\s+/g, " ").slice(0, max) : "";
 function normalizeExperiment(raw) {
 	const r = raw;
 	if (!r || typeof r !== "object" || typeof r.id !== "string" || !r.id || !isValidDate(r.startsOn)) return void 0;
-	const title = text$1(r.title, 120), change = text$1(r.change, 200), outcome = text$1(r.outcome, 160), weeks = EXPERIMENT_WEEKS.find((w) => w === r.weeks);
+	const title = text$2(r.title, 120), change = text$2(r.change, 200), outcome = text$2(r.outcome, 160), weeks = EXPERIMENT_WEEKS.find((w) => w === r.weeks);
 	if (!title || !change || !outcome || !weeks || typeof r.plan !== "string" || r.plan.length !== weeks * 7 || !/^[01]+$/.test(r.plan)) return void 0;
-	const now = (/* @__PURE__ */ new Date()).toISOString(), otherwise = text$1(r.otherwise, 200), note = typeof r.note === "string" ? r.note.trim().slice(0, 2e3) : "", t = r.track;
+	const now = (/* @__PURE__ */ new Date()).toISOString(), otherwise = text$2(r.otherwise, 200), note = typeof r.note === "string" ? r.note.trim().slice(0, 2e3) : "", t = r.track;
 	return {
 		id: r.id,
 		title,
 		change,
 		...otherwise ? { otherwise } : {},
 		outcome,
-		outcomeLabel: text$1(r.outcomeLabel, 80) || outcome,
+		outcomeLabel: text$2(r.outcomeLabel, 80) || outcome,
 		lag: r.lag === 1 ? 1 : 0,
 		startsOn: r.startsOn,
 		weeks,
@@ -19372,11 +19390,11 @@ function markDay(e, date, change) {
 }
 // src/services/patternTools.ts
 /** How the assistant reads Patterns, keeps the daily check-in and runs experiments. The numbers are worked out by the app, never by the model. */
-const text = (description) => ({
+const text$1 = (description) => ({
 	type: "string",
 	description
 });
-const day = text("YYYY-MM-DD. Defaults to today.");
+const day$1 = text$1("YYYY-MM-DD. Defaults to today.");
 const scale = (low, high) => ({
 	type: "integer",
 	minimum: 1,
@@ -19397,10 +19415,10 @@ const fn$5 = (name, description, properties, required = []) => ({
 		}
 	}
 });
-const PATTERN_READ_TOOL = fn$5("life_patterns", "What goes with what across the user's whole life: sleep, movement, mood, energy, focus, stress, habits, tasks finished, study, food and their calendar, compared day by day. Returns patterns with real averages, how sure they are and what to keep in mind, plus recent changes, weekday rhythms, experiments with results, and what isn't tracked enough to say. Use for \"what affects my…\", \"why am I tired / unproductive / stressed\", \"what helps me…\", \"any patterns?\", and before giving advice about their routines. Never work out correlations yourself.", { about: text("Optional: the one thing they asked about, such as energy, sleep, tasks finished or a habit's name.") });
+const PATTERN_READ_TOOL = fn$5("life_patterns", "What goes with what across the user's whole life: sleep, movement, mood, energy, focus, stress, habits, tasks finished, study, food and their calendar, compared day by day. Returns patterns with real averages, how sure they are and what to keep in mind, plus recent changes, weekday rhythms, experiments with results, and what isn't tracked enough to say. Use for \"what affects my…\", \"why am I tired / unproductive / stressed\", \"what helps me…\", \"any patterns?\", and before giving advice about their routines. Never work out correlations yourself.", { about: text$1("Optional: the one thing they asked about, such as energy, sleep, tasks finished or a habit's name.") });
 const PATTERN_TOOLS = [
 	fn$5("log_check_in", "Record how a day felt: mood, energy, focus and stress from 1 to 5, and things that were true that day which might matter (\"Late caffeine\", \"Saw friends\"). Merges into the day's check-in. Use when they tell you how they feel or slept, or what they did that could affect them. Never guess a rating they didn't give; ask for a number if it's unclear.", {
-		date: day,
+		date: day$1,
 		...ratings,
 		factors: {
 			type: "array",
@@ -19408,10 +19426,10 @@ const PATTERN_TOOLS = [
 			maxItems: 12,
 			description: "Short names, reusing the user's own wording from earlier check-ins."
 		},
-		note: text("Anything else, in their words.")
+		note: text$1("Anything else, in their words.")
 	}),
 	fn$5("update_check_in", "Correct a day's check-in: change or clear ratings, remove factors, rewrite the note.", {
-		date: text("YYYY-MM-DD of an existing check-in."),
+		date: text$1("YYYY-MM-DD of an existing check-in."),
 		...ratings,
 		clearRatings: {
 			type: "array",
@@ -19430,16 +19448,16 @@ const PATTERN_TOOLS = [
 			items: { type: "string" },
 			maxItems: 12
 		},
-		replaceNote: text("The full new note."),
+		replaceNote: text$1("The full new note."),
 		clearNote: { type: "boolean" }
 	}, ["date"]),
-	fn$5("delete_check_in", "Delete one day's check-in. Only when the user explicitly asks.", { date: text("YYYY-MM-DD.") }, ["date"]),
+	fn$5("delete_check_in", "Delete one day's check-in. Only when the user explicitly asks.", { date: text$1("YYYY-MM-DD.") }, ["date"]),
 	fn$5("create_experiment", "Start an experiment that tests whether a change really makes a difference. The app picks at random which days get the change and compares each with the same weekday without it. Give patternId to test a pattern from life_patterns, or change and outcome for anything else. Agree on it with the user first, and only ever test something safe: never less sleep, skipped medication, fasting, or more alcohol or caffeine.", {
-		patternId: text("A pattern's id from life_patterns that has a suggested experiment."),
-		title: text("The question it answers: \"Does a walk change focus?\""),
-		change: text("What to do on the days that call for it, specific enough to know if it was done."),
-		otherwise: text("What the other days look like. Leave out for \"as usual\"."),
-		outcome: text("The id of what it's judged by, from life_patterns canBeMeasured: energy, focus, mood, stress, tasks, sleep…"),
+		patternId: text$1("A pattern's id from life_patterns that has a suggested experiment."),
+		title: text$1("The question it answers: \"Does a walk change focus?\""),
+		change: text$1("What to do on the days that call for it, specific enough to know if it was done."),
+		otherwise: text$1("What the other days look like. Leave out for \"as usual\"."),
+		outcome: text$1("The id of what it's judged by, from life_patterns canBeMeasured: energy, focus, mood, stress, tasks, sleep…"),
 		nextDay: {
 			type: "boolean",
 			description: "True when the change shows the next day, or that night (sleep)."
@@ -19453,11 +19471,11 @@ const PATTERN_TOOLS = [
 			],
 			description: "2 is enough for a big effect; 4 or 6 for a subtle one."
 		},
-		startsOn: text("YYYY-MM-DD, today or later. Defaults to tomorrow.")
+		startsOn: text$1("YYYY-MM-DD, today or later. Defaults to tomorrow.")
 	}),
 	fn$5("update_experiment", "Record or change something in an experiment: whether the change was done on a day, a day to leave out (ill, travelling), its name or note, or ending it early. The plan and what it measures can't change once it has begun: end it and start another.", {
-		experimentId: text("ID of the experiment."),
-		date: text("The day done or leaveOut is about. Defaults to today."),
+		experimentId: text$1("ID of the experiment."),
+		date: text$1("The day done or leaveOut is about. Defaults to today."),
 		done: {
 			type: "boolean",
 			description: "Whether they made the change that day."
@@ -19471,11 +19489,11 @@ const PATTERN_TOOLS = [
 			description: "End it now."
 		},
 		newTitle: { type: "string" },
-		note: text("Replaces its note.")
+		note: text$1("Replaces its note.")
 	}, ["experimentId"]),
-	fn$5("delete_experiment", "Delete an experiment and its record. Only when the user explicitly asks; to end one early use update_experiment with stop.", { experimentId: text("ID of the experiment.") }, ["experimentId"]),
+	fn$5("delete_experiment", "Delete an experiment and its record. Only when the user explicitly asks; to end one early use update_experiment with stop.", { experimentId: text$1("ID of the experiment.") }, ["experimentId"]),
 	fn$5("hide_pattern", "Stop showing a pattern the user finds wrong, obvious or unwelcome, or show it again.", {
-		patternId: text("The pattern's id."),
+		patternId: text$1("The pattern's id."),
 		hidden: {
 			type: "boolean",
 			description: "False brings it back. Defaults to true."
@@ -27464,7 +27482,7 @@ function plainText(note) {
 }
 const titleOf = (note) => note.title || note.subject || "Untitled";
 /** Notes written or changed in the seven days up to today, newest first. */
-function weekNotes(state, from, to) {
+function weekNotes(state, to, from = shift(to, -6)) {
 	const day = (n) => localDay(n.updatedAt) || localDay(n.createdAt) || n.startDate || "";
 	return state.knowledgeItems.filter((n) => !n.synthesis && day(n) >= from && day(n) <= to).sort((a, b) => day(b).localeCompare(day(a)));
 }
@@ -27479,10 +27497,10 @@ function weekMaterial(state, today = getLocalDateString(), leaveOut = /* @__PURE
 			text: text.length > max ? `${text.slice(0, max)}…` : text
 		};
 	};
-	const week = weekNotes(state, from, today).filter((n) => !leaveOut.has(n.id) && wordCount(plainText(n)) >= MIN_WORDS).slice(0, MAX_WEEK_NOTES);
+	const week = weekNotes(state, today, from).filter((n) => !leaveOut.has(n.id) && wordCount(plainText(n)) >= MIN_WORDS).slice(0, MAX_WEEK_NOTES);
 	const each = Math.max(1200, Math.floor(BUDGET / Math.max(1, week.length)));
 	const notes = week.map((n) => view(n, each));
-	const ids = new Set(weekNotes(state, from, today).map((n) => n.id));
+	const ids = new Set(weekNotes(state, today, from).map((n) => n.id));
 	const earlier = state.knowledgeItems.filter((n) => !ids.has(n.id) && !n.synthesis && wordCount(plainText(n)) >= MIN_WORDS);
 	const query = notes.flatMap((n) => [
 		...tokenize$1(n.title),
@@ -27533,6 +27551,65 @@ function synthesisNote(content, range, options) {
 		}
 	};
 }
+// src/utils/practice.ts
+const ASKED_CHARS = 100;
+const str$1 = (value, max) => typeof value === "string" ? value.trim().slice(0, max) : "";
+function notePractice(note) {
+	return (Array.isArray(note.practice) ? note.practice : []).filter((p) => p && typeof p.id === "string" && Number.isFinite(Date.parse(p.at)) && p.total > 0 && p.right >= 0).map((p) => ({
+		id: p.id,
+		at: p.at,
+		right: Math.min(p.right, p.total),
+		total: p.total,
+		asked: (Array.isArray(p.asked) ? p.asked : []).map((a) => str$1(a, ASKED_CHARS)).filter(Boolean)
+	}));
+}
+const cardId = (questionId) => `practice-${questionId}`;
+/** A missed question as a review question that makes sense weeks later. It comes back tomorrow. */
+function missedCard({ id, kind, prompt, exhibit, answer, explanation }, now = wallNow()) {
+	return {
+		...reviewCard(newCard(`${kind === "blank" ? "Fill in the blank: " : ""}${prompt}${exhibit ? `\n\n${exhibit}` : ""}`.slice(0, 2e3), `${answer}${explanation && explanation !== answer ? `\n\n${explanation}` : ""}`.slice(0, 2e3)), "again", now),
+		id: cardId(id)
+	};
+}
+/** The note with one sitting recorded. Its "last edited" date stays: the note itself didn't change. */
+const withPractice = (note, entry) => ({
+	...note,
+	practice: [...notePractice(note).filter((p) => p.id !== entry.id), entry].sort((a, b) => a.at.localeCompare(b.at)).slice(-5)
+});
+/**
+* Saves a sitting's answers so far. Safe to call after every answer: the same sitting is updated, never added twice,
+* and an answer changed to right takes back the review question it made.
+*/
+function savePractice(state, sitting, results, now = wallNow()) {
+	const byNote = /* @__PURE__ */ new Map();
+	for (const r of results) byNote.set(r.question.noteId, [...byNote.get(r.question.noteId) || [], r]);
+	if (!byNote.size) return state;
+	return {
+		...state,
+		knowledgeItems: state.knowledgeItems.map((note) => {
+			const mine = byNote.get(note.id);
+			if (!mine) return note;
+			let cards = noteCards(note);
+			for (const { question, correct } of mine) {
+				const id = cardId(question.id), made = cards.find((c) => c.id === id);
+				if (correct) {
+					if (made && made.reps === 0 && made.lapses === 1) cards = cards.filter((c) => c.id !== id);
+				} else if (!made) {
+					const card = missedCard(question, now);
+					if (!cards.some((c) => c.front.toLocaleLowerCase() === card.front.toLocaleLowerCase())) cards = [...cards, card];
+				}
+			}
+			return withPractice(withNoteCards(note, cards), {
+				id: sitting.id,
+				at: sitting.at,
+				right: mine.filter((r) => r.correct).length,
+				total: mine.length,
+				asked: mine.map((r) => r.question.prompt.slice(0, ASKED_CHARS))
+			});
+		})
+	};
+}
+new Set("about after again also because been before being between both does each from have here into just like make more most must only other over same some such than that their them then there these they this those through under very what when where which while will with would your".split(" "));
 // src/services/localHistory.ts
 function listOf(state, collection) {
 	if (collection.startsWith("study.")) return studyListOf(state, collection) || [];
@@ -28431,6 +28508,39 @@ const STUDY_TOOLS = [
 		"explanation",
 		"verdict"
 	]),
+	fn$4("record_note_practice", "Record how the user did after you quizzed them in chat on a note with questions of your own. Missed questions join the note's review questions and come back in the daily review from tomorrow. One call per note, once they have answered everything. For questions from review_queue use review_cards instead. To give them a whole practice window rather than quizzing in chat, use open_in_app with view practice if you have it.", {
+		noteId: s_,
+		right: {
+			type: "integer",
+			minimum: 0,
+			maximum: 60,
+			description: "How many they got right."
+		},
+		total: {
+			type: "integer",
+			minimum: 1,
+			maximum: 60,
+			description: "How many you asked."
+		},
+		missed: {
+			type: "array",
+			maxItems: 20,
+			items: {
+				type: "object",
+				properties: {
+					question: d_("Makes sense on its own, without the note."),
+					answer: d_("The right answer, 1 to 3 sentences.")
+				},
+				required: ["question", "answer"],
+				additionalProperties: false
+			},
+			description: "Every question they missed."
+		}
+	}, [
+		"noteId",
+		"right",
+		"total"
+	]),
 	fn$4("create_weekly_synthesis", "Save the synthesis of the user's last seven days of notes as a note. Call week_digest first and write it from that: what the week was about, how the notes connect (including older ones), what is still unclear, what to do next. Under 450 words, no outside facts. It says what the pieces mean together, not a summary of each.", {
 		content: d_("Markdown with ## headings. Link every note you mention as [[knowledge:ID|Title]] using IDs from week_digest."),
 		title: d_("Only if the user wants a particular title.")
@@ -29262,8 +29372,10 @@ const MANAGE_TOOLS = [
 			enum: [
 				"morning",
 				"afternoon",
-				"evening"
-			]
+				"evening",
+				"any"
+			],
+			description: "any: no set time of day."
 		},
 		minutes: {
 			type: "integer",
@@ -29946,7 +30058,7 @@ function validate(value, schema, path = "arguments") {
 		if (schema.type === "integer" ? !Number.isInteger(value) : typeof value !== schema.type) throw new Error(`${path} must be ${schema.type}`);
 		if (schema.enum && !schema.enum.includes(value)) throw new Error(`${path} has an unsupported value. Use one of: ${schema.enum.join(", ")}`);
 		if (typeof value === "number" && (value < (schema.minimum ?? 0) || value > Number.MAX_SAFE_INTEGER)) throw new Error(`${path} is out of range`);
-		if (typeof value === "string" && (!value.trim() || value.length > 1e5)) throw new Error(`${path} must be nonempty and at most 100000 characters`);
+		if (typeof value === "string" && (!value.trim() || value.length > (schema.maxLength ?? 1e5))) throw new Error(`${path} must be nonempty and at most ${schema.maxLength ?? 1e5} characters`);
 	}
 }
 function validDate(value) {
@@ -31200,6 +31312,37 @@ function prepareMutation(name, args, state) {
 				record: withExplanation(note, explanation)
 			};
 		}
+		case "record_note_practice": {
+			const note = findIn(state.knowledgeItems, args.noteId, "Note");
+			const missed = args.missed || [];
+			if (args.right + missed.length > args.total) throw new Error("right plus missed is more than total.");
+			if (missed.some((m) => !m.question.trim() || !m.answer.trim())) throw new Error("Each missed question needs its question and its answer.");
+			const saved = findIn(savePractice(state, {
+				id,
+				at: (/* @__PURE__ */ new Date()).toISOString()
+			}, missed.map((m, i) => ({
+				correct: false,
+				question: {
+					id: `${id}-${i + 1}`,
+					kind: "short",
+					noteId: note.id,
+					prompt: m.question.trim(),
+					answer: m.answer.trim()
+				}
+			}))).knowledgeItems, note.id, "Note");
+			return {
+				type: "knowledge",
+				action: name,
+				expected: note,
+				record: withPractice(saved, {
+					id,
+					at: (/* @__PURE__ */ new Date()).toISOString(),
+					right: args.right,
+					total: args.total,
+					asked: missed.map((m) => m.question.trim())
+				})
+			};
+		}
 		case "create_weekly_synthesis": {
 			const { from, to } = weekMaterial(state);
 			if (!args.content.trim()) throw new Error("Write the synthesis first.");
@@ -31393,7 +31536,7 @@ function prepareMutation(name, args, state) {
 					history,
 					...newName ? { name: newName } : {},
 					...args.frequency ? { frequency: args.frequency } : {},
-					...args.timeOfDay ? { timeOfDay: args.timeOfDay } : {},
+					...args.timeOfDay ? { timeOfDay: args.timeOfDay === "any" ? void 0 : args.timeOfDay } : {},
 					...args.minutes ? { minutes: args.minutes } : {},
 					...args.description !== void 0 ? { description: args.description.trim() } : {}
 				})
@@ -32406,6 +32549,7 @@ const INTERNAL = /* @__PURE__ */ new Set([
 	"delete_note_cards",
 	"review_cards",
 	"create_note_explanation",
+	"record_note_practice",
 	"create_weekly_synthesis",
 	"create_quiz",
 	"delete_tracker_item",
@@ -33013,6 +33157,23 @@ function createSerializer() {
 var PreferencesConflict = class extends Error {};
 const BATCH_RECORDS = 200;
 const BATCH_BYTES = 15e5;
+/**
+* The database refused a save. `collection` is the kind of record it named; without one, it doesn't know a kind of
+* record in the save (its newest migrations haven't run), which has nothing to do with the record's size.
+*/
+var RecordRefused = class extends Error {
+	collection;
+	constructor(collection) {
+		super(collection ? `Your account's database refused a record (${collection}). It may be damaged or over the size limit.` : "Your account's database doesn't accept this kind of record yet. It needs its latest update.");
+		this.collection = collection;
+	}
+};
+/** The collection a refusal names, "" when it names none, or undefined when the error is something else. */
+function refusedCollection(error) {
+	if (error instanceof RecordRefused) return error.collection ?? "";
+	const message = error instanceof Error ? error.message : String(error?.message ?? "");
+	return /invalid record (\w+)/i.exec(message)?.[1] ?? (/invalid change$/i.test(message) ? "" : void 0);
+}
 /** Collections added by the latest migrations, by the name a person knows them by. */
 const NEWER_COLLECTIONS = {
 	studioFiles: "files",
@@ -33165,12 +33326,34 @@ var RecordSync = class {
 		try {
 			return await this.transport.saveRecords(wire(this.legacyMemory));
 		} catch (error) {
-			const refused = /invalid record (\w+)/i.exec(error instanceof Error ? error.message : String(error?.message ?? ""))?.[1];
+			const refused = refusedCollection(error);
+			if (refused === "") {
+				const newer = [...new Set(batch.map((c) => c.collection).filter((c) => Object.hasOwn(NEWER_COLLECTIONS, c)))];
+				if (!newer.length) throw error;
+				const rest = batch.filter((c) => !newer.includes(c.collection));
+				if (newer.length === 1 && !rest.length) {
+					this.held.add(newer[0]);
+					return {
+						saved: [],
+						conflicts: []
+					};
+				}
+				const saved = {
+					saved: [],
+					conflicts: []
+				};
+				for (const part of [rest, ...newer.map((kind) => batch.filter((c) => c.collection === kind))]) {
+					const result = await this.saveBatch(part);
+					saved.saved.push(...result.saved);
+					saved.conflicts.push(...result.conflicts);
+				}
+				return saved;
+			}
 			if (refused && Object.hasOwn(NEWER_COLLECTIONS, refused) && !this.held.has(refused)) {
 				this.held.add(refused);
 				return this.saveBatch(whole);
 			}
-			if (this.legacyMemory || !batch.some((c) => c.collection === "memory") || !/invalid record memory/i.test(error instanceof Error ? error.message : String(error?.message ?? ""))) throw error;
+			if (this.legacyMemory || !batch.some((c) => c.collection === "memory") || refused !== "memory") throw error;
 			this.legacyMemory = true;
 			return this.transport.saveRecords(wire(true));
 		}
@@ -33406,7 +33589,7 @@ function supabaseRecordTransport(userId, client = getSupabase()) {
 		},
 		async saveRecords(changes) {
 			const { data, error } = await client.rpc("save_records", { p_changes: changes });
-			if (error?.code === "22023") throw new Error("A record could not be saved because it is invalid or too large.");
+			if (error?.code === "22023") throw new RecordRefused(/invalid record (\S+)/i.exec(error.message)?.[1]);
 			if (error) throw fail("save your changes");
 			return data;
 		},
@@ -34340,6 +34523,284 @@ new Set(BROWSER_TOOLS.map((t) => t.function.name));
 	"- Follow-ups and \"continue\": your tabs stay open between messages, exactly as you left them (fields you filled stay filled). The context lists them under \"Browser tabs still open\". Pick up where you stopped with browser_look on that tab, not browser_open: reopening the page starts over and loses the progress. Only open a page afresh when it isn't among those tabs.",
 	"- You browse in the user's own Chrome, where they are already signed in. Never say you can't open a site because it needs a login or you lack their credentials: open it. Only if the page actually shows a sign-in form, ask the user to sign in in the Synapse tab group and tell you when they're done."
 ].join("\n");
+// src/utils/viewData.ts
+const MOODS = {
+	stressed: 1,
+	tired: 2,
+	neutral: 3,
+	great: 4,
+	ecstatic: 5
+};
+/** A stored time as a local date: an ISO time in UTC may fall on another day here. */
+const day = (v) => {
+	if (typeof v !== "string" || !v) return null;
+	if (/T.*(Z|[+-]\d\d:?\d\d)$/.test(v)) {
+		const d = new Date(v);
+		return Number.isNaN(d.getTime()) ? null : getLocalDateString(d);
+	}
+	return /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null;
+};
+const numbers = (o) => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => typeof v === "number"));
+const SOURCES = {
+	tasks: {
+		label: "tasks",
+		fields: "title, section, subsection, status (not_started, in_progress, completed), priority, tags, date (due), completedAt, estimate (minutes), open, overdue",
+		rows: (s, today) => s.tasks.map((t) => ({
+			id: `task:${t.id}`,
+			title: t.title,
+			section: t.section,
+			subsection: t.subsection || "None",
+			status: t.status,
+			priority: t.priority,
+			tags: t.tags || [],
+			date: day(t.dueDate),
+			dueDate: day(t.dueDate),
+			completedAt: day(t.completedAt),
+			estimate: t.estimate ?? null,
+			hour: t.dueTime?.slice(0, 2) ?? null,
+			open: t.status !== "completed",
+			overdue: t.status !== "completed" && !!t.dueDate && t.dueDate < today
+		}))
+	},
+	habits: {
+		label: "habits",
+		fields: "name, frequency, streak, best, doneToday, total",
+		rows: (s, today) => s.habits.map((h) => ({
+			id: `habit:${h.id}`,
+			name: h.name,
+			title: h.name,
+			frequency: h.frequency,
+			streak: h.streak,
+			best: h.bestStreak,
+			doneToday: !!h.history?.[today],
+			total: Object.values(h.history || {}).filter(Boolean).length
+		}))
+	},
+	habit_days: {
+		label: "habits",
+		fields: "one row per day a habit was done: name, date",
+		rows: (s) => s.habits.flatMap((h) => Object.keys(h.history || {}).filter((d) => h.history[d]).map((d) => ({
+			id: `habit:${h.id}`,
+			name: h.name,
+			title: h.name,
+			date: day(d)
+		})))
+	},
+	events: {
+		label: "calendar",
+		fields: "title, kind, date, hour, minutes",
+		rows: (s) => (s.events || []).map((e) => {
+			const at = (t) => t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : null, a = at(e.startTime), b = at(e.endTime);
+			return {
+				id: `event:${e.id}`,
+				title: e.title,
+				kind: e.kind,
+				date: day(e.date),
+				hour: e.startTime?.slice(0, 2) ?? null,
+				minutes: a !== null && b !== null && b > a ? b - a : null
+			};
+		})
+	},
+	journal: {
+		label: "journal",
+		fields: "title, date, mood (word), moodScore (1 to 5), tags, wins, challenges",
+		rows: (s) => s.journalEntries.map((j) => ({
+			id: `journal:${j.id}`,
+			title: j.title,
+			date: day(j.date),
+			mood: j.mood,
+			moodScore: MOODS[j.mood] ?? null,
+			tags: j.tags || [],
+			wins: j.wins?.length || 0,
+			challenges: j.challenges?.length || 0
+		}))
+	},
+	notes: {
+		label: "notes",
+		fields: "title, folder, tags, status, date (created), updated, words",
+		rows: (s) => {
+			const folders = new Map((s.noteFolders || []).map((f) => [f.id, f.name]));
+			return s.knowledgeItems.map((n) => ({
+				id: `knowledge:${n.id}`,
+				title: n.title || n.subject,
+				folder: n.folderId && folders.get(n.folderId) || "Unfiled",
+				tags: n.tags || [],
+				status: n.status,
+				date: day(n.createdAt || n.startDate),
+				updated: day(n.updatedAt),
+				words: (n.content || "").split(/\s+/).filter(Boolean).length
+			}));
+		}
+	},
+	health: {
+		label: "Health",
+		fields: "one row per day: date, tags, steps, sleepMin, sleepHours, deepMin, remMin, restingHr, hrv, exerciseMin, activeKcal, distanceKm, weightKg, weight (their unit), bodyFatPct, vo2max, waterMl, daylightMin",
+		rows: (s) => {
+			const lb = s.workspaces?.some((w) => w.health?.weightUnit === "lb");
+			return (s.healthDays || []).map((d) => ({
+				...numbers(d.metrics),
+				id: `health:${d.id}`,
+				title: d.date,
+				date: day(d.date),
+				tags: d.tags || [],
+				sleepHours: d.metrics?.sleepMin ? d.metrics.sleepMin / 60 : null,
+				weight: d.metrics?.weightKg ? d.metrics.weightKg * (lb ? 2.20462 : 1) : null
+			}));
+		}
+	},
+	check_ins: {
+		label: "check-ins",
+		fields: "date, mood, energy, focus, stress (each 1 to 5), factors",
+		rows: (s) => (s.checkIns || []).map((c) => ({
+			id: `checkin:${c.id}`,
+			title: c.date,
+			date: day(c.date),
+			mood: c.mood ?? null,
+			energy: c.energy ?? null,
+			focus: c.focus ?? null,
+			stress: c.stress ?? null,
+			factors: c.factors || []
+		}))
+	},
+	workouts: {
+		label: "workouts",
+		fields: "name, date, minutes, sets, volumeKg, exercises",
+		rows: (s) => (s.workouts || []).map((w) => ({
+			id: `workout:${w.id}`,
+			name: w.name,
+			title: w.name,
+			date: day(w.date),
+			minutes: w.durationMin ?? null,
+			sets: sessionSets(w),
+			volumeKg: sessionVolume(w),
+			exercises: w.exercises.length
+		}))
+	},
+	sets: {
+		label: "workouts",
+		fields: "one row per set lifted: exercise, date, reps, weightKg, weight (their unit), rpe",
+		rows: (s) => {
+			const lb = s.workspaces?.some((w) => w.health?.weightUnit === "lb");
+			return (s.workouts || []).flatMap((w) => w.exercises.flatMap((e) => e.sets.map((x) => ({
+				id: `workout:${w.id}`,
+				exercise: e.name,
+				title: e.name,
+				date: day(w.date),
+				reps: x.reps ?? null,
+				weightKg: x.weightKg ?? null,
+				weight: x.weightKg === void 0 ? null : x.weightKg * (lb ? 2.20462 : 1),
+				rpe: x.rpe ?? null
+			}))));
+		}
+	},
+	food: {
+		label: "Nutrition",
+		fields: "one row per food logged: name, meal, date, grams, calories, protein, carbs, fat, fiber, sugar, sodium",
+		rows: (s) => (s.nutritionLogs || []).map((n) => ({
+			...numbers(n.nutrients),
+			id: `nutrition_log:${n.id}`,
+			name: n.name,
+			title: n.name,
+			meal: n.meal,
+			date: day(n.date),
+			grams: n.grams,
+			hour: n.time?.slice(0, 2) ?? null
+		}))
+	},
+	applications: {
+		label: "applications",
+		fields: "title (role), company, status, date (applied), followUpDate, location, jobType, tags",
+		rows: (s) => (s.trackerItems || []).filter((t) => t.kind === "job_application").map((t) => ({
+			...text(t.fields),
+			id: `tracker:${t.id}`,
+			title: t.title,
+			company: t.subject,
+			status: t.status,
+			tags: t.tags || [],
+			date: day(t.fields?.appliedDate) || day(t.createdAt)
+		}))
+	},
+	problems: {
+		label: "coding practice",
+		fields: "title, topic, difficulty, status, date (last practiced), nextReview, tags",
+		rows: (s) => (s.trackerItems || []).filter((t) => t.kind === "leetcode").map((t) => ({
+			...text(t.fields),
+			id: `tracker:${t.id}`,
+			title: t.title,
+			status: t.status,
+			tags: t.tags || [],
+			topic: typeof t.fields?.topic === "string" ? t.fields.topic.split(",").map((x) => x.trim()).filter(Boolean) : t.subject || null,
+			date: day(t.fields?.lastPractice)
+		}))
+	},
+	quiz_attempts: {
+		label: "quizzes",
+		fields: "one row per attempt: quiz, course, date, percent, score, total",
+		rows: (s) => {
+			const courses = new Map((s.study?.courses || []).map((c) => [c.id, c.code || c.name]));
+			return (s.study?.quizzes || []).flatMap((q) => (q.attempts || []).map((a) => ({
+				id: `quiz:${q.id}`,
+				quiz: q.title,
+				title: q.title,
+				course: courses.get(q.courseId) || "None",
+				date: day(a.at),
+				percent: a.total ? a.score / a.total * 100 : null,
+				score: a.score,
+				total: a.total
+			})));
+		}
+	},
+	flashcards: {
+		label: "flashcards",
+		fields: "one row per card: deck, course, date (due), reps, lapses, interval (days)",
+		rows: (s) => {
+			const courses = new Map((s.study?.courses || []).map((c) => [c.id, c.code || c.name]));
+			return (s.study?.decks || []).flatMap((d) => d.cards.map((c) => ({
+				id: `deck:${d.id}`,
+				deck: d.title,
+				title: d.title,
+				course: courses.get(d.courseId) || "None",
+				date: day(c.due),
+				reps: c.reps,
+				lapses: c.lapses,
+				interval: c.interval
+			})));
+		}
+	}
+};
+function text(fields) {
+	return Object.fromEntries(Object.entries(fields || {}).filter(([, v]) => typeof v === "string" || typeof v === "number"));
+}
+// src/utils/viewSpec.ts
+const TYPES = [
+	"text",
+	"metrics",
+	"chart",
+	"table",
+	"progress",
+	"timeline",
+	"callout",
+	"tags",
+	"tabs",
+	"columns",
+	"section",
+	"inputs",
+	"buttons",
+	"diagram",
+	"code",
+	"custom",
+	"divider"
+];
+const CARDS = [
+	"records",
+	"schedule",
+	"compare",
+	"steps",
+	"checklist",
+	"choices",
+	"quiz"
+];
+[...TYPES, ...CARDS];
 const REFERENCE_PATTERN = new RegExp(`\\[(${[
 	"task",
 	"habit",
@@ -34537,8 +34998,17 @@ Object.keys({
 		"New folder",
 		"Cards",
 		"List",
-		"Knowledge graph",
+		"Map",
+		"Practice",
 		"Search notes"
+	],
+	"notes, view map": [
+		"Your links",
+		"Found by Iris",
+		"Similar notes",
+		"Open all",
+		"Also show",
+		"Fit"
 	],
 	habits: ["New habit"],
 	routines: ["New routine"],
@@ -34617,6 +35087,7 @@ const TOOL_AREAS = {
 		"review_cards",
 		"weak_spots",
 		"create_note_explanation",
+		"record_note_practice",
 		"week_digest",
 		"create_weekly_synthesis"
 	],
@@ -34698,6 +35169,7 @@ const DID = "(?:added|created|made|updated|changed|renamed|moved|rescheduled|pus
 new RegExp(`\\bi(?:(?:'|’)ve| have)?\\s+(?:(?:also|now|just|already|went ahead and|gone ahead and)\\s+)*${DID}\\b`, "i"), new RegExp(`\\b(?:has|have|was|were) (?:now |also |all )?been ${DID}\\b|\\b(?:was|were) ${DID}\\b`, "i"), new RegExp(`\\b(?:all set|done|successfully)\\b[^.!?\\n]{0,80}\\b${DID}\\b`, "i");
 new Set(READ_TOOLS.map((t) => t.function.name));
 new Set(READ_TOOLS.find((t) => t.function.name === "search_records").function.parameters.properties.type.enum);
+`${Object.entries(SOURCES).map(([key, s]) => `${key} (${s.fields})`).join("; ")}`;
 new RegExp(`\\s?${REFERENCE_PATTERN.source}`, "g");
 new RegExp(`\\n?\\[${"What you did for this reply (your tool steps; not shown to the user)".replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:[^\\]]*\\]`, "g");
 [...MEMORY_CATEGORIES];

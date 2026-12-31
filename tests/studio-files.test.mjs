@@ -1,6 +1,7 @@
 // Files the assistant makes: the text formats, the tools, live drafts, and saving when the database is older.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { createServer } from 'vite';
 
 const server = await createServer({ cacheDir: '/tmp/synapse-studio-test-cache', configFile: false, server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom' });
@@ -186,4 +187,86 @@ test('bringing back an earlier version keeps the one it replaces', () => {
 test('a % heading shows its formulas as percentages, unless they already multiply by 100', () => {
   const [rows] = computeSheets(parseSheets('Done,All,Share %,Percent\n1,4,=A2/B2,=A2/B2*100'));
   assert.deepEqual([rows[1][2].text, rows[1][3].text], ['25%', '25']);
+});
+
+// The app's own Supabase transport over a real database, answering RPC errors the way PostgREST does.
+const { supabaseLikeDatabase, owner } = await import('./helpers/supabaseDb.mjs');
+const { pgTransport } = await import('./helpers/pgStore.mjs');
+const { supabaseRecordTransport } = await load('/src/services/supabaseBrain.ts');
+async function syncOver(options) {
+  const { db, asUser } = await supabaseLikeDatabase(options);
+  await asUser(owner);
+  const pg = pgTransport(db);
+  const { saveRecords } = supabaseRecordTransport(owner, { rpc: async (_name, { p_changes }) => {
+    try { return { data: await pg.saveRecords(p_changes), error: null }; } catch (error) { return { data: null, error: { code: error.code, message: error.message } }; }
+  } });
+  const sync = new RecordSync({ ...pg, saveRecords });
+  await pg.migrate();
+  await sync.load();
+  const stored = async () => (await db.query('select collection from public.brain_records where not deleted')).rows.map(r => r.collection);
+  return { db, sync, stored };
+}
+test('a real database without the files update says that, never a size limit, and saves the rest', async () => {
+  const { db, sync, stored } = await syncOver({ before: '202612260001' });
+  try {
+    const { state } = make({ ...empty(), noteFolders: [{ id: 'n1', name: 'School' }] }, { kind: 'slides', title: 'Deck', content: '# Deck' });
+    await assert.rejects(sync.save(state), e => /Files can't be saved.*database is updated/.test(e.message) && !/large|limit/.test(e.message));
+    assert.deepEqual(await stored(), ['noteFolders']);
+    // Applying the newest update, which includes the files one, to that same database is all it takes.
+    await db.exec('reset role');
+    for (const name of ['202612300001_patterns.sql']) await db.exec(await readFile(new URL(`../supabase/migrations/${name}`, import.meta.url), 'utf8'));
+    await db.exec('set role authenticated');
+    const pg = pgTransport(db), after = new RecordSync(pg);
+    await after.load(); await after.save(state);
+    assert.deepEqual((await stored()).sort(), ['noteFolders', 'studioFiles']);
+  } finally { await db.close(); }
+});
+test('one kind the database does not know does not hold back another it does', async () => {
+  const { db, sync, stored } = await syncOver({ before: '202612300001' });
+  try {
+    const { state } = make(empty(), { kind: 'slides', title: 'Deck', content: '# Deck' });
+    await assert.rejects(sync.save({ ...state, checkIns: [{ id: 'checkin-2026-12-30', date: '2026-12-30', factors: [], updatedAt: '2026-12-30T10:00:00Z' }] }), /^Error: Check-ins can't be saved/);
+    assert.deepEqual(await stored(), ['studioFiles']);
+  } finally { await db.close(); }
+});
+test('a file may be as long as storage takes', () => {
+  const { parameters } = BRAIN_TOOLS.find(t => t.function.name === 'create_file').function;
+  const args = size => JSON.stringify({ kind: 'slides', title: 'Long', content: 'x'.repeat(size) });
+  assert.equal(parseToolArguments(args(200_000), parameters).content.length, 200_000);
+  assert.throws(() => parseToolArguments(args(300_000), parameters), /at most 280000/);
+});
+
+const { parseToolArguments } = await load('/src/services/brainTools.ts');
+const { queryOpenRouterWithTools } = await load('/src/services/openrouter.ts');
+const { cutFileCall, joinFileText } = await load('/src/utils/fileDraft.ts');
+const sse = (...events) => new Response(events.map(e => `data: ${JSON.stringify(e)}\n\n`).join('') + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } });
+test('a deck cut off by the output limit is continued, not started again', async () => {
+  const real = globalThis.fetch, sent = [], drafts = [];
+  const whole = JSON.stringify({ kind: 'slides', title: 'System design', content: '# System design\nSix steps\n\n---\n\n## Requirements\n- Ask who uses it\n- Agree on sc' });
+  const replies = [
+    sse({ choices: [{ delta: { tool_calls: [{ index: 0, id: 'c1', function: { name: 'create_file', arguments: whole.slice(0, -2) } }] }, finish_reason: 'length' }], usage: { prompt_tokens: 10, completion_tokens: 5 } }),
+    sse({ choices: [{ delta: { content: '- Agree on scope\n\n---\n\n## Estimation\n- Requests per sec' }, finish_reason: 'length' }], usage: { prompt_tokens: 10, completion_tokens: 5 } }),
+    sse({ choices: [{ delta: { content: '- Requests per second' }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5 } }),
+  ];
+  globalThis.fetch = async (_url, init) => { sent.push(JSON.parse(init.body)); return replies.shift(); };
+  try {
+    const result = await queryOpenRouterWithTools([{ role: 'user', content: 'make a deck' }], BRAIN_TOOLS.filter(t => t.function.name === 'create_file'), 'key', 'test/model', undefined, 'auto', undefined,
+      { onText() {}, onToolCall: call => drafts.push(draftFromCall(call.id, call.function.name, call.function.arguments, () => undefined)?.content) });
+    assert.equal(sent.length, 3);
+    assert.equal(result.toolCalls.length, 1);
+    const { file } = make(empty(), JSON.parse(result.toolCalls[0].function.arguments));
+    assert.equal(file.content, '# System design\nSix steps\n\n---\n\n## Requirements\n- Ask who uses it\n- Agree on scope\n\n---\n\n## Estimation\n- Requests per second');
+    assert.equal(parseSlides(file.content).length, 3);
+    assert.equal(drafts.at(-1), file.content);
+    assert.equal(sent[1].tool_choice, 'none');
+    assert.equal(result.usage.outputTokens, 15);
+  } finally { globalThis.fetch = real; }
+});
+test('only an unfinished file is continued, and repeated lines are dropped', () => {
+  const call = (name, args) => ({ id: 'a', type: 'function', function: { name, arguments: args } });
+  assert.equal(cutFileCall([call('create_file', '{"kind":"slides","title":"A","content":"x"}')]), null);
+  assert.equal(cutFileCall([call('create_task', '{"title":"A')]), null);
+  assert.equal(cutFileCall([call('create_file', '{"kind":"slides","ti')]), null);
+  assert.equal(joinFileText('- One\n- The second point here\n', '- The second point here\n- Three'), '- One\n- The second point here\n- Three');
+  assert.equal(joinFileText('            </div>\n', '            </div>\n</main>'), '            </div>\n            </div>\n</main>');
 });

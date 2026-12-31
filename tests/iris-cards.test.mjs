@@ -104,7 +104,7 @@ test('pressing Add saves the tasks, records them on the card, and a repeat press
 
 test('new cards parse strictly and fall back to readable text', () => {
   assert.deepEqual(parseIrisUi(JSON.stringify({ type: 'records', items: [{ ref: 'task:t1', note: 'Start here' }, { ref: 'secret:x' }, { ref: 'task:' }] })).items, [{ ref: { type: 'task', id: 't1' }, note: 'Start here' }]);
-  assert.equal(parseIrisUi(JSON.stringify({ type: 'stats', items: [{ label: 'Due', value: 5 }] })), null, 'one figure is not a stats card');
+  assert.equal(parseIrisUi(JSON.stringify({ type: 'stats', items: [{ label: 'Due', value: 5 }] })).blocks[0].items[0].value, '5', 'one figure is shown as a single large one');
   assert.equal(parseIrisUi(JSON.stringify({ type: 'compare', options: [{ title: 'Only' }] })), null);
   assert.equal(parseIrisUi(JSON.stringify({ type: 'compare', recommended: 7, options: [{ title: 'A' }, { title: 'B' }] })).recommended, undefined);
   assert.deepEqual(parseIrisUi(JSON.stringify({ type: 'schedule', items: [{ title: 'Gym', time: '7am', end: '08:00' }] })).items, [{ title: 'Gym' }]);

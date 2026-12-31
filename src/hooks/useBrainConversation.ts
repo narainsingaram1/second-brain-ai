@@ -47,7 +47,7 @@ export interface BrainConversation {
   run: RunConversation;
   decideApproval: (messageId: string, approvalId: string, decision: "approve" | "reject") => Promise<void>;
   /** Creates the checklist rows the user ticked on an interactive card. */
-  addCardTasks: (messageId: string, block: number, spec: Extract<IrisUiSpec, { type: "checklist" }>, indexes: number[]) => Promise<void>;
+  addCardTasks: (messageId: string, block: number, spec: Extract<IrisUiSpec, { type: "checklist" }>, indexes: number[], path?: string) => Promise<void>;
   setCardState: (messageId: string, block: number, next: IrisCardState) => void;
   setMessageFeedback?: (messageId: string, feedback: "like" | "dislike" | undefined) => void;
   /** Ticks a task off (or back on) or marks a habit done, from a card showing live records. */
@@ -1230,7 +1230,7 @@ export function useBrainConversation(
       publish(shown);
     });
   };
-  const addCardTasks = async (messageId: string, block: number, spec: Extract<IrisUiSpec, { type: "checklist" }>, indexes: number[]) => {
+  const addCardTasks = async (messageId: string, block: number, spec: Extract<IrisUiSpec, { type: "checklist" }>, indexes: number[], path?: string) => {
     const accountGeneration = generation.current;
     const [tools, { prepareChecklistTasks }] = await Promise.all([
       import("../services/brainTools"), import("../services/irisCards"),
@@ -1238,10 +1238,11 @@ export function useBrainConversation(
     const current = latest.current;
     if (!current || accountGeneration !== generation.current) throw new Error("Workspace changed. Try again.");
     const message = [...tempLatest.current, ...current.chatHistory].find(m => m.id === messageId);
-    const already = message?.cardState?.[block]?.added || {};
+    const saved = message?.cardState?.[block], already = (path ? saved?.nested?.[path] : saved)?.added || {};
     const { mutations, added } = prepareChecklistTasks(current, spec, indexes.filter(index => already[index] === undefined));
     if (!mutations.length) return;
-    const mark = (card: IrisCardState) => ({ ...card, added: { ...card.added, ...added } });
+    const tick = (card: IrisCardState): IrisCardState => ({ ...card, added: { ...card.added, ...added } });
+    const mark = (card: IrisCardState): IrisCardState => path ? { ...card, nested: { ...card.nested, [path]: tick(card.nested?.[path] || {}) } } : tick(card);
     await commitFromCard(tools, mutations, next => withOpenMessages(next, messages => withCardState(messages, messageId, block, mark)));
     if (tempLatest.current.some(m => m.id === messageId)) { tempLatest.current = withCardState(tempLatest.current, messageId, block, mark); setTemporaryMessages(tempLatest.current); }
   };

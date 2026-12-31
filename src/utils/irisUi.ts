@@ -1,7 +1,9 @@
 import { normalizeExhibit } from "./study";
-import type { Habit, IrisCardState, Task } from "../types";
+import type { BrainState, Habit, IrisCardState, Task } from "../types";
 import { getLocalDateString } from "./habitStreaks";
 import { extractTextToolCalls } from "./toolMarkup";
+import { looseJson } from "./looseJson";
+import { describeView, isViewLike, parseView, type ViewSpec } from "./viewSpec";
 
 export type { IrisCardState };
 
@@ -14,6 +16,7 @@ export interface QuizQuestion { question: string; options: string[]; answer: num
 export interface RecordRef { type: string; id: string }
 export interface CompareOption { title: string; summary?: string; pros: string[]; cons: string[] }
 export type IrisUiSpec =
+  | ViewSpec
   | { type: "records"; title?: string; items: Array<{ ref: RecordRef; note?: string }> }
   | { type: "stats"; items: Array<{ label: string; value: string; detail?: string }> }
   | { type: "schedule"; title?: string; items: Array<{ title: string; time?: string; end?: string; note?: string; ref?: RecordRef }> }
@@ -64,28 +67,40 @@ function quizQuestion(raw: any): QuizQuestion | undefined {
   return { question, options, answer, ...(exhibit ? { exhibit } : {}), ...(why ? { why } : {}) };
 }
 
-/** The model's output is untrusted: returns a clean spec, or null when the block can't be shown. */
-export function parseIrisUi(code: string): IrisUiSpec | null {
-  let raw: any;
-  try { raw = JSON.parse(code); } catch { return null; }
+/**
+ * The model's output is untrusted: returns a clean spec, or null when the block can't be shown. Slips in the JSON are
+ * read past, and half-written JSON gives the card so far, so a card can be drawn while it is still being written.
+ */
+export function parseIrisUi(code: string): IrisUiSpec | null { return readIrisUi(code).spec; }
+/** The same, with what had to be left out, worded for the model to fix. */
+export function readIrisUi(code: string): { spec: IrisUiSpec | null; issues: string[]; raw: unknown } {
+  const raw = looseJson(code).value, issues: string[] = [];
+  if (!raw || typeof raw !== "object") return { spec: null, issues, raw };
+  const single = Array.isArray(raw) ? null : parseCard(raw);
+  return { spec: single ?? (isViewLike(raw) ? parseView(raw, parseCard, issues) : null), issues, raw };
+}
+/** The ready-made cards, each with its own behavior. */
+function parseCard(raw: any): IrisUiSpec | null {
   const title = text(raw?.title, 120);
   switch (raw?.type) {
     case "records": {
-      const items = list(raw.items, 12).map((item: any) => {
+      const items = list(raw.items, 60).map((item: any) => {
         const ref = recordRef(item?.ref);
         return ref ? { ref, ...optional("note", text(item.note, 200)) } : undefined;
       }).filter(<T,>(i: T | undefined): i is T => !!i);
       return items.length ? { type: "records", ...optional("title", title), items } : null;
     }
     case "stats": {
-      const items = list(raw.items, 4).map((item: any) => {
+      // Figures with a live source, a trend or a change are the composed card's.
+      if (list(raw.items, 12).some((i: any) => i?.live || i?.trend || i?.delta !== undefined || i?.unit)) return null;
+      const items = list(raw.items, 8).map((item: any) => {
         const label = text(item?.label, 40), value = text(typeof item?.value === "number" ? String(item.value) : item?.value, 24);
         return label && value ? { label, value, ...optional("detail", text(item.detail, 60)) } : undefined;
       }).filter(<T,>(i: T | undefined): i is T => !!i);
       return items.length >= 2 ? { type: "stats", items } : null;
     }
     case "schedule": {
-      const items = list(raw.items, 16).map((item: any) => {
+      const items = list(raw.items, 60).map((item: any) => {
         const itemTitle = text(item?.title, 120);
         if (!itemTitle) return undefined;
         const time = validTime(item.time), end = time ? validTime(item.end) : undefined, ref = recordRef(item.ref);
@@ -94,7 +109,7 @@ export function parseIrisUi(code: string): IrisUiSpec | null {
       return items.length ? { type: "schedule", ...optional("title", title), items } : null;
     }
     case "compare": {
-      const options = list(raw.options, 3).map((option: any) => {
+      const options = list(raw.options, 6).map((option: any) => {
         const optionTitle = text(option?.title, 80);
         return optionTitle ? { title: optionTitle, ...optional("summary", text(option.summary, 200)), pros: texts(option.pros, 5, 120), cons: texts(option.cons, 5, 120) } : undefined;
       }).filter(<T,>(i: T | undefined): i is T => !!i);
@@ -103,30 +118,30 @@ export function parseIrisUi(code: string): IrisUiSpec | null {
       return { type: "compare", ...optional("title", title), ...(recommended !== undefined ? { recommended } : {}), options };
     }
     case "steps": {
-      const items = list(raw.items, 12).map((item: any) => {
+      const items = list(raw.items, 40).map((item: any) => {
         const stepTitle = text(item?.title, 160);
         return stepTitle ? { title: stepTitle, ...optional("detail", text(item.detail, 300)) } : undefined;
       }).filter(<T,>(i: T | undefined): i is T => !!i);
       return title && items.length ? { type: "steps", title, items } : null;
     }
     case "checklist": {
-      const items = list(raw.items, 12).map(checklistItem).filter((i): i is ChecklistItem => !!i);
+      const items = list(raw.items, 40).map(checklistItem).filter((i): i is ChecklistItem => !!i);
       if (!title || !items.length) return null;
       const section = text(raw.section, 60), subsection = text(raw.subsection, 60);
       return { type: "checklist", title, ...(section ? { section } : {}), ...(subsection ? { subsection } : {}), items };
     }
     case "choices": {
-      const options = [...new Set(texts(raw.options, 6, 80))], question = text(raw.question, 200);
+      const options = [...new Set(texts(raw.options, 12, 120))], question = text(raw.question, 200);
       return options.length >= 2 ? { type: "choices", ...(question ? { question } : {}), options } : null;
     }
     case "quiz": {
-      const questions = list(raw.questions, 10).map(quizQuestion).filter((q): q is QuizQuestion => !!q);
+      const questions = list(raw.questions, 30).map(quizQuestion).filter((q): q is QuizQuestion => !!q);
       return title && questions.length ? { type: "quiz", title, questions } : null;
     }
     case "chart": {
       const habitId = text(raw.habitId, 120);
       if (!habitId) return null;
-      return { type: "chart", habitId, weeks: Number.isInteger(raw.weeks) ? Math.min(12, Math.max(4, raw.weeks)) : 8 };
+      return { type: "chart", habitId, weeks: Number.isInteger(raw.weeks) ? Math.min(26, Math.max(4, raw.weeks)) : 8 };
     }
     default: return null;
   }
@@ -134,7 +149,8 @@ export function parseIrisUi(code: string): IrisUiSpec | null {
 
 const cite = (ref: RecordRef) => `[${ref.type}:${ref.id}]`;
 const timeRange = (time?: string, end?: string) => time ? `${time}${end ? `–${end}` : ""} ` : "";
-function describe(spec: IrisUiSpec): string {
+function describe(spec: IrisUiSpec, state?: BrainState | null): string {
+  if (spec.type === "view") return describeView(spec, inner => describe(inner, state), state);
   const heading = "title" in spec && spec.title ? [spec.title] : [];
   switch (spec.type) {
     case "records": return [...heading, ...spec.items.map(i => `- ${cite(i.ref)}${i.note ? ` — ${i.note}` : ""}`)].join("\n");
@@ -166,13 +182,13 @@ export function repairLeakedToolCalls(content: string): string {
 }
 
 /** Replaces card blocks with readable text, for anywhere that can't show a card (copy, notes, Telegram). */
-export function plainIrisUi(content: string): string {
+export function plainIrisUi(content: string, state?: BrainState | null): string {
   if (!content.includes(`\`\`\`${IRIS_UI_FENCE}`)) return content;
   const output: string[] = [];
   let block: string[] | null = null;
   const flush = () => {
     const spec = block ? parseIrisUi(block.join("\n")) : null;
-    if (spec) output.push(describe(spec));
+    if (spec) output.push(describe(spec, state));
     block = null;
   };
   for (const line of content.split("\n")) {

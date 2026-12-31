@@ -47,13 +47,23 @@ function isWeekend(d: Date): boolean {
   return day === 0 || day === 6;
 }
 
+/** Whether a habit is scheduled on a date. */
+export function habitDueOn(habit: Pick<Habit, "frequency">, date: string): boolean {
+  return !isOffDay(parseDateStr(date), habit.frequency);
+}
+
+/** Days the schedule leaves out: they never break a streak. */
+function isOffDay(d: Date, frequency: Habit["frequency"]): boolean {
+  return frequency === "weekdays" ? isWeekend(d) : frequency === "weekends" ? !isWeekend(d) : false;
+}
+
 /**
  * Calculates the current real continuous streak for a habit.
  * - If today is marked complete, counts today and every consecutive completed day backward.
  * - If today is not yet marked complete, checks yesterday. If yesterday was completed, the streak
  *   remains alive (today is still in progress!) and counts consecutive completed days backward.
  * - If neither today nor yesterday was completed, current streak is 0.
- * - If frequency is 'weekdays', weekends are skipped and do not break the streak.
+ * - Days a habit isn't scheduled (weekends for 'weekdays', weekdays for 'weekends') are skipped and do not break the streak.
  */
 export function calculateHabitStreak(
   history: Record<string, boolean> = {},
@@ -85,10 +95,8 @@ export function calculateHabitStreak(
   } else {
     // Today is not marked done yet. Check yesterday.
     let yesterday = prevDay(today);
-    if (frequency === "weekdays") {
-      while (isWeekend(yesterday)) {
-        yesterday = prevDay(yesterday);
-      }
+    while (isOffDay(yesterday, frequency)) {
+      yesterday = prevDay(yesterday);
     }
 
     const yesterdayStr = toDateStr(yesterday);
@@ -109,8 +117,8 @@ export function calculateHabitStreak(
   while (safety < 10000) {
     safety++;
 
-    if (frequency === "weekdays" && isWeekend(currentCheck)) {
-      // Skip weekends without breaking the streak
+    if (isOffDay(currentCheck, frequency)) {
+      // Skip days off without breaking the streak
       currentCheck = prevDay(currentCheck);
       continue;
     }
@@ -173,27 +181,25 @@ export function calculateBestStreak(
 
     if (diffDays === 1) {
       currentChain++;
-    } else if (frequency === "weekdays") {
-      // Check if all intermediate days were weekends
-      let allWeekends = true;
+    } else {
+      // Check if all the days between were days off
+      let allOff = true;
       const step = new Date(lastDate);
       step.setDate(step.getDate() + 1);
 
       while (step < d) {
-        if (!isWeekend(step)) {
-          allWeekends = false;
+        if (!isOffDay(step, frequency)) {
+          allOff = false;
           break;
         }
         step.setDate(step.getDate() + 1);
       }
 
-      if (allWeekends) {
+      if (allOff) {
         currentChain++;
       } else {
         currentChain = 1;
       }
-    } else {
-      currentChain = 1;
     }
 
     lastDate = d;

@@ -1,3 +1,4 @@
+import { cutFileCall, joinFileText, wholeLines } from "../utils/fileDraft";
 import { Task, Habit, JournalEntry } from "../types";
 import { extractTextToolCalls, stripToolMarkup } from "../utils/toolMarkup";
 import { DEFAULT_PROVIDER_BASE, isOllamaProvider, isServerHeldKey, normalizeProviderBase, providerBase as currentProviderBase, providerFetch, providerUrl } from "./providerTransport";
@@ -99,6 +100,8 @@ function withTailBreakpoint(m: any): any {
 const MAX_OUTPUT_TOKENS = 32000;
 /** How many times a reply cut off by the output limit is continued before it is shown as it is. */
 const MAX_CONTINUATIONS = 3;
+/** The same for a file cut off while it was being written. Enough to reach the size a file can be saved at. */
+const MAX_FILE_CONTINUATIONS = 6;
 
 function withPromptCache(model: string, messages: any[]): any[] {
   if (!model.startsWith("anthropic/")) return messages;
@@ -212,6 +215,14 @@ export function usageRequest(base: string | undefined, streaming: boolean): Reco
   return { ...(openRouter ? { usage: { include: true } } : {}), ...(streaming && (openRouter || /api\.openai\.com/.test(target)) ? { stream_options: { include_usage: true } } : {}) };
 }
 
+/** Adds up what several requests for one reply used, field by field. */
+function addUsage(a: any, b: any): any {
+  if (!a || !b) return a || b;
+  const sum = { ...a };
+  for (const [key, value] of Object.entries(b)) sum[key] = typeof value === "number" ? (Number(a[key]) || 0) + value : value && typeof value === "object" ? addUsage(a[key], value) : a[key] ?? value;
+  return sum;
+}
+
 const RETRYABLE_HTTP_STATUS = new Set([408, 429, 502, 503, 504]);
 
 class ProviderHttpError extends Error {
@@ -320,6 +331,50 @@ export async function queryOpenRouterWithTools(
   let data = await request(payloadMessages, requestedTokens, true);
   const cutOff = (d: any) => d?.choices?.[0]?.finish_reason === "length";
   const partial = (d: any) => d?.choices?.[0]?.message || {};
+  /** Asks for the rest of a reply that was cut off, after `written`. Null when the provider can't. */
+  const continueReply = async (written: string, instruction: string, limit: number, onText?: (text: string) => void) => {
+    const continuePayload: any = {
+      model: resolvedModel,
+      messages: withPromptCache(resolvedModel, orderSystemMessages([...payloadMessages, { role: "assistant", content: written },
+        { role: "user", content: `[Instruction from the app, not from the user]\n${instruction}` }])),
+      temperature: tuning.temperature ?? 0.7,
+      max_tokens: limit,
+      ...(tools.length > 0 ? { tools, tool_choice: "none" } : {}),
+      ...(onText ? { stream: true } : {}),
+      ...usageRequest(providerBase, !!onText),
+    };
+    const stall = new AbortController();
+    let stallTimer = setTimeout(() => stall.abort(new DOMException("The provider stopped responding.", "TimeoutError")), 90000);
+    const resetStall = () => { clearTimeout(stallTimer); stallTimer = setTimeout(() => stall.abort(new DOMException("The provider stopped responding.", "TimeoutError")), 45000); };
+    try {
+      const res = await providerFetch("chat/completions", apiKey, continuePayload, signal ? AbortSignal.any([signal, stall.signal]) : stall.signal, providerBase);
+      if (!res.ok) return null;
+      const streamed = onText && res.body && (res.headers.get("content-type") || "").includes("text/event-stream");
+      return streamed ? await readCompletionStream(res.body!, onText, resetStall, tuning.onReasoning) : await res.json();
+    } catch { return null; }
+    finally { clearTimeout(stallTimer); }
+  };
+  // A file cut off while it was being written goes on from where it stopped, however long it is, instead of being
+  // written again from the top. The parts become one create_file call, so it is still saved once and as a whole.
+  const cutFile = cutOff(data) ? cutFileCall(partial(data).tool_calls) : null;
+  if (cutFile) {
+    const { call, before, args } = cutFile;
+    let content = args.content, whole = false;
+    const joined = (text: string): OpenRouterToolCall => ({ ...call, function: { ...call.function, arguments: JSON.stringify({ ...args, content: text }) } });
+    let usage = data.usage;
+    for (let round = 0; round < MAX_FILE_CONTINUATIONS && !whole; round++) {
+      const start = wholeLines(content);
+      const next = await continueReply(start, `You were writing the ${args.kind} file "${args.title}" and the output limit cut it off. Your message above is its text so far. Write the rest, starting exactly where it stops. Reply with only the file's remaining text: no repetition, introduction, wrapping code fence or closing remark.`,
+        Math.min(MAX_OUTPUT_TOKENS, maxTokens * 2), tuning.onText && (text => tuning.onToolCall?.(joined(joinFileText(start, text)))));
+      signal?.throwIfAborted();
+      usage = addUsage(usage, next?.usage);
+      const more = next?.choices?.[0]?.message?.content;
+      if (!next || next.error || typeof more !== "string" || !more.trim()) break;
+      content = joinFileText(start, more);
+      whole = !cutOff(next);
+    }
+    if (whole) data = { ...data, usage, choices: [{ ...data.choices[0], finish_reason: "tool_calls", message: { ...partial(data), tool_calls: [...before, joined(content)] } }] };
+  }
   // Cut off mid tool call, or before writing anything (reasoning models can spend the whole budget thinking):
   // step up room cleanly up to MAX_OUTPUT_TOKENS.
   while (cutOff(data) && (partial(data).tool_calls?.length || !partial(data).content?.trim()) && requestedTokens < MAX_OUTPUT_TOKENS) {
@@ -336,29 +391,8 @@ export async function queryOpenRouterWithTools(
   // tool_choice "none" so the prefix cache stays valid.
   for (let round = 0; round < MAX_CONTINUATIONS && cutOff(data) && !partial(data).tool_calls?.length && partial(data).content?.trim(); round++) {
     const sofar: string = partial(data).content;
-    const next = await (async () => {
-      const continuePayload: any = {
-        model: resolvedModel,
-        messages: withPromptCache(resolvedModel, orderSystemMessages([...payloadMessages, { role: "assistant", content: sofar },
-          { role: "user", content: "[Instruction from the app, not from the user]\nYour reply was cut off by the output limit. Continue exactly where it stopped, without repeating anything or adding a preamble." }])),
-        temperature: tuning.temperature ?? 0.7,
-        max_tokens: maxTokens,
-        ...(tools.length > 0 ? { tools, tool_choice: "none" } : {}),
-        ...(tuning.onText ? { stream: true } : {}),
-        ...usageRequest(providerBase, !!tuning.onText),
-      };
-      const stall = new AbortController();
-      let stallTimer = setTimeout(() => stall.abort(new DOMException("The provider stopped responding.", "TimeoutError")), 90000);
-      const resetStall = () => { clearTimeout(stallTimer); stallTimer = setTimeout(() => stall.abort(new DOMException("The provider stopped responding.", "TimeoutError")), 45000); };
-      try {
-        const res = await providerFetch("chat/completions", apiKey, continuePayload, signal ? AbortSignal.any([signal, stall.signal]) : stall.signal, providerBase);
-        if (!res.ok) return null;
-        const streamed = tuning.onText && res.body && (res.headers.get("content-type") || "").includes("text/event-stream");
-        const onText = (text: string) => tuning.onText!(stripToolMarkup(sofar + text, toolNames, true));
-        return streamed ? await readCompletionStream(res.body!, onText, resetStall, tuning.onReasoning, tuning.onToolCall) : await res.json();
-      } catch { return null; }
-      finally { clearTimeout(stallTimer); }
-    })();
+    const next = await continueReply(sofar, "Your reply was cut off by the output limit. Continue exactly where it stopped, without repeating anything or adding a preamble.",
+      maxTokens, tuning.onText && (text => tuning.onText!(stripToolMarkup(sofar + text, toolNames, true))));
     const more = next?.choices?.[0]?.message?.content;
     if (!next || typeof more !== "string" || !more) break;
     data = { ...next, choices: [{ ...next.choices[0], message: { ...next.choices[0].message, content: sofar + more } }] };

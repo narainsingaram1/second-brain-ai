@@ -1045,7 +1045,6 @@ kbd {
 }
 
 @media (hover: none) {
-  .tally-actions,
   .hl-day-edit-btn {
     opacity: 1 !important;
   }

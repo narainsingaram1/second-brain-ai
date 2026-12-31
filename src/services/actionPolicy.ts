@@ -1,5 +1,5 @@
 import type { Mutation } from "./brainTools";
-import type { StudioFile } from "../types";
+import type { KnowledgeItem, StudioFile } from "../types";
 import { FILE_KIND_LABELS, fileSummary } from "../utils/studioFiles";
 
 /**
@@ -21,7 +21,7 @@ const EXTERNAL_REVERSIBLE = new Set(["create_email_draft", "create_calendar_even
 const MEMORY = new Set(["remember_memory", "update_memory", "forget_memory", "organize_memory"]);
 const INTERNAL = new Set(["create_task", "update_task", "delete_task", "complete_habit", "create_habit", "log_journal",
   "create_note", "create_note_from_link", "update_note", "create_event", "update_event", "delete_event", "create_tracker_item", "update_tracker_item", "create_course",
-  "set_course_grading", "record_grade", "create_flashcard_deck", "create_note_cards", "update_note_cards", "delete_note_cards", "review_cards", "create_note_explanation", "create_weekly_synthesis", "create_quiz", "delete_tracker_item", "log_practice",
+  "set_course_grading", "record_grade", "create_flashcard_deck", "create_note_cards", "update_note_cards", "delete_note_cards", "review_cards", "create_note_explanation", "record_note_practice", "create_weekly_synthesis", "create_quiz", "delete_tracker_item", "log_practice",
   "create_workspace", "update_workspace", "delete_workspace", "create_section", "rename_section", "delete_section", "rename_subsection", "delete_subsection",
   "update_habit", "delete_habit", "update_journal_entry", "delete_journal_entry", "delete_note", "create_note_folder", "update_note_folder",
   "delete_note_folder", "update_course", "delete_course", "update_flashcard_deck", "delete_flashcard_deck", "update_quiz", "delete_quiz",
@@ -140,6 +140,10 @@ export function describeMutation(tool: string, m: Mutation): { summary: string; 
   if (tool === "create_note_explanation") {
     const last = (m.record as { explanations?: { gaps: { missed: string }[] }[] }).explanations?.at(-1);
     return { summary: `Record your explanation of "${recordName(m)}"`, details: (last?.gaps || []).map(g => `To work on: ${show(g.missed)}`) };
+  }
+  if (tool === "record_note_practice") {
+    const note = m.record as KnowledgeItem, last = note.practice?.at(-1), had = new Set((m.expected as KnowledgeItem).cards?.map(c => c.id));
+    return { summary: `Record practice on "${recordName(m)}": ${last?.right} of ${last?.total} right`, details: (note.cards || []).filter(c => !had.has(c.id)).map(c => `Comes back in the daily review: ${show(c.front)}`) };
   }
   if (m.type === "email") {
     const before = m.expected as unknown as { on: boolean; suggestions: { id: string; title: string }[] }, after = m.record as unknown as typeof before;

@@ -1,0 +1,65 @@
+/* Practice from notes. Builds on review.css and the dialogs in workspaces.css. */
+.practice-overlay { z-index: 120; } /* Above a full-screen note. */
+.practice-setup { max-width: 560px; }
+.practice-choices { min-width: 0; margin: 0; border: 0; }
+.practice-choices:disabled { opacity: 0.55; }
+.practice-left { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.5; background: var(--workspace-raised); }
+.practice-left span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.practice-left button { flex: none; }
+.practice-notes { display: grid; gap: 6px; }
+.practice-notes-top { display: flex; align-items: center; gap: 12px; }
+.practice-notes-top > button { flex: none; font-size: 13px; color: var(--workspace-muted); }
+.practice-notes-top > button:hover { color: var(--workspace-ink); }
+.ws-form-body .practice-search { position: relative; display: block; flex: 1; }
+.practice-search svg { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--workspace-muted); }
+.ws-form-body .practice-search input { padding-left: 32px; }
+.practice-notes ul { max-height: 216px; overflow-y: auto; border: 1px solid var(--workspace-line); border-radius: 10px; }
+.practice-notes li + li { border-top: 1px solid var(--workspace-line); }
+.ws-form-body .practice-notes li label { display: flex; flex-direction: row; align-items: center; gap: 10px; padding: 8px 12px; font-size: 14px; font-weight: 400; cursor: pointer; }
+.practice-notes li label:hover { background: var(--workspace-hover); }
+.ws-form-body .practice-notes li input { flex: none; width: 16px; height: 16px; min-height: 0; }
+.practice-notes li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ws-form-body .practice-notes li small { flex: none; margin: 0; font-size: 12px; color: var(--workspace-muted); }
+.ws-dialog .practice-count, .ws-dialog .practice-none { margin: 0; font-size: 13px; line-height: 1.5; color: var(--workspace-muted); }
+.practice-kinds { display: grid; gap: 8px; font-size: 13px; font-weight: 500; }
+.practice-kinds > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.practice-kinds button { min-width: 44px; min-height: 34px; padding: 0 12px; border: 1px solid var(--workspace-line); border-radius: 9px; font-size: 13px; font-weight: 400; color: var(--workspace-muted); }
+.practice-kinds button:hover { background: var(--workspace-hover); }
+.practice-kinds button[aria-pressed="true"] { border-color: var(--workspace-line-strong); background: var(--workspace-raised); font-weight: 500; color: var(--workspace-ink); }
+.practice-making { display: flex; align-items: center; gap: 8px; margin-right: auto; font-size: 13px; color: var(--workspace-muted); }
+
+.practice-session .review-stage { min-height: 300px; }
+.practice-question { margin: 0; gap: 14px; }
+.practice-question [hidden] { display: none; }
+.practice-exhibit { width: 100%; }
+.practice-question textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--workspace-line-strong); border-radius: 10px; font-size: 16px; line-height: 1.55; resize: vertical; field-sizing: content; max-height: 240px; color: var(--workspace-ink); background: var(--workspace-canvas); outline: none; }
+.practice-question textarea:focus { border-color: var(--workspace-accent); }
+.practice-question textarea:read-only { color: var(--workspace-secondary); background: transparent; }
+.practice-result { display: grid; gap: 8px; width: 100%; font-size: 15px; line-height: 1.6; }
+.practice-result h3 { font-size: 15px; font-weight: 600; color: var(--workspace-ink); }
+.practice-result.is-right h3 { color: var(--good); }
+.practice-result.is-wrong h3 { color: var(--again); }
+.ws-dialog .practice-result > p { margin: 0; font-size: 14px; line-height: 1.6; color: var(--workspace-secondary); }
+.practice-answer { overflow-wrap: anywhere; }
+.practice-answer > span:first-child { display: block; font-size: 12px; color: var(--workspace-muted); }
+.practice-why { font-size: 14px; color: var(--workspace-secondary); overflow-wrap: anywhere; }
+.practice-reread { width: 100%; padding: 12px 14px; border-radius: 10px; background: var(--workspace-raised); }
+.practice-reread h3 { font-size: 13px; font-weight: 600; }
+.practice-reread h3 span { font-weight: 400; color: var(--workspace-muted); }
+.practice-reread > div { max-height: 220px; margin: 6px 0 8px; overflow-y: auto; font-size: 14px; line-height: 1.6; }
+.practice-reread > button { display: inline-flex; align-items: center; gap: 3px; font-size: 13px; color: var(--workspace-muted); }
+.practice-reread > button:hover { color: var(--workspace-ink); }
+.practice-actions { justify-content: flex-end; }
+.practice-done { align-items: stretch; text-align: left; }
+.practice-by-note { display: grid; font-size: 14px; }
+.practice-by-note li { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 7px 0; border-top: 1px solid var(--workspace-line); }
+.practice-by-note button { min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.practice-by-note button:hover { text-decoration: underline; text-underline-offset: 2px; }
+.practice-by-note span { flex: none; color: var(--workspace-muted); }
+.practice-missed h3 { padding-bottom: 6px; font-size: 13px; font-weight: 500; color: var(--workspace-muted); }
+.practice-missed ul { display: grid; gap: 8px; padding-left: 18px; list-style: disc; font-size: 14px; line-height: 1.5; }
+@media (max-width: 640px) {
+  .practice-session .review-actions { flex-wrap: wrap; }
+  .practice-actions .ws-button { flex: 1; min-height: 44px; }
+  .practice-kinds button { min-height: 40px; }
+}

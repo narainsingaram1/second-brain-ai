@@ -26,7 +26,8 @@ export function cleanFileTitle(value: unknown): string {
   return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, MAX_FILE_TITLE) : "";
 }
 export function checkFileContent(content: string): string {
-  if (storedBytes(content) > MAX_FILE_BYTES) throw new Error("That file is too long to save. Split it into two files.");
+  const size = storedBytes(content);
+  if (size > MAX_FILE_BYTES) throw new Error(`That file is too long to save (${Math.ceil(size / 1000)} KB; the most is ${MAX_FILE_BYTES / 1000} KB). Split it into two files.`);
   return content;
 }
 

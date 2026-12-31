@@ -31,7 +31,8 @@ import {
   splitInlineMathAndCode,
 } from "../utils/math";
 import { MarkdownView } from "./MarkdownView";
-import { ChartFigure } from "./studio/DocumentView";
+import { ViewCard } from "./view/ViewCard";
+import { fromDocumentChart } from "../utils/viewChart";
 import { MermaidDiagram } from "./academic/StudyDiagram";
 import { parseChart } from "../utils/chartSpec";
 import "../studio.css";
@@ -47,7 +48,7 @@ import type { CardChange } from "../services/irisCards";
 /** How interactive cards in a reply reach the conversation. */
 export interface CardHandlers {
   busy: boolean;
-  addTasks: (messageId: string, block: number, spec: Extract<IrisUiSpec, { type: "checklist" }>, indexes: number[]) => Promise<void>;
+  addTasks: (messageId: string, block: number, spec: Extract<IrisUiSpec, { type: "checklist" }>, indexes: number[], path?: string) => Promise<void>;
   setState: (messageId: string, block: number, next: IrisCardState) => void;
   change: (changes: CardChange[]) => Promise<void>;
 }
@@ -165,6 +166,13 @@ function MessageEditor({ initial, canBranch, onCancel, onSubmit }: { initial: st
   </form>;
 }
 
+const NO_CARD_STATE = {}, NO_ACTIONS = { interactive: false };
+/** A ```chart block in a reply, drawn like the charts in cards. */
+const ChartFence = React.memo(function ChartFence({ code }: { code: string }) {
+  const view = useMemo(() => ({ type: "view" as const, vars: [], blocks: [{ t: "chart" as const, chart: fromDocumentChart(parseChart(code)!) }] }), [code]);
+  return <ViewCard view={view} saved={NO_CARD_STATE} actions={NO_ACTIONS} card={() => null} />;
+});
+
 export interface ConversationMessageProps {
   cards?: CardHandlers;
   actions?: MessageActions;
@@ -241,7 +249,7 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
   const cardsSetState = cards?.setState;
   const cardsChange = cards?.change;
   const renderFence = useCallback((language: string, code: string, complete: boolean, block: number) => {
-    if (language === "chart") { const chart = complete ? parseChart(code) : null; return chart ? <ChartFigure chart={chart} /> : complete ? undefined : null; }
+    if (language === "chart") { const chart = complete ? parseChart(code) : null; return chart ? <ChartFence code={code} /> : complete ? undefined : null; }
     if (language === "mermaid" && complete) return <MermaidDiagram code={code} />;
     if (language !== IRIS_UI_FENCE) return undefined;
     return (
@@ -253,7 +261,7 @@ export const ConversationMessage = React.memo(function ConversationMessage({ mes
         actions={{
           interactive: !streaming && !cardsBusy,
           onReply: onFollowUp,
-          onAddTasks: cardsAddTasks ? (spec, indexes) => cardsAddTasks(message.id, block, spec, indexes) : undefined,
+          onAddTasks: cardsAddTasks ? (spec, indexes, path) => cardsAddTasks(message.id, block, spec, indexes, path) : undefined,
           onChange: cardsSetState ? next => cardsSetState(message.id, block, next) : undefined,
           onChangeRecords: cardsChange,
           onOpenRecord: (type, id, title) => setSelected({ type, id, title }),
