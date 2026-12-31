@@ -563,7 +563,7 @@
 /* Pages' own width rules are repeated for panes at build time (scripts/postcss-pane-queries.mjs); these are extras. */
 @container pane (max-width: 767px) {
   /* The app header and pane bar sit above the pane, so the note list is that much shorter than the window. */
-  .nx.is-reading > .nx-side.is-open { height: calc(100dvh - 96px); }
+  .nx > .nx-side.is-open { height: calc(100dvh - 96px); }
 }
 
 @container pane (max-width: 820px) {
@@ -636,26 +636,7 @@
     padding: 6px 2px;
     align-items: center;
   }
-  .nx-cards {
-    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  }
-  .nx-folders {
-    grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  }
-  .nx-row-tag,
-  .nx-row-words {
-    display: none;
-  }
-  .nx-head h1 {
-    font-size: 22px;
-  }
-  .nx-head-divider {
-    display: none;
-  }
   .note-bar-btn.has-label span {
-    display: none;
-  }
-  .note-mode-switch button span {
     display: none;
   }
   .note-toolbar {

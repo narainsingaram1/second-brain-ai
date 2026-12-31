@@ -1,21 +1,21 @@
 import React, { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
-  ArrowUpRight, ChevronDown, ChevronRight, Columns2, Copy, FileText, Files, Folder, FolderInput, FolderPlus, Home, LayoutGrid,
-  Link2, List as ListIcon, Mic, Network, Palette, PanelLeft, Pencil, Pin, PinOff, Plus, Search, Target, Trash2, X,
+  ArrowUpRight, ChevronRight, Columns2, Copy, FileText, Files, Folder, FolderInput, FolderPlus, Inbox, LayoutGrid,
+  List as ListIcon, Mic, Network, Palette, PanelLeft, Pencil, Pin, PinOff, Plus, Search, SlidersHorizontal, Target, Trash2, X,
 } from "lucide-react";
 import type { BrainState, KnowledgeItem, NoteFolder, Workspace } from "../types";
 import { NoteEditor } from "./NoteEditor";
 import { useLectureRecorder } from "../hooks/useLectureRecorder";
 import { FolderModal } from "./FolderModal";
 import { FolderTree, RenameInput, WorkspaceGlyph, type DropBinding } from "./notes/FolderTree";
-import { Menu, MenuDivider, MenuItem, MoveToList, byName } from "./notes/Menu";
+import { Menu, MenuDivider, MenuItem, MenuLabel, MoveToList, byName } from "./notes/Menu";
 import { folderMoveBlocked, folderPath, subtreeIds } from "../utils/noteFolders";
-import { groupByDay, markNoteOpened, openedNotes, recentNotes, subscribeOpened, type RecentNote } from "../utils/recentNotes";
+import { groupByDay, markNoteOpened, openedNotes, recentNotes, subscribeOpened } from "../utils/recentNotes";
 import { openPractice, type PracticeScope } from "../utils/practice";
 import "../notes.css";
 import { stripNoteImages } from "../utils/noteImages";
 import { stripNoteFormatting } from "../utils/noteFormat";
-import { extractNoteLinks, type UnlinkedMentionHit } from "../utils/noteLinks";
+import type { UnlinkedMentionHit } from "../utils/noteLinks";
 import { PageLoading } from "./AppSkeleton";
 
 const NoteMap = lazy(() => import("./notes/NoteMap").then(module => ({ default: module.NoteMap })));
@@ -58,14 +58,21 @@ interface NotesWorkspaceProps {
   onOpenNoteInSplit?: (noteId: string, folderId?: string | null) => void;
 }
 
-type View = { kind: "folder"; id: string | null } | { kind: "recent" } | { kind: "all" } | { kind: "pinned" } | { kind: "map" };
-type Sort = "updated" | "created" | "title";
+/** The top folder (the scope's own, or none) lists every note; "unfiled" is the ones not in any folder there. */
+type View = { kind: "folder"; id: string | null } | { kind: "unfiled" } | { kind: "pinned" } | { kind: "map" };
+type Sort = "recent" | "updated" | "created" | "title";
+const SORTS: { id: Sort; label: string }[] = [
+  { id: "recent", label: "Last opened or edited" },
+  { id: "updated", label: "Last edited" },
+  { id: "created", label: "Date created" },
+  { id: "title", label: "Title" },
+];
 type DragItem = { kind: "note" | "folder"; id: string };
 interface Toast { message: string; undo?: () => void }
 
 const ROOT_KEY = "__root__";
-const SIDE_RECENT = 5;
-const HOME_RECENT = 6;
+/** How many notes a page lists before "Show more". */
+const PAGE_SIZE = 60;
 /** Changing folders remounts this page, so the sidebar's scroll position is kept here. */
 const sideScroll = new Map<string, number>();
 const store = {
@@ -76,10 +83,10 @@ const store = {
 };
 
 const titleOf = (n: KnowledgeItem) => n.title || n.subject || "Untitled";
-const plainCache = new WeakMap<KnowledgeItem, { content?: string; summary?: string; title?: string; text: string; words: number }>();
-const plainInfo = (n: KnowledgeItem) => {
+const plainCache = new WeakMap<KnowledgeItem, { content?: string; summary?: string; title?: string; text: string }>();
+const plainText = (n: KnowledgeItem) => {
   const cached = plainCache.get(n);
-  if (cached && cached.content === n.content && cached.summary === n.summary && cached.title === titleOf(n)) return cached;
+  if (cached && cached.content === n.content && cached.summary === n.summary && cached.title === titleOf(n)) return cached.text;
   const text = stripNoteFormatting(stripNoteImages(n.content || (n.summary && n.summary !== titleOf(n) ? n.summary : "")))
     .replace(/@\[([^\]\n]+)\]\(synapse:\/\/[a-z]+\/[^\s)]+\)/g, "$1")
     .replace(/\[\[(?:[a-z]+:[^|\]]+\|)?([^\]|]+)(?:\|([^\]]+))?\]\]/g, (_, a, b) => (b || a))
@@ -87,12 +94,9 @@ const plainInfo = (n: KnowledgeItem) => {
     .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'")
     .replace(/^\s*(#{1,6}|>|[-*+]\s\[[ x]\]|[-*+]|\d+\.)\s+/gm, "").replace(/(\*\*|__|`{1,3}|~~)/g, "")
     .replace(/[ \t]+/g, " ").replace(/\n{2,}/g, "\n").trim();
-  const words = text ? text.split(/\s+/).filter(Boolean).length : 0;
-  const entry = { content: n.content, summary: n.summary, title: titleOf(n), text, words };
-  plainCache.set(n, entry);
-  return entry;
+  plainCache.set(n, { content: n.content, summary: n.summary, title: titleOf(n), text });
+  return text;
 };
-const plainText = (n: KnowledgeItem) => plainInfo(n).text;
 /** Preview text without a first line that only repeats the title. */
 const previewText = (n: KnowledgeItem) => {
   const text = plainText(n);
@@ -131,9 +135,13 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   const [query, setQuery] = useState("");
   const [activeTag, setActiveTag] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const [layout, setLayout] = useState<"grid" | "list">(() => store.get(`${prefix}layout`, "grid"));
-  const [sort, setSort] = useState<Sort>(() => store.get(`${prefix}sort`, "updated"));
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(store.get<string[]>("expanded", [])));
+  const pageSearchRef = useRef<HTMLInputElement>(null);
+  const [shown, setShown] = useState(PAGE_SIZE);
+  const [layout, setLayout] = useState<"grid" | "list">(() => store.get(`${prefix}noteLayout`, "list"));
+  const [sort, setSort] = useState<Sort>(() => store.get(`${prefix}noteSort`, "recent"));
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(store.get<string[]>("openFolders", [])));
+  // Folders opened only to show where you are; they close again when you move on.
+  const [revealed, setRevealed] = useState<Set<string>>(() => new Set());
   const [sideOpen, setSideOpen] = useState(false);
   // Wide screens: the folder sidebar can be hidden to give notes the full width.
   const [sideCollapsed, setSideCollapsed] = useState<boolean>(() => inSplitPane ? true : store.get(`${prefix}sideCollapsed`, false));
@@ -151,9 +159,9 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   const foldersRef = useRef(folders); foldersRef.current = folders;
   const toastTimer = useRef<number | undefined>(undefined);
 
-  useEffect(() => store.set(`${prefix}layout`, layout), [layout, prefix]);
-  useEffect(() => store.set(`${prefix}sort`, sort), [sort, prefix]);
-  useEffect(() => store.set("expanded", [...expanded]), [expanded]);
+  useEffect(() => store.set(`${prefix}noteLayout`, layout), [layout, prefix]);
+  useEffect(() => store.set(`${prefix}noteSort`, sort), [sort, prefix]);
+  useEffect(() => store.set("openFolders", [...expanded]), [expanded]);
   useEffect(() => { if (!inSplitPane) store.set(`${prefix}sideCollapsed`, sideCollapsed); }, [sideCollapsed, prefix, inSplitPane]);
   /** Too narrow for a docked sidebar (it opens over or above the page instead). */
   const isNarrow = () => inSplitPane
@@ -173,13 +181,13 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
       e.preventDefault();
-      if (isNarrow()) setSideOpen(true);
-      else setSideCollapsed(false);
-      requestAnimationFrame(() => searchInputRef.current?.focus());
+      // Whichever search field is on screen: the sidebar's, or the page's when the sidebar is hidden.
+      const field = [searchInputRef.current, pageSearchRef.current].find(input => input?.offsetParent && getComputedStyle(input).visibility !== "hidden");
+      field?.focus();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedNote, isFocused, inSplitPane]);
+  }, [selectedNote, isFocused]);
 
   useEffect(() => {
     if (!initialSelectedNote) return;
@@ -218,13 +226,13 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
 
   const sideRef = useRef<HTMLElement>(null);
   useLayoutEffect(() => { if (sideRef.current) sideRef.current.scrollTop = sideScroll.get(sidebarDomId) || 0; }, [sidebarDomId]);
-  // On narrow screens the sidebar covers an open note; Escape closes it.
+  // On narrow screens the sidebar covers the page; Escape closes it.
   useEffect(() => {
-    if (!sideOpen || !openNoteId) return;
+    if (!sideOpen) return;
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSideOpen(false); };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [sideOpen, openNoteId]);
+  }, [sideOpen]);
 
   // ---- Scope ------------------------------------------------------------------------------------
   const folderIds = useMemo(() => new Set(folders.map(f => f.id)), [folders]);
@@ -244,7 +252,8 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     [items, inScope, folderIds],
   );
 
-  const recent = useMemo(() => recentNotes(scopeNotes, opened), [scopeNotes, opened]);
+  /** When each note was last opened or edited. */
+  const recentAt = useMemo(() => new Map(recentNotes(scopeNotes, opened, Infinity).map(r => [r.note.id, r.at])), [scopeNotes, opened]);
   const notesByFolder = useMemo(() => {
     const map = new Map<string, KnowledgeItem[]>();
     for (const n of items) if (n.folderId) map.set(n.folderId, [...(map.get(n.folderId) || []), n]);
@@ -269,8 +278,8 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   const currentId = view.kind === "folder" ? view.id : null;
   const currentFolder = currentId ? folders.find(f => f.id === currentId) : undefined;
   const workspaceOf = (f?: NoteFolder) => (f?.workspaceId ? workspaces.find(w => w.id === f.workspaceId) : undefined);
-  /** What a location is called on screen. */
-  const placeOf = (id: string | null) => (id === scopeRoot ? "Home" : folders.find(f => f.id === id)?.name || "Home");
+  /** What a folder is called on screen when something moves there. */
+  const placeOf = (id: string | null) => (id === scopeRoot ? "the top level" : folders.find(f => f.id === id)?.name || "the top level");
   const nameOf = (id: string | null) => (id ? folders.find(f => f.id === id)?.name || "folder" : "Notes");
 
   // If the open folder disappears (deleted elsewhere), fall back to the scope's top.
@@ -278,20 +287,16 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     if (view.kind === "folder" && view.id && !folderIds.has(view.id)) setView({ kind: "folder", id: scopeRoot });
   }, [view, folderIds, scopeRoot]);
 
-  // Keep the open folder visible in the tree.
-  useEffect(() => {
-    if (!currentId) return;
-    const ancestors = folderPath(folders, currentId).slice(0, -1).map(f => f.id);
-    if (ancestors.some(id => !expanded.has(id))) setExpanded(prev => new Set([...prev, ...ancestors]));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentId]);
-
-  // Opening a note reveals it in the tree.
+  // Show where you are in the tree: the folders above the open folder, or down to the open note.
   const openNoteFolder = openNoteId ? items.find(n => n.id === openNoteId)?.folderId || null : null;
   useEffect(() => {
-    if (openNoteFolder) setExpanded(prev => new Set([...prev, ...folderPath(folders, openNoteFolder).map(f => f.id)]));
+    const path = openNoteId
+      ? folderPath(folders, openNoteFolder)
+      : currentId ? folderPath(folders, currentId).slice(0, -1) : [];
+    setRevealed(new Set(path.map(f => f.id)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openNoteId, openNoteFolder]);
+  }, [currentId, openNoteId, openNoteFolder]);
+  const treeExpanded = useMemo(() => new Set([...expanded, ...revealed]), [expanded, revealed]);
 
   const crumbs = useMemo(() => {
     if (!currentId) return [];
@@ -312,13 +317,13 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     const q = query.trim().toLowerCase();
     let list: KnowledgeItem[];
     if (q) list = scopeNotes.filter(n => `${titleOf(n)}\n${plainText(n)}\n${(n.tags || []).join(" ")}`.toLowerCase().includes(q));
-    else if (view.kind === "recent") list = recent.map(r => r.note);
-    else if (view.kind === "all") list = scopeNotes;
+    else if (view.kind === "folder" && currentId === scopeRoot) list = scopeNotes;
+    else if (view.kind === "unfiled") list = items.filter(n => folderOfNote(n) === scopeRoot);
     else if (view.kind === "pinned") list = scopeNotes.filter(n => n.pinned);
     else list = items.filter(n => folderOfNote(n) === currentId);
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, scopeNotes, recent, view, currentId, query, folderIds]);
+  }, [items, scopeNotes, view, currentId, scopeRoot, query, folderIds]);
 
   const availableTags = useMemo(() => {
     const map = new Map<string, number>();
@@ -336,18 +341,35 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     if (activeTag && !availableTags.some(([t]) => t === activeTag)) setActiveTag(null);
   }, [activeTag, availableTags]);
 
+  /** The date a note is sorted by, and shows. */
+  const dateOf = (n: KnowledgeItem) => (sort === "recent" ? recentAt.get(n.id) || 0
+    : Date.parse((sort === "created" ? n.createdAt : n.updatedAt || n.createdAt) || "") || 0);
   const notes = useMemo(() => {
     const filtered = activeTag ? baseNotes.filter(n => (n.tags || []).some(t => t.trim() === activeTag)) : baseNotes;
-    if (view.kind === "recent" && !query) return filtered;
-    const key = (n: KnowledgeItem) => (sort === "created" ? n.createdAt || "" : n.updatedAt || n.createdAt || "");
     return [...filtered].sort((a, b) => {
       if (view.kind !== "pinned" && !!a.pinned !== !!b.pinned) return a.pinned ? -1 : 1;
       if (sort === "title") return titleOf(a).localeCompare(titleOf(b), undefined, { numeric: true, sensitivity: "base" });
-      return key(b).localeCompare(key(a));
+      return dateOf(b) - dateOf(a);
     });
-  }, [baseNotes, activeTag, view.kind, sort, query]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseNotes, activeTag, view.kind, sort, recentAt]);
+  useEffect(() => setShown(PAGE_SIZE), [view, query, activeTag, sort]);
+
+  /** The listed notes under headings: pinned first, then by day (or one run of notes when sorted by title). */
+  const noteGroups = useMemo(() => {
+    const visible = notes.slice(0, shown);
+    if (query || view.kind === "pinned") return visible.length ? [{ label: "Notes", items: visible }] : [];
+    const pinned = visible.filter(n => n.pinned);
+    const rest = visible.filter(n => !n.pinned);
+    const groups = pinned.length ? [{ label: "Pinned", items: pinned }] : [];
+    if (sort === "title") return rest.length ? [...groups, { label: "Notes", items: rest }] : groups;
+    return [...groups, ...groupByDay(rest.map(note => ({ note, at: dateOf(note), action: "Edited" as const }))).map(g => ({ label: g.label, items: g.items.map(r => r.note) }))];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notes, shown, query, view.kind, sort, recentAt]);
 
   const pinnedCount = useMemo(() => scopeNotes.filter(n => n.pinned).length, [scopeNotes]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const unfiledCount = useMemo(() => items.filter(n => folderOfNote(n) === scopeRoot).length, [items, folderIds, scopeRoot]);
 
   // ---- Actions ----------------------------------------------------------------------------------
   const showToast = (message: string, undo?: () => void) => {
@@ -364,8 +386,11 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     if (next.kind === "folder") onFolderChange?.(next.id);
     if (next.kind !== "map") onMapLeft?.();
   };
-  const toggle = (id: string, open?: boolean) =>
-    setExpanded(prev => { const s = new Set(prev); (open ?? !s.has(id)) ? s.add(id) : s.delete(id); return s; });
+  const toggle = (id: string, open?: boolean) => {
+    const next = open ?? !treeExpanded.has(id);
+    setExpanded(prev => { const s = new Set(prev); next ? s.add(id) : s.delete(id); return s; });
+    if (!next) setRevealed(prev => { const s = new Set(prev); s.delete(id); return s; });
+  };
 
   const createNote = () => {
     const now = new Date().toISOString();
@@ -419,7 +444,10 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     const parent = folders.find(f => f.id === parentId);
     const folder: NoteFolder = { id: `folder-${Date.now()}`, name, parentId, color: parent?.workspaceId ? "slate" : parent?.color || "slate", createdAt: now, updatedAt: now };
     onSaveFolder(folder);
-    if (parentId) toggle(parentId, true);
+    if (parentId && parentId !== scopeRoot) toggle(parentId, true);
+    // Name it where it can be seen: in the sidebar's tree, or on the page when the sidebar is hidden.
+    if (isNarrow() ? sideOpen : !sideCollapsed) { setQuery(""); setRenamingId(folder.id, "tree"); return; }
+    if (selectedNote) selectNote(null);
     setView({ kind: "folder", id: parentId });
     setQuery("");
     setRenamingId(folder.id);
@@ -464,7 +492,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
 
   const move = (item: DragItem, target: string | null) => {
     if (!canMove(item, target)) return;
-    const where = placeOf(target);
+    const where = item.kind === "note" && target === scopeRoot ? "Unfiled" : placeOf(target);
     if (item.kind === "note") {
       const n = items.find(x => x.id === item.id)!;
       const from = n.folderId || null;
@@ -517,28 +545,10 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   });
 
   const moveMenu = (item: DragItem, current: string | null, close: () => void, back: () => void) => (
-    <MoveToList folders={scopeFolders} rootId={scopeRoot} rootLabel={scoped ? rootFolder?.name || "Workspace" : "Home (no folder)"}
+    <MoveToList folders={scopeFolders} rootId={scopeRoot} rootLabel={item.kind === "note" ? "No folder" : "Top level"}
       currentId={current} blocked={target => !canMove(item, target)} onBack={back}
       onPick={target => { close(); move(item, target); }} />
   );
-
-  // Outgoing + incoming link count per note, so connected notes show a quiet link counter
-  const linkedNotes = brainState?.knowledgeItems;
-  const linkCounts = useMemo(() => {
-    // Only note destinations affect these counts.
-    const linkState = linkedNotes ? { knowledgeItems: linkedNotes } : undefined;
-    const map = new Map<string, number>();
-    for (const n of items) {
-      const links = extractNoteLinks(n, linkState);
-      if (links.length) map.set(n.id, (map.get(n.id) || 0) + links.length);
-      for (const link of links) {
-        if (link.type === "knowledge" && link.id && link.id !== n.id) {
-          map.set(link.id, (map.get(link.id) || 0) + 1);
-        }
-      }
-    }
-    return map;
-  }, [items, linkedNotes]);
 
   const openNoteById = (id: string) => {
     const found = itemsRef.current.find(n => n.id === id);
@@ -613,8 +623,13 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
     if (!f) return null;
     return <span className="nx-chip"><span className={`nx-dot nx-c-${f.color || "slate"}`} />{f.name}</span>;
   };
-  const showLocation = view.kind !== "folder" || !!query;
-  const recentTime = (r: RecentNote) => `${r.action} ${when(new Date(r.at).toISOString()).replace("Yesterday", "yesterday")}`;
+  /** Inside a folder every note is from it, so only the wider lists say which. */
+  const showLocation = view.kind === "pinned" || !!query || (view.kind === "folder" && currentId === scopeRoot);
+  const dateLabel = (n: KnowledgeItem) => { const at = dateOf(n); return at ? when(new Date(at).toISOString()) : ""; };
+  const recordingMark = (n: KnowledgeItem) => {
+    const live = recordingNotes.has(n.id);
+    return (live || n.transcript) && <Mic size={13} className={`nx-mark ${live ? "is-rec" : ""}`} aria-label={live ? "Recording" : "Has a transcript"} />;
+  };
 
   const folderTile = (f: NoteFolder) => {
     const ws = workspaceOf(f);
@@ -625,78 +640,46 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
         {...drop(f.id)} {...(f.workspaceId ? {} : dragSource("folder", f.id))}
         onClick={() => renamingId !== f.id && go({ kind: "folder", id: f.id })}
         onKeyDown={e => { if (e.key === "Enter" && renamingId !== f.id) go({ kind: "folder", id: f.id }); }}>
-        <span className={`nx-folder-icon nx-c-${f.color || "slate"}`}>{ws ? <WorkspaceGlyph workspace={ws} size={18} /> : <Folder size={18} />}</span>
+        <span className={`nx-folder-icon nx-c-${f.color || "slate"}`}>{ws ? <WorkspaceGlyph workspace={ws} size={16} /> : <Folder size={16} />}</span>
         <div className="nx-folder-text">
           {renaming?.id === f.id && renaming.where === "grid"
             ? <RenameInput initial={f.name} onDone={name => renameFolder(f.id, name)} className="nx-rename nx-rename-tile" />
             : <strong title={f.name}>{f.name}</strong>}
-          <span>{[plural(n, "note"), subs ? plural(subs, "folder") : ""].filter(Boolean).join(" · ")}</span>
+          <span>{n || (subs ? plural(subs, "folder") : "Empty")}</span>
         </div>
         {folderMenu(f)}
       </div>
     );
   };
 
-  const noteCard = (n: KnowledgeItem, time = when(n.updatedAt || n.createdAt), located = showLocation) => {
+  const noteCard = (n: KnowledgeItem) => {
     const text = previewText(n);
     return (
       <article key={n.id} className={`nx-card ${drag?.id === n.id ? "is-dragging" : ""}`} tabIndex={0} {...dragSource("note", n.id)}
-        onClick={() => selectNote(n)} onKeyDown={e => { if (e.key === "Enter") selectNote(n); }}>
+        onClick={() => selectNote(n)} onKeyDown={e => { if (e.key === "Enter" && e.target === e.currentTarget) selectNote(n); }}>
         <div className="nx-card-top">
           <h3>{titleOf(n)}</h3>
-          {n.pinned && <Pin size={13} className="nx-pin" aria-label="Pinned" />}
+          {recordingMark(n)}
           {noteMenu(n)}
         </div>
-        <p className={text ? "" : "is-empty"}>{text || "Empty note"}</p>
-        <footer>
-          {located && folderChip(n)}
-          {(n.tags || []).slice(0, 2).map(t => <span key={t} className="nx-tag">#{t}</span>)}
-          {(linkCounts.get(n.id) || 0) > 0 && (
-            <span className="nx-card-links" title={`${linkCounts.get(n.id)} connections`}>
-              <Link2 size={11} />
-              {linkCounts.get(n.id)}
-            </span>
-          )}
-          {(n.transcript || recordingNotes.has(n.id)) && <Mic size={12} className="nx-pin" aria-label={recordingNotes.has(n.id) ? "Recording" : "Has a transcript"} />}
-          <time>{time}</time>
-        </footer>
+        <p>{text || "Empty note"}</p>
+        <footer>{showLocation && folderChip(n)}<time>{dateLabel(n)}</time></footer>
       </article>
     );
   };
 
-  const noteRow = (n: KnowledgeItem, time = when(n.updatedAt || n.createdAt), located = showLocation) => {
-    const { words } = plainInfo(n);
-    const text = previewText(n);
-    const linksCount = linkCounts.get(n.id) || 0;
-    const isRec = recordingNotes.has(n.id);
-    return (
-      <div key={n.id} className={`nx-row ${drag?.id === n.id ? "is-dragging" : ""}`} role="button" tabIndex={0} {...dragSource("note", n.id)}
-        onClick={() => selectNote(n)} onKeyDown={e => { if (e.key === "Enter") selectNote(n); }}>
-        <FileText size={15} className="nx-row-icon" />
-        <div className="nx-row-main">
-          <strong>
-            <span className="nx-row-title">{titleOf(n)}</span>
-            {n.pinned && <Pin size={11} className="nx-pin" aria-label="Pinned" />}
-            {(n.transcript || isRec) && <Mic size={11} className={`nx-pin ${isRec ? "is-rec" : ""}`} aria-label={isRec ? "Recording" : "Has a transcript"} />}
-          </strong>
-          <span>{text.split("\n")[0] || "Empty note"}</span>
-        </div>
-        <div className="nx-row-meta">
-          {located && folderChip(n)}
-          {(n.tags || []).slice(0, 2).map(t => <span key={t} className="nx-tag nx-row-tag">#{t}</span>)}
-          {linksCount > 0 && (
-            <span className="nx-card-links" title={`${linksCount} connections`}>
-              <Link2 size={11} />
-              {linksCount}
-            </span>
-          )}
-          <span className="nx-row-words">{plural(words, "word")}</span>
-          <time>{time}</time>
-        </div>
-        {noteMenu(n)}
+  const noteRow = (n: KnowledgeItem) => (
+    <div key={n.id} className={`nx-row ${drag?.id === n.id ? "is-dragging" : ""}`} role="button" tabIndex={0} {...dragSource("note", n.id)}
+      onClick={() => selectNote(n)} onKeyDown={e => { if (e.key === "Enter" && e.target === e.currentTarget) selectNote(n); }}>
+      <div className="nx-row-main">
+        <strong><span className="nx-row-title">{titleOf(n)}</span>{recordingMark(n)}</strong>
+        <p>{previewText(n).split("\n").filter(Boolean).slice(0, 3).join(" · ") || "Empty note"}</p>
       </div>
-    );
-  };
+      {showLocation && folderChip(n)}
+      <time>{dateLabel(n)}</time>
+      {noteMenu(n)}
+    </div>
+  );
 
   const folderName = (n: KnowledgeItem) => folderById.get(folderOfNote(n) || "")?.name;
   const sideNote = (n: KnowledgeItem, detail?: string) => (
@@ -709,54 +692,55 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
   const listing = !selectedNote && !query;
 
   const treeProps = {
-    folders: scopeFolders, activeId: selectedNote ? null : currentId, activeNoteId: openNoteId, expanded, counts, notesByFolder, onOpenNote: selectNote, workspaces, renamingId: renaming?.where === "tree" ? renaming.id : null,
+    folders: scopeFolders, activeId: selectedNote ? null : currentId, activeNoteId: openNoteId, expanded: treeExpanded, counts, notesByFolder, onOpenNote: selectNote, workspaces, renamingId: renaming?.where === "tree" ? renaming.id : null,
     onToggle: toggle, onOpen: (id: string) => go({ kind: "folder", id }), onNewSubfolder: createFolder,
     onRenameStart: (id: string) => setRenamingId(id, "tree"), onRenameDone: renameFolder, drop, drag: dragSource,
   };
-  const workspaceFolders = scoped ? [] : folders.filter(f => f.workspaceId && !f.parentId);
 
   // ---- Heading text ------------------------------------------------------------------------------
   const currentWs = workspaceOf(currentFolder);
   const atScopeRoot = view.kind === "folder" && currentId === scopeRoot;
-  const isHome = atScopeRoot && !query;
-  const folderCount = scopeFolders.length - (scoped ? 1 : 0);
-  const title = query ? "Search" : view.kind === "map" ? "Map" : view.kind === "all" ? "All notes" : view.kind === "pinned" ? "Pinned" : view.kind === "recent" ? "Recent" : atScopeRoot ? "Home" : currentFolder?.name || "Home";
+  const title = query ? "Search" : view.kind === "map" ? "Map" : view.kind === "pinned" ? "Pinned" : view.kind === "unfiled" ? "Unfiled" : atScopeRoot ? "All notes" : currentFolder?.name || "All notes";
   const subtitle = query
-    ? `${plural(notes.length, "note")}${matchingFolders.length ? ` and ${plural(matchingFolders.length, "folder")}` : ""} match “${query.trim()}”`
-    : view.kind === "map"
-      ? "Your folders, and how the notes in them connect"
-      : isHome
-      ? [plural(scopeNotes.length, "note"), folderCount ? plural(folderCount, "folder") : ""].filter(Boolean).join(" in ")
-      : view.kind === "recent"
-      ? "Notes you opened or edited lately"
-      : view.kind === "folder"
-      ? [subfolders.length ? plural(subfolders.length, "folder") : "", plural(notes.length, "note")].filter(Boolean).join(" · ")
+    ? `${plural(notes.length, "note")}${matchingFolders.length ? ` and ${plural(matchingFolders.length, "folder")}` : ""} ${notes.length + matchingFolders.length === 1 ? "matches" : "match"} “${query.trim()}”`
+    : view.kind === "map" ? "Your folders, and how the notes in them connect"
+    : view.kind === "folder" && currentId && !atScopeRoot
+      // Counts what's in its subfolders too, like the number beside it in the sidebar.
+      ? [plural(counts.get(currentId) || 0, "note"), subfolders.length ? plural(subfolders.length, "folder") : ""].filter(Boolean).join(" · ")
       : plural(notes.length, "note");
 
-  /** Practice covers what is on the page: these results, this folder, or what the last week added. */
-  const practiceScope = (): PracticeScope => query || activeTag || view.kind === "pinned" ? { kind: "notes", ids: notes.map(n => n.id), title: query ? `Notes matching “${query.trim()}”` : activeTag ? `#${activeTag}` : "Pinned" }
-    : view.kind === "folder" && currentId ? { kind: "folder", id: currentId } : scopeRoot ? { kind: "folder", id: scopeRoot } : { kind: view.kind === "all" ? "all" : "week" };
-  const showHomeRecent = isHome && !activeTag && recent.length > 0;
-  const empty = !showHomeRecent && !notes.length && !subfolders.length && !matchingFolders.length;
+  /** Practice covers what is on the page: these results, or this folder. */
+  const practiceScope = (): PracticeScope => query || activeTag || view.kind === "pinned" || view.kind === "unfiled"
+    ? { kind: "notes", ids: notes.map(n => n.id), title: query ? `Notes matching “${query.trim()}”` : activeTag ? `#${activeTag}` : title }
+    : currentId || scopeRoot ? { kind: "folder", id: (currentId || scopeRoot)! } : { kind: "all" };
+  const pageFolders = query ? matchingFolders : subfolders;
+  const empty = !notes.length && !pageFolders.length;
+  /** The folder this page is, when it can be renamed, moved or deleted. */
+  const editableFolder = !query && view.kind === "folder" && !atScopeRoot && currentFolder && !currentFolder.workspaceId ? currentFolder : undefined;
+
+  const searchField = (ref: React.RefObject<HTMLInputElement | null>, className = "") => (
+    <label className={`nx-search ${className}`}>
+      <Search size={15} aria-hidden="true" />
+      <input
+        ref={ref}
+        type="search"
+        aria-label="Search notes"
+        placeholder="Search notes"
+        value={query}
+        onChange={e => setQuery(e.target.value)}
+        onKeyDown={e => { if (e.key === "Escape" && query) { e.stopPropagation(); setQuery(""); } }}
+      />
+      {query
+        ? <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X size={13} /></button>
+        : !selectedNote && <kbd className="nx-search-kbd" aria-hidden="true">/</kbd>}
+    </label>
+  );
 
   return (
     <div ref={rootRef} className={`nx ${scoped ? "nx-scoped" : ""} ${drag ? "is-dragging" : ""} ${sideCollapsed ? "is-side-collapsed" : ""} ${selectedNote ? "is-reading" : ""}`}>
-      {selectedNote && sideOpen && <button type="button" className="nx-scrim" aria-label="Close sidebar" onClick={() => setSideOpen(false)} />}
+      {sideOpen && <button type="button" className="nx-scrim" aria-label="Close sidebar" onClick={() => setSideOpen(false)} />}
       <aside ref={sideRef} onScroll={e => sideScroll.set(sidebarDomId, e.currentTarget.scrollTop)} className={`nx-side ${sideOpen ? "is-open" : ""}`} aria-label="Notes navigation" id={sidebarDomId}>
-        <label className="nx-search">
-          <Search size={14} />
-          <input
-            ref={searchInputRef}
-            type="search"
-            placeholder={scoped ? "Search these notes" : "Search notes"}
-            value={query}
-            onChange={e => setQuery(e.target.value)}
-            onKeyDown={e => { if (e.key === "Escape" && query) { e.stopPropagation(); setQuery(""); } }}
-          />
-          {query
-            ? <button type="button" aria-label="Clear search" onClick={() => setQuery("")}><X size={13} /></button>
-            : !selectedNote && <kbd className="nx-search-kbd" aria-hidden="true">/</kbd>}
-        </label>
+        {searchField(searchInputRef)}
 
         {selectedNote && query.trim() ? (
           <section className="nx-side-group" aria-live="polite">
@@ -766,45 +750,32 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
           </section>
         ) : <>
         <nav className="nx-nav">
-          <button type="button" className={`nx-nav-row ${atScopeRoot && listing ? "is-active" : ""}`} {...drop(ROOT_KEY)} onClick={() => go({ kind: "folder", id: scopeRoot })}>
-            <Home size={15} /><span>Home</span>
+          <button type="button" className={`nx-nav-row ${atScopeRoot && listing ? "is-active" : ""}`} aria-current={atScopeRoot && listing ? "page" : undefined} onClick={() => go({ kind: "folder", id: scopeRoot })}>
+            <Files size={16} /><span>All notes</span><em>{scopeNotes.length || ""}</em>
           </button>
-          <button type="button" className={`nx-nav-row ${view.kind === "all" && listing ? "is-active" : ""}`} onClick={() => go({ kind: "all" })}>
-            <Files size={15} /><span>All notes</span><em>{scopeNotes.length || ""}</em>
-          </button>
-          <button type="button" className={`nx-nav-row ${view.kind === "pinned" && listing ? "is-active" : ""}`} onClick={() => go({ kind: "pinned" })}>
-            <Pin size={15} /><span>Pinned</span><em>{pinnedCount || ""}</em>
+          <button type="button" className={`nx-nav-row ${view.kind === "pinned" && listing ? "is-active" : ""}`} aria-current={view.kind === "pinned" && listing ? "page" : undefined} onClick={() => go({ kind: "pinned" })}>
+            <Pin size={16} /><span>Pinned</span><em>{pinnedCount || ""}</em>
           </button>
           {brainState && (
-            <button type="button" className={`nx-nav-row ${view.kind === "map" && listing ? "is-active" : ""}`} onClick={() => { setMapFocus(null); go({ kind: "map" }); }}>
-              <Network size={15} /><span>Map</span>
+            <button type="button" className={`nx-nav-row ${view.kind === "map" && listing ? "is-active" : ""}`} aria-current={view.kind === "map" && listing ? "page" : undefined} onClick={() => { setMapFocus(null); go({ kind: "map" }); }}>
+              <Network size={16} /><span>Map</span>
             </button>
           )}
         </nav>
 
-        {recent.length > 0 && (
-          <section className="nx-side-group">
-            <h2>
-              Recent
-              {recent.length > SIDE_RECENT && <button type="button" className="nx-side-more" aria-label="See all recent notes" onClick={() => go({ kind: "recent" })}>See all</button>}
-            </h2>
-            {recent.slice(0, SIDE_RECENT).map(r => sideNote(r.note))}
-          </section>
-        )}
-        {workspaceFolders.length > 0 && (
-          <section className="nx-side-group">
-            <h2>Workspaces</h2>
-            <FolderTree {...treeProps} parentId={null} only={f => !!f.workspaceId} />
-          </section>
-        )}
         <section className="nx-side-group">
           <h2>
             Folders
-            <button type="button" className="nx-icon-btn" aria-label="New folder" onClick={() => createFolder(scopeRoot)}><Plus size={14} /></button>
+            <button type="button" className="nx-icon-btn" aria-label="New folder" title="New folder" onClick={() => createFolder(scopeRoot)}><Plus size={15} /></button>
           </h2>
-          {scopeFolders.some(f => (f.parentId || null) === scopeRoot && !f.workspaceId)
-            ? <FolderTree {...treeProps} parentId={scopeRoot} only={f => !f.workspaceId} />
-            : <p className="nx-side-empty">No folders yet</p>}
+          <FolderTree {...treeProps} parentId={scopeRoot} />
+          {(unfiledCount > 0 || drag) && scopeFolders.length > (scoped ? 1 : 0) && (
+            <button type="button" className={`nx-tree-row nx-unfiled ${view.kind === "unfiled" && listing ? "is-active" : ""}`} aria-current={view.kind === "unfiled" && listing ? "page" : undefined}
+              {...drop(ROOT_KEY)} onClick={() => go({ kind: "unfiled" })}>
+              <Inbox size={15} /><span className="nx-tree-name">Unfiled</span><span className="nx-tree-count">{unfiledCount || ""}</span>
+            </button>
+          )}
+          {scopeFolders.length <= (scoped ? 1 : 0) && <p className="nx-side-empty">Group notes by class or project with +</p>}
         </section>
         {scoped && rootFolderId && onOpenInNotes && (
           <button type="button" className="nx-side-link" onClick={() => onOpenInNotes(currentId || rootFolderId)}>
@@ -856,52 +827,53 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
           <div className="nx-head-text">
             {crumbs.length > (scoped ? 1 : 0) && !query && view.kind === "folder" && (
               <nav className="nx-crumbs" aria-label="Folder path">
-                {!scoped && <><button type="button" {...drop(ROOT_KEY)} onClick={() => go({ kind: "folder", id: null })}>Home</button><ChevronRight size={13} /></>}
-                {crumbs.slice(0, -1).map((f, i) => (
+                <button type="button" {...drop(ROOT_KEY)} onClick={() => go({ kind: "folder", id: scopeRoot })}>All notes</button>
+                {crumbs.slice(scoped ? 1 : 0, -1).map(f => (
                   <React.Fragment key={f.id}>
-                    <button type="button" {...drop(scoped && i === 0 ? ROOT_KEY : f.id)} onClick={() => go({ kind: "folder", id: f.id })}>{scoped && i === 0 ? "Home" : f.name}</button>
-                    <ChevronRight size={13} />
+                    <ChevronRight size={13} aria-hidden="true" />
+                    <button type="button" {...drop(f.id)} onClick={() => go({ kind: "folder", id: f.id })}>{f.name}</button>
                   </React.Fragment>
                 ))}
               </nav>
             )}
-            <h1>
-              {view.kind === "folder" && currentFolder && !atScopeRoot && <span className={`nx-title-dot nx-c-${currentFolder.color || "slate"}`} />}
-              {title}
-            </h1>
+            <h1>{title}</h1>
             <p>
               {subtitle}
               {currentWs && !scoped && onOpenWorkspace && !query && view.kind === "folder" && (
                 <button type="button" className="nx-inline-link" onClick={() => onOpenWorkspace(currentWs.id)}>
-                  Open {currentWs.name} workspace <ArrowUpRight size={13} />
+                  Open workspace <ArrowUpRight size={13} />
                 </button>
               )}
             </p>
           </div>
           <div className="nx-head-actions">
-            {view.kind !== "map" && <>
-              {(query || (view.kind !== "recent" && notes.length > 1)) && <label className="nx-sort">
-                <span className="nx-sort-label">
-                  {sort === "updated" ? "Edited" : sort === "created" ? "Created" : "Title"}
-                  <ChevronDown size={13} aria-hidden="true" />
-                </span>
-                <select aria-label="Sort notes" value={sort} onChange={e => setSort(e.target.value as Sort)}>
-                  <option value="updated">Last edited</option>
-                  <option value="created">Date created</option>
-                  <option value="title">Title</option>
-                </select>
-              </label>}
-              <div className="nx-seg" role="group" aria-label="Layout">
-                <button type="button" aria-pressed={layout === "grid"} aria-label="Cards" title="Cards" onClick={() => setLayout("grid")}><LayoutGrid size={14} /></button>
-                <button type="button" aria-pressed={layout === "list"} aria-label="List" title="List" onClick={() => setLayout("list")}><ListIcon size={14} /></button>
-              </div>
-              <span className="nx-head-divider" aria-hidden="true" />
-            </>}
-            {view.kind === "folder" && !query && (
-              <button type="button" className="nx-btn nx-btn-quiet nx-btn-icon" onClick={() => createFolder(currentId)} aria-label="New folder" title="New folder"><FolderPlus size={15} /></button>
+            {(view.kind !== "map" || query) && (
+              <Menu label="Sort and layout" icon={SlidersHorizontal}>
+                {({ close }) => <>
+                  <MenuLabel>Sort by</MenuLabel>
+                  {SORTS.map(s => <MenuItem key={s.id} checked={sort === s.id} onSelect={() => { setSort(s.id); close(); }}>{s.label}</MenuItem>)}
+                  <MenuDivider />
+                  <MenuLabel>Show as</MenuLabel>
+                  <MenuItem icon={ListIcon} checked={layout === "list"} onSelect={() => { setLayout("list"); close(); }}>List</MenuItem>
+                  <MenuItem icon={LayoutGrid} checked={layout === "grid"} onSelect={() => { setLayout("grid"); close(); }}>Cards</MenuItem>
+                </>}
+              </Menu>
             )}
-            {scopeNotes.length > 0 && <button type="button" className="nx-btn nx-btn-quiet" onClick={() => openPractice(practiceScope())} title="Answer new questions made from these notes"><Target size={14} /> Practice</button>}
-            <button type="button" className="nx-btn nx-btn-quiet" onClick={recordNote} title="New note that records a lecture or meeting and writes notes from it"><Mic size={14} /> Record</button>
+            <Menu label="More options">
+              {({ close, page, setPage }) => page === "move" && editableFolder
+                ? moveMenu({ kind: "folder", id: editableFolder.id }, editableFolder.parentId || null, close, () => setPage("main"))
+                : <>
+                  <MenuItem icon={Target} disabled={!scopeNotes.length} onSelect={() => { close(); openPractice(practiceScope()); }}>Practice these notes</MenuItem>
+                  <MenuItem icon={FolderPlus} onSelect={() => { close(); createFolder(view.kind === "folder" ? currentId : scopeRoot); }}>{view.kind === "folder" && !atScopeRoot ? "New folder inside" : "New folder"}</MenuItem>
+                  {editableFolder && <>
+                    <MenuItem icon={Pencil} onSelect={() => { close(); setFolderModal({ folder: editableFolder, parentId: editableFolder.parentId || null }); }}>Edit folder</MenuItem>
+                    <MenuItem icon={FolderInput} onSelect={() => setPage("move")}>Move to…</MenuItem>
+                    <MenuDivider />
+                    <MenuItem icon={Trash2} danger onSelect={() => { close(); deleteFolder(editableFolder); }}>Delete folder</MenuItem>
+                  </>}
+                </>}
+            </Menu>
+            <button type="button" className="nx-btn nx-btn-quiet" onClick={recordNote} aria-label="Record" title="New note that records a lecture or meeting and writes notes from it"><Mic size={15} /> <span>Record</span></button>
             <button type="button" className="nx-btn nx-btn-primary" onClick={createNote}><Plus size={14} strokeWidth={2.4} /> New note</button>
           </div>
         </header>
@@ -918,7 +890,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
             />
           </Suspense>
         ) : <>
-        {drag && <p className="nx-hint" role="status">Drop on a folder to move it there</p>}
+        {searchField(pageSearchRef, "nx-page-search")}
 
         {availableTags.length > 0 && (
           <div className="nx-tag-bar" role="group" aria-label="Filter notes by tag">
@@ -945,54 +917,31 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
           </div>
         )}
 
-        {showHomeRecent && (
-          <section className="nx-section">
-            <h2 className="nx-section-head">
-              Recent
-              {recent.length > HOME_RECENT && <button type="button" onClick={() => go({ kind: "recent" })}>See all</button>}
-            </h2>
-            {layout === "grid"
-              ? <div className="nx-cards">{recent.slice(0, HOME_RECENT).map(r => noteCard(r.note, recentTime(r), true))}</div>
-              : <div className="nx-rows">{recent.slice(0, HOME_RECENT).map(r => noteRow(r.note, recentTime(r), true))}</div>}
-          </section>
-        )}
-
-        {!query && view.kind === "folder" && currentId === null && !scoped && subfolders.some(f => f.workspaceId) && (
-          <section className="nx-section">
-            <h2>Workspaces</h2>
-            <div className="nx-folders">{subfolders.filter(f => f.workspaceId).map(folderTile)}</div>
-          </section>
-        )}
-        {(query ? matchingFolders : subfolders.filter(f => !f.workspaceId)).length > 0 && (
-          <section className="nx-section">
+        {pageFolders.length > 0 && (
+          // The sidebar already lists the top folders, so "All notes" repeats them only while it is hidden.
+          <section className={`nx-section ${atScopeRoot && !query ? "nx-top-folders" : ""}`}>
             <h2>Folders</h2>
-            <div className="nx-folders">{(query ? matchingFolders : subfolders.filter(f => !f.workspaceId)).map(folderTile)}</div>
+            <div className="nx-folders">{pageFolders.map(folderTile)}</div>
           </section>
         )}
 
-        {view.kind === "recent" && !query && groupByDay(recent.filter(r => !activeTag || notes.includes(r.note))).map(group => (
+        {noteGroups.map(group => (
           <section className="nx-section" key={group.label}>
-            <h2>{group.label}</h2>
+            {(noteGroups.length > 1 || pageFolders.length > 0 || group.label === "Pinned") && <h2>{group.label}</h2>}
             {layout === "grid"
-              ? <div className="nx-cards">{group.items.map(r => noteCard(r.note, recentTime(r)))}</div>
-              : <div className="nx-rows">{group.items.map(r => noteRow(r.note, recentTime(r)))}</div>}
+              ? <div className="nx-cards">{group.items.map(noteCard)}</div>
+              : <div className="nx-rows">{group.items.map(noteRow)}</div>}
           </section>
         ))}
-
-        {notes.length > 0 && (view.kind !== "recent" || query) && (
-          <section className="nx-section">
-            {(subfolders.length > 0 || matchingFolders.length > 0 || showHomeRecent) && <h2>{isHome ? "Not in a folder" : "Notes"}</h2>}
-            {layout === "grid"
-              ? <div className="nx-cards">{notes.map(n => noteCard(n))}</div>
-              : <div className="nx-rows">{notes.map(n => noteRow(n))}</div>}
-          </section>
+        {notes.length > shown && (
+          <button type="button" className="nx-btn nx-show-more" onClick={() => setShown(n => n + PAGE_SIZE)}>Show more notes</button>
         )}
 
         {empty && (
           <div className="nx-empty" {...(view.kind === "folder" && !query ? drop(currentId === scopeRoot ? ROOT_KEY : currentId!) : {})}>
             <span className="nx-empty-icon">{query ? <Search size={20} /> : view.kind === "pinned" ? <Pin size={20} /> : <FileText size={20} />}</span>
-            <h3>{query ? "Nothing matches" : activeTag ? `No notes tagged #${activeTag}` : view.kind === "pinned" ? "No pinned notes" : view.kind === "all" || view.kind === "recent" || isHome ? "No notes yet" : "This folder is empty"}</h3>
-            <p>{query ? "Try a different word, or check the spelling." : activeTag ? "Clear the tag filter to see all notes in this view." : view.kind === "pinned" ? "Pin a note from its menu to keep it here." : view.kind !== "folder" || isHome ? "Write your first note, or record a lecture and get notes from it." : "Write a note here, or drop notes onto this folder in the sidebar."}</p>
+            <h3>{query ? "Nothing matches" : activeTag ? `No notes tagged #${activeTag}` : view.kind === "pinned" ? "No pinned notes" : view.kind === "unfiled" ? "Every note is in a folder" : atScopeRoot ? "No notes yet" : "This folder is empty"}</h3>
+            <p>{query ? "Try a different word, or check the spelling." : activeTag ? "Clear the tag filter to see all notes in this view." : view.kind === "pinned" ? "Pin a note from its menu to keep it here." : view.kind === "unfiled" ? "Notes you make outside a folder show up here." : atScopeRoot ? "Write your first note, or record a lecture and get notes from it." : "Write a note here, or drop notes onto this folder in the sidebar."}</p>
             {activeTag ? (
               <div className="nx-empty-actions">
                 <button type="button" className="nx-btn" onClick={() => setActiveTag(null)}>Clear tag filter</button>
@@ -1000,7 +949,7 @@ export const NotesWorkspace: React.FC<NotesWorkspaceProps> = ({
             ) : !query && view.kind !== "pinned" && (
               <div className="nx-empty-actions">
                 <button type="button" className="nx-btn" onClick={recordNote} title="New note that records a lecture or meeting and writes notes from it"><Mic size={15} /> Record</button>
-            <button type="button" className="nx-btn nx-btn-primary" onClick={createNote}><Plus size={15} /> New note</button>
+                <button type="button" className="nx-btn nx-btn-primary" onClick={createNote}><Plus size={15} /> New note</button>
                 {view.kind === "folder" && <button type="button" className="nx-btn" onClick={() => createFolder(currentId)}><FolderPlus size={15} /> New folder</button>}
               </div>
             )}

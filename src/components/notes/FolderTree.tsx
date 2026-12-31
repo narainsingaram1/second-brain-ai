@@ -13,8 +13,6 @@ export interface DropBinding {
 interface TreeProps {
   folders: NoteFolder[];
   parentId: string | null;
-  /** Only these top-level folders (by ID); undefined means every child of parentId. */
-  only?: (folder: NoteFolder) => boolean;
   depth?: number;
   activeId: string | null;
   expanded: Set<string>;
@@ -46,8 +44,8 @@ export function WorkspaceGlyph({ workspace, size = 15 }: { workspace?: Workspace
 }
 
 export function FolderTree(props: TreeProps) {
-  const { folders, parentId, only, depth = 0 } = props;
-  const children = folders.filter(f => (f.parentId || null) === parentId && (!only || only(f))).sort(byName);
+  const { folders, parentId, depth = 0 } = props;
+  const children = folders.filter(f => (f.parentId || null) === parentId).sort(byName);
   if (!children.length) return null;
   return (
     <ul className="nx-tree" role={depth ? "group" : "tree"}>
@@ -97,7 +95,7 @@ function TreeRow({ folder, ...props }: TreeProps & { folder: NoteFolder }) {
           <ChevronRight size={13} />
         </button>
         <span className={`nx-tree-icon nx-c-${folder.color || "slate"}`}>
-          {workspace ? <WorkspaceGlyph workspace={workspace} size={14} /> : open && hasChildren ? <FolderOpen size={14} /> : <Folder size={14} />}
+          {workspace ? <WorkspaceGlyph workspace={workspace} size={14} /> : open && hasChildren ? <FolderOpen size={14} /> : <Folder size={15} />}
         </span>
         {renamingId === folder.id
           ? <RenameInput initial={folder.name} onDone={name => onRenameDone(folder.id, name)} />
@@ -108,7 +106,7 @@ function TreeRow({ folder, ...props }: TreeProps & { folder: NoteFolder }) {
           <Plus size={13} />
         </button>
       </div>
-      {open && hasSubfolders && <FolderTree {...props} only={undefined} parentId={folder.id} depth={depth + 1} />}
+      {open && hasSubfolders && <FolderTree {...props} parentId={folder.id} depth={depth + 1} />}
       {open && notes.length > 0 && (
         <ul className="nx-tree" role="group">
           {notes.slice(0, NOTES_SHOWN).map(n => (

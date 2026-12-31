@@ -56,8 +56,6 @@ import {
   Minimize2,
   List,
   CheckSquare,
-  Code,
-  Eye,
   Edit3,
   Loader2,
   Mic,
@@ -163,22 +161,24 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   // AI assistant state
   const [isAILoading, setIsAILoading] = useState(false);
   const [aiMenuOpen, setAiMenuOpen] = useState(false);
+  const [studyMenuOpen, setStudyMenuOpen] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
   const [learnOpen, setLearnOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const learnCards = useMemo(() => noteCards(note), [note.cards]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!aiMenuOpen && !mathMenuOpen) return;
+    if (!aiMenuOpen && !mathMenuOpen && !studyMenuOpen) return;
     const close = (event: Event) => {
       if (event instanceof KeyboardEvent ? event.key === "Escape" : !(event.target as Element | null)?.closest?.("[data-note-menu]")) {
         setAiMenuOpen(false);
         setMathMenuOpen(false);
+        setStudyMenuOpen(false);
       }
     };
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", close);
     return () => { document.removeEventListener("mousedown", close); document.removeEventListener("keydown", close); };
-  }, [aiMenuOpen, mathMenuOpen]);
+  }, [aiMenuOpen, mathMenuOpen, studyMenuOpen]);
   const autocompletePreference = `synapse.noteAutocomplete:${brainState?.userId || "local"}`;
   const [autocompleteAccount, setAutocompleteAccount] = useState(() => {
     try { return localStorage.getItem(autocompletePreference) === "1" ? autocompletePreference : null; }
@@ -766,19 +766,12 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         <div className="note-bar-end">
           <span className="note-save-state" title="Notes save automatically. Sync issues appear in Workspace & Sync.">Saved</span>
 
-          <div className="note-mode-switch" role="group" aria-label="Editor mode">
-            {([
-              ["write", "Edit", Edit3, "Edit with live formatting"],
-              ["source", "Markdown", Code, "Edit Markdown source"],
-              ["preview", "Preview", Eye, "Reading view"],
-            ] as const).map(([id, label, Icon, hint]) => (
-              <button key={id} type="button" aria-pressed={mode === id} title={hint}
-                onClick={() => { currentContent(); setMode(id); }}>
-                <Icon size={13} aria-hidden="true" />
-                <span>{label}</span>
-              </button>
-            ))}
-          </div>
+          {mode !== "write" && (
+            <button type="button" className="note-bar-btn" onClick={() => { currentContent(); setMode("write"); }} title="Back to editing with live formatting">
+              <Edit3 size={15} />
+              <span>{mode === "source" ? "Leave Markdown" : "Edit"}</span>
+            </button>
+          )}
 
           <button type="button" onClick={toggleContextRail} aria-pressed={contextOpen}
             className="note-bar-btn has-label" title="Show connected graph, backlinks, and related context">
@@ -794,21 +787,27 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             <span>{session?.status === "recording" ? "Recording" : session ? "Paused" : "Record"}</span>
           </button>
 
-          <button type="button" onClick={() => { flushSave(); setLearnOpen(true); }} disabled={generating}
-            className="note-bar-btn has-label" title="Learn this: turn the note into questions for your daily review">
-            <GraduationCap size={15} />
-            <span>Learn</span>
-            {learnCards.length > 0 && <em>{learnCards.length}</em>}
-          </button>
-
-          <button type="button" onClick={practiceNote} disabled={generating}
-            className="note-bar-btn has-label" title="Answer new questions made from this note">
-            <Target size={15} />
-            <span>Practice</span>
-          </button>
+          <div className="relative" data-note-menu>
+            <button type="button" onClick={() => { setStudyMenuOpen(open => !open); setAiMenuOpen(false); setMathMenuOpen(false); }} disabled={generating}
+              aria-expanded={studyMenuOpen} className="note-bar-btn has-label" title="Learn or practice this note">
+              <GraduationCap size={15} />
+              <span>Study</span>
+              {learnCards.length > 0 && <em>{learnCards.length}</em>}
+            </button>
+            {studyMenuOpen && (
+              <div className="note-menu" role="menu">
+                <button type="button" role="menuitem" className="has-detail" onClick={() => { setStudyMenuOpen(false); flushSave(); setLearnOpen(true); }}>
+                  <GraduationCap size={14} /><span>Learn<small>Turn the note into questions for your daily review</small></span>
+                </button>
+                <button type="button" role="menuitem" className="has-detail" onClick={() => { setStudyMenuOpen(false); practiceNote(); }}>
+                  <Target size={14} /><span>Practice<small>Answer new questions made from this note</small></span>
+                </button>
+              </div>
+            )}
+          </div>
 
           <div className="relative" data-note-menu>
-            <button type="button" onClick={() => { setAiMenuOpen(!aiMenuOpen); setMathMenuOpen(false); }} disabled={isAILoading}
+            <button type="button" onClick={() => { setAiMenuOpen(!aiMenuOpen); setMathMenuOpen(false); setStudyMenuOpen(false); }} disabled={isAILoading}
               aria-expanded={aiMenuOpen} className="note-bar-btn has-label is-ai" title="AI writing tools">
               {isAILoading ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
               <span>AI</span>
@@ -832,12 +831,26 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           </div>
 
           <div className="relative" data-note-menu>
-            <button type="button" className="note-bar-btn" onClick={() => { setMathMenuOpen(open => !open); setAiMenuOpen(false); }}
+            <button type="button" className="note-bar-btn" onClick={() => { setMathMenuOpen(open => !open); setAiMenuOpen(false); setStudyMenuOpen(false); }}
               aria-label="More note options" title="More" aria-expanded={mathMenuOpen}>
               <MoreHorizontal size={17} />
             </button>
             {mathMenuOpen && (
               <div className="note-menu is-wide" role="menu">
+                <div className="note-menu-row">
+                  <span>View</span>
+                  <div className="note-size-switch is-words" role="group" aria-label="Editor mode">
+                    {([["write", "Edit"], ["source", "Markdown"], ["preview", "Preview"]] as const).map(([id, label]) => (
+                      <button key={id} type="button" aria-pressed={mode === id} onClick={() => { currentContent(); setMode(id); setMathMenuOpen(false); }}>{label}</button>
+                    ))}
+                  </div>
+                </div>
+                {onOpenInSplit && !isFullscreen && (
+                  <button type="button" role="menuitem" onClick={() => { setMathMenuOpen(false); flushSave(); onOpenInSplit(note.id); }}>
+                    <Columns2 size={14} /><span>Open in split view</span>
+                  </button>
+                )}
+                <div className="note-menu-sep" />
                 <button type="button" role="menuitem" onClick={() => { handleTogglePin(); setMathMenuOpen(false); }}>
                   <Pin size={14} /><span>{pinned ? "Unpin note" : "Pin to top"}</span>
                 </button>
@@ -877,18 +890,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               </div>
             )}
           </div>
-
-          {onOpenInSplit && !isFullscreen && (
-            <button
-              type="button"
-              onClick={() => { flushSave(); onOpenInSplit(note.id); }}
-              className="note-bar-btn split-toggle-btn"
-              aria-label="Open note in split view"
-              title="Open alongside in split view"
-            >
-              <Columns2 size={15} aria-hidden="true" />
-            </button>
-          )}
 
           <button
             ref={fullscreenButtonRef}

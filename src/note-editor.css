@@ -30,8 +30,7 @@
 
 /* ---- Top buttons: they go by the bar's own width, since either sidebar may be open. ------------------- */
 .note-toolbar { container: notetop / inline-size; }
-@container notetop (max-width: 1040px) { .note-mode-switch button span { display: none; } }
-@container notetop (max-width: 940px) {
+@container notetop (max-width: 500px) {
   .note-bar-start { flex: 1 1 0; }
   .note-bar-end { flex-shrink: 0; flex-wrap: nowrap; gap: 2px; }
   .note-folder-select { min-width: 0; }
