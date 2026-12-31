@@ -15,8 +15,8 @@
 .iris-voice-orb:disabled { cursor: default; }
 /* The dots (WebGL) and the face (2D) are two stacked layers. */
 .iris-voice-orb canvas { grid-area: 1 / 1; display: block; width: 100%; height: 100%; pointer-events: none; }
-/* On Home the dots' canvas reaches past the orb, for the motes around it. */
-.iris-voice-orb[data-lively] .iris-orb-dots { position: absolute; max-width: none; }
+/* On Home and in voice mode the dots' canvas reaches past the orb, for the motes and voice rings around it. */
+.iris-voice-orb:is([data-lively], [data-stage]) .iris-orb-dots { position: absolute; max-width: none; }
 .iris-orb-halo, .iris-orb-ripple { position: absolute; pointer-events: none; }
 .iris-orb-halo {
   inset: -42%;

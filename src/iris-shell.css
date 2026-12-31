@@ -21,7 +21,6 @@
   --iris-pane: rgb(255 255 255 / .6);
   --iris-sheen: rgb(255 255 255 / .8);
   --iris-orb-light: rgb(0 0 0 / .1);
-  --iris-voice-glass: rgb(250 250 250 / .96);
 }
 
 :root.dark {
@@ -46,7 +45,6 @@
   --iris-pane: rgb(255 255 255 / .05);
   --iris-sheen: rgb(255 255 255 / .08);
   --iris-orb-light: rgb(255 255 255 / .16);
-  --iris-voice-glass: rgb(8 8 8 / .96);
 }
 
 .synapse-app {
@@ -518,16 +516,6 @@
   box-shadow: 0 3px 12px rgb(0 0 0 / .12);
 }
 .chat-jump-button:hover { background: var(--workspace-hover); color: var(--workspace-ink); }
-
-.iris-voice-backdrop .iris-voice-popover,
-.iris-voice-backdrop .iris-quiet-input-bar { background: var(--workspace-panel); border: 1px solid var(--workspace-line); }
-.iris-voice-backdrop .iris-ctrl-btn.is-active { background: var(--workspace-tint); color: var(--workspace-accent); }
-.iris-voice-backdrop .iris-ctrl-primary.is-listening,
-.iris-voice-backdrop .iris-quiet-input-bar button {
-  background: var(--iris-action-fill);
-  color: var(--iris-action-ink);
-  box-shadow: 0 0 24px var(--iris-orb-light);
-}
 
 @media (max-width: 900px) {
   .synapse-sidebar { width: 190px; flex-basis: 190px; }

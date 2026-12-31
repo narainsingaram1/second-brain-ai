@@ -1,786 +1,328 @@
-/* A translucent voice stage over the current conversation. */
+/* Voice mode: a flat stage with the orb, one status line, what's being said, and labelled controls.
+   Everything that moves here animates opacity or transform only, so the orb keeps its frames. */
 .workspace-overlay.iris-voice-backdrop {
+  --voice-out: cubic-bezier(0.22, 1, 0.36, 1);
   z-index: 80;
   padding: 0;
-  background: var(--iris-voice-glass);
+  overflow: hidden;
+  background: var(--workspace-canvas);
   color: var(--workspace-ink);
   isolation: isolate;
-  backdrop-filter: blur(22px) saturate(118%);
-  -webkit-backdrop-filter: blur(22px) saturate(118%);
-  animation: iris-overlay-in 210ms var(--ease) both;
+  animation: iris-overlay-in 200ms ease-out both;
 }
 .workspace-overlay.iris-voice-backdrop.is-leaving {
   pointer-events: none;
-  animation: iris-overlay-out 180ms ease both;
+  animation: iris-overlay-out 180ms ease-in both;
 }
-@keyframes iris-overlay-in { from { opacity: 0; } to { opacity: 1; } }
-@keyframes iris-overlay-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes iris-overlay-in { from { opacity: 0; } }
+@keyframes iris-overlay-out { to { opacity: 0; } }
 
 .iris-voice-stage {
   width: 100%;
   height: 100%;
-  max-width: 780px;
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  padding: max(18px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+  padding: max(16px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
   box-sizing: border-box;
 }
 
-/* Minimal Corner Top Bar */
 .iris-voice-topbar {
+  position: relative;
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-shrink: 0;
 }
-
-.iris-voice-brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.iris-voice-title {
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-}
-
-.iris-voice-state {
-  font-size: 12.5px;
-  font-weight: 500;
-  opacity: 0.6;
-  transition: opacity 180ms ease, color 180ms ease;
-}
-
-.iris-voice-state.is-listening, .iris-voice-state.is-speaking {
-  color: var(--workspace-accent);
-  opacity: 1;
-}
-
-.iris-voice-top-actions {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
+.iris-voice-brand { display: flex; align-items: center; gap: 12px; }
+.iris-voice-title { font-size: 16px; font-weight: 600; }
+.iris-voice-top-actions { display: flex; align-items: center; gap: 4px; }
 .iris-ghost-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: currentColor;
-  opacity: 0.62;
-  transition: opacity 150ms ease, background-color 150ms ease;
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  display: inline-grid;
+  place-items: center;
+  color: var(--workspace-secondary);
+  transition: color 140ms ease-out, background-color 140ms ease-out;
 }
+.iris-ghost-btn:hover:not(:disabled), .iris-ghost-btn.is-active { color: var(--workspace-ink); background: var(--workspace-hover); }
+.iris-ghost-btn:disabled { opacity: .4; }
 
-.iris-ghost-btn:hover:not(:disabled),
-.iris-ghost-btn.is-active {
-  opacity: 1;
-  background: rgba(255, 255, 255, 0.08);
-}
-
-:root:not(.dark) .iris-ghost-btn:hover:not(:disabled),
-:root:not(.dark) .iris-ghost-btn.is-active {
-  background: rgba(15, 23, 42, 0.07);
-}
-
-/* Voice Settings Popover */
-.iris-voice-popover {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 10px);
-  z-index: 40;
-  width: min(296px, calc(100vw - 32px));
-  padding: 14px;
-  border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(20, 22, 30, 0.96);
-  color: #f4f4f7;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(20px);
-  display: flex;
-  flex-direction: column;
-  gap: 11px;
-  font-size: 12.5px;
-  max-height: calc(100dvh - 90px);
-  overflow-y: auto;
-}
-
-:root:not(.dark) .iris-voice-popover {
-  border-color: rgba(15, 23, 42, 0.12);
-  background: rgba(255, 255, 255, 0.96);
-  color: #14161f;
-  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.14);
-}
-
-.iris-popover-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.iris-segmented {
-  display: inline-flex;
-  padding: 2px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.07);
-}
-
-:root:not(.dark) .iris-segmented {
-  background: rgba(15, 23, 42, 0.06);
-}
-
-.iris-segmented button {
-  padding: 4px 9px;
-  border-radius: 6px;
-  font-size: 11.5px;
-  opacity: 0.7;
-  transition: all 150ms ease;
-}
-
-.iris-segmented button.is-selected {
-  opacity: 1;
-  font-weight: 500;
-  background: rgba(255, 255, 255, 0.14);
-}
-
-:root:not(.dark) .iris-segmented button.is-selected {
-  background: #ffffff;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-}
-
-.iris-popover-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 12px;
-}
-
-.iris-popover-field select {
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: inherit;
-  font-size: 12px;
-}
-
-:root:not(.dark) .iris-popover-field select {
-  border-color: rgba(15, 23, 42, 0.14);
-  background: rgba(15, 23, 42, 0.04);
-}
-
-.iris-popover-field input[type="range"] {
-  width: 100%;
-  accent-color: #60a5fa;
-}
-
-.iris-popover-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  cursor: pointer;
-}
-
-.iris-popover-check input {
-  accent-color: #60a5fa;
-}
-
-.iris-test-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 32px;
-  border-radius: 9px;
-  background: rgba(96, 165, 250, 0.16);
-  color: #93c5fd;
-  font-size: 12px;
-  font-weight: 500;
-  transition: background-color 150ms ease;
-}
-
-:root:not(.dark) .iris-test-btn {
-  background: rgba(37, 99, 235, 0.1);
-  color: #1d4ed8;
-}
-
-.iris-test-btn:hover {
-  background: rgba(96, 165, 250, 0.24);
-}
-
-/* Center Stage */
+/* The orb sits in the upper part and the words below it. Both are placed from the stage's own size, so nothing
+   shifts while words arrive. With something to read, the orb scales up out of the way. */
 .iris-voice-center {
+  position: relative;
   flex: 1;
   min-height: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: safe center;
-  gap: clamp(10px, 3dvh, 28px);
-  padding: 12px 0;
-  overflow-y: auto;
+  container-type: size;
 }
-
 .iris-orb-stage {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  position: absolute;
+  inset: 0 0 34%;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  transition: transform 460ms var(--voice-out);
 }
+.iris-orb-stage .iris-voice-orb { --orb-size: min(52cqh, 74cqw, 400px); pointer-events: auto; }
+.iris-voice-center[data-reading] .iris-orb-stage { transform: translateY(-20cqh) scale(.46); }
 
-/* Clean Readout & Immediate Response */
 .iris-voice-readout {
-  width: 100%;
-  max-width: 560px;
-  min-height: 92px;
+  position: absolute;
+  inset: 66% 0 0;
+  max-width: 640px;
+  margin: 0 auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
 }
+.iris-voice-center[data-reading] .iris-voice-readout { top: 27%; overflow-y: auto; padding-bottom: 24px; animation: iris-rise 360ms var(--voice-out) both; }
+
+.iris-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  min-height: 20px;
+  margin-bottom: 12px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  color: var(--workspace-muted);
+}
+.iris-status-label { animation: iris-fade 220ms ease-out both; }
+.iris-status-dots { display: inline-flex; gap: 4px; }
+.iris-status-dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: iris-thought 1.2s ease-in-out infinite;
+}
+.iris-status-dots i:nth-child(2) { animation-delay: .16s; }
+.iris-status-dots i:nth-child(3) { animation-delay: .32s; }
+@keyframes iris-thought { 0%, 70%, 100% { opacity: .3; } 35% { opacity: 1; } }
+@keyframes iris-fade { from { opacity: 0; } }
+@keyframes iris-rise { from { opacity: 0; transform: translateY(8px); } }
 
 .iris-voice-error {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 12px;
+  flex-shrink: 0;
+  padding: 8px 12px;
   margin-bottom: 12px;
-  border-radius: 999px;
-  background: rgba(239, 68, 68, 0.16);
-  color: #fca5a5;
-  font-size: 12.5px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--workspace-danger, #b91c1c) 32%, transparent);
+  color: var(--workspace-danger, #b91c1c);
+  font-size: 13px;
 }
 
-:root:not(.dark) .iris-voice-error {
-  color: #b91c1c;
+/* What the user is saying. The newest words stay in view; long speech fades out at the top. */
+.iris-live-speech {
+  min-height: 0;
+  max-height: 100%;
+  padding-top: 20px;
+  margin-top: -20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, transparent, #000 20px);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 20px);
 }
-
 .iris-caption-text {
   margin: 0;
-  font-size: 18px;
-  line-height: 1.45;
-  font-weight: 450;
-  letter-spacing: -0.01em;
+  font-size: clamp(20px, 2.4vw, 28px);
+  line-height: 1.35;
+  font-weight: 500;
+  letter-spacing: -0.015em;
+  text-wrap: pretty;
 }
-
-.iris-caption-interim {
-  opacity: 0.55;
-}
-
-.iris-caption-hint {
-  margin: 0;
-  font-size: 14.5px;
-  opacity: 0.58;
-}
-
+.iris-heard-word { animation: iris-fade 200ms ease-out both; transition: color 200ms ease-out; }
+.iris-heard-word.is-guess { color: var(--workspace-muted); }
+.iris-live-speech.is-refining .iris-caption-text { opacity: .6; transition: opacity 200ms ease-out; }
+.iris-caption-hint { margin: 0; font-size: 18px; line-height: 1.4; color: var(--workspace-secondary); animation: iris-fade 220ms ease-out both; }
 .iris-heard-line {
-  margin: 0 0 8px;
-  font-size: 13.5px;
-  opacity: 0.56;
-  font-style: italic;
+  margin: 0 0 12px;
+  font-size: 16px;
+  line-height: 1.45;
+  color: var(--workspace-secondary);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
 }
 
-.iris-response-scroll {
-  width: 100%;
-  max-height: 220px;
-  overflow-y: auto;
-  padding: 2px 6px;
-  mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
-  -webkit-mask-image: linear-gradient(to bottom, #000 84%, transparent 100%);
-}
+.iris-response-scroll { width: 100%; }
+.iris-response-scroll .iris-response-prose, .iris-response-scroll .iris-response-prose :is(p, li) { font-size: 17px; line-height: 1.55; text-align: left; }
+.iris-response-prose p { margin: 0 0 8px; }
+.iris-response-prose p:last-child { margin-bottom: 0; }
 
-.iris-response-prose {
-  font-size: 16.5px;
-  line-height: 1.55;
-  font-weight: 430;
-  text-align: center;
-}
-
-.iris-response-prose p {
-  margin: 0 0 8px;
-}
-
-.iris-response-prose p:last-child {
-  margin-bottom: 0;
-}
-
-.iris-response-prose ul,
-.iris-response-prose ol {
-  text-align: left;
-  display: inline-block;
-  margin: 6px auto;
-}
-
-
-
-.iris-action-pills {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-  margin-top: 12px;
-}
-
+.iris-action-pills { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 16px; }
 .iris-action-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: 999px;
-  background: rgba(76, 195, 138, 0.14);
-  color: #6ee7b7;
-  font-size: 12px;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--workspace-line);
+  background: var(--workspace-panel);
+  color: var(--workspace-ink);
+  font-size: 13px;
+  text-align: left;
+  transition: background-color 140ms ease-out;
+}
+.iris-action-pill:hover { background: var(--workspace-hover); }
+
+/* Live subtitles: each line mounts as its audio starts, and its words reveal in step with the voice. */
+.iris-subtitle-wrap { width: 100%; display: flex; flex-direction: column; align-items: center; }
+.iris-subtitles { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.iris-subtitle-line {
+  margin: 0;
+  max-width: 28em;
+  font-size: clamp(20px, 2.4vw, 28px);
+  line-height: 1.35;
   font-weight: 500;
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+  animation: iris-rise 220ms var(--voice-out) both;
+  transition: color 320ms ease-out;
+}
+.iris-subtitle-line.is-said { color: var(--workspace-muted); }
+.iris-subtitle-line.is-said[data-age="0"] { color: var(--workspace-secondary); }
+.iris-subtitles.is-quiet .iris-subtitle-line { color: var(--workspace-muted); }
+.iris-subtitle-line .iris-word { display: inline-block; }
+.iris-subtitle-line.is-live .iris-word {
+  opacity: 0;
+  animation: iris-word-in 220ms var(--voice-out) var(--at, 0ms) forwards;
+}
+@keyframes iris-word-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
 }
 
-:root:not(.dark) .iris-action-pill {
-  background: rgba(47, 138, 87, 0.12);
-  color: #166534;
+/* Controls */
+.iris-voice-controls { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 16px; flex-shrink: 0; padding-top: 12px; }
+.iris-control-row { display: grid; grid-template-columns: repeat(5, 72px); justify-content: center; align-items: end; gap: 8px; }
+.iris-ctrl { display: flex; flex-direction: column; align-items: center; gap: 8px; border-radius: 16px; color: var(--workspace-secondary); }
+.iris-ctrl-face {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--workspace-raised);
+  color: var(--workspace-ink);
+  transition: background-color 160ms ease-out, color 160ms ease-out, transform 120ms ease-out;
 }
-
-/* Bottom ChatGPT-Voice-Mode Controls */
-.iris-voice-controls {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  flex-shrink: 0;
-}
+.iris-ctrl:hover .iris-ctrl-face { background: var(--workspace-line); }
+.iris-ctrl:active .iris-ctrl-face { transform: scale(.95); }
+.iris-ctrl-face.is-on, .iris-ctrl:hover .iris-ctrl-face.is-on { background: var(--workspace-line-strong); }
+.iris-ctrl-label { font-size: 13px; line-height: 16px; font-weight: 500; white-space: nowrap; }
+.iris-voice-backdrop .iris-ctrl:focus-visible { outline: none; box-shadow: none; }
+.iris-ctrl:focus-visible .iris-ctrl-face { outline: 2px solid var(--workspace-muted); outline-offset: 3px; }
+.iris-ctrl.is-primary { color: var(--workspace-ink); }
+.iris-ctrl.is-primary .iris-ctrl-face,
+.iris-ctrl.is-primary:hover .iris-ctrl-face { width: 72px; height: 72px; background: var(--iris-action-fill); color: var(--iris-action-ink); }
+.iris-ctrl.is-primary[data-tone="stop"] .iris-ctrl-face { background: var(--workspace-line-strong); color: var(--workspace-ink); }
+.iris-ctrl.is-primary[aria-disabled] { cursor: default; }
+.iris-ctrl.is-primary[aria-disabled] .iris-ctrl-face { background: var(--workspace-raised); color: var(--workspace-muted); transform: none; }
+.iris-ctrl-icon { display: grid; place-items: center; animation: iris-icon-in 180ms var(--voice-out) both; }
+@keyframes iris-icon-in { from { opacity: 0; transform: scale(.7); } }
+.iris-ctrl.is-end .iris-ctrl-face { color: var(--workspace-danger, #b91c1c); }
 
 .iris-quiet-input-bar {
   width: 100%;
-  max-width: 440px;
+  max-width: 480px;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 6px 6px 14px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.07);
+  padding: 6px 6px 6px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--workspace-line-strong);
+  background: var(--workspace-panel);
+  animation: iris-rise 200ms var(--voice-out) both;
 }
+.iris-quiet-input-bar input { flex: 1; min-width: 0; border: 0; outline: 0; box-shadow: none; background: transparent; color: inherit; font-size: 16px; }
+.iris-quiet-input-bar button { width: 36px; height: 36px; border-radius: 10px; display: inline-grid; place-items: center; background: var(--iris-action-fill); color: var(--iris-action-ink); }
+.iris-quiet-input-bar button:disabled { opacity: .35; }
 
-:root:not(.dark) .iris-quiet-input-bar {
-  border-color: rgba(15, 23, 42, 0.12);
-  background: rgba(255, 255, 255, 0.8);
-}
-
-.iris-quiet-input-bar input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font-size: 14px;
-}
-
-.iris-quiet-input-bar button {
-  width: 30px;
-  height: 30px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: #38bdf8;
-  color: #061224;
-}
-
-.iris-quiet-input-bar button:disabled {
-  opacity: 0.35;
-}
-
-.iris-control-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-}
-
-.iris-ctrl-btn {
-  width: 46px;
-  height: 46px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.09);
-  color: currentColor;
-  transition: background-color 150ms ease, transform 120ms ease;
-}
-
-:root:not(.dark) .iris-ctrl-btn {
-  background: rgba(15, 23, 42, 0.07);
-}
-
-.iris-ctrl-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
-}
-
-:root:not(.dark) .iris-ctrl-btn:hover {
-  background: rgba(15, 23, 42, 0.12);
-}
-
-.iris-ctrl-btn.is-muted {
-  color: #f87171;
-}
-
-.iris-ctrl-btn.is-active {
-  background: rgba(96, 165, 250, 0.22);
-  color: #93c5fd;
-}
-
-:root:not(.dark) .iris-ctrl-btn.is-active {
-  color: #1d4ed8;
-}
-
-.iris-ctrl-primary {
-  width: 58px;
-  height: 58px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, 0.14);
-  color: currentColor;
-  transition: all 160ms ease;
-}
-
-:root:not(.dark) .iris-ctrl-primary {
-  background: rgba(15, 23, 42, 0.1);
-}
-
-.iris-ctrl-primary.is-listening {
-  background: #38bdf8;
-  color: #051326;
-  box-shadow: 0 0 26px rgba(56, 189, 248, 0.45);
-}
-
-.iris-ctrl-close {
-  width: 58px;
-  height: 58px;
-  border-radius: 999px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(239, 68, 68, 0.18);
-  color: #fca5a5;
-  transition: background-color 150ms ease, transform 120ms ease;
-}
-
-:root:not(.dark) .iris-ctrl-close {
-  background: rgba(220, 38, 38, 0.11);
-  color: #b91c1c;
-}
-
-.iris-ctrl-close:hover {
-  background: rgba(239, 68, 68, 0.28);
-}
-
-/* Live subtitles: lines arrive as they're spoken, words reveal in step with the voice. */
-.iris-subtitle-wrap {
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.iris-subtitles {
-  width: 100%;
-  min-height: 112px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.iris-subtitle-line {
-  margin: 0;
-  max-width: 30em;
-  font-size: clamp(20px, 2.5vw, 25px);
-  line-height: 1.4;
-  font-weight: 500;
-  letter-spacing: -0.017em;
-  text-wrap: balance;
-  transform-origin: center bottom;
-  animation: iris-line-in 180ms var(--ease, ease-out) both;
-  transition: opacity 420ms ease, font-size 420ms ease, transform 420ms ease;
-}
-
-.iris-subtitle-line.is-said {
-  opacity: 0.4;
-  font-size: clamp(15px, 1.6vw, 17px);
-  font-weight: 450;
-}
-
-.iris-subtitle-line.is-said[data-age="0"] {
-  opacity: 0.72;
-}
-
-.iris-subtitle-line.is-said[data-age="2"] {
-  opacity: 0.18;
-}
-
-.iris-subtitles.is-quiet .iris-subtitle-line {
-  opacity: 0.34;
-  font-size: clamp(15px, 1.6vw, 17px);
-}
-
-.iris-subtitle-line .iris-word {
-  display: inline-block;
-}
-
-.iris-subtitle-line.is-live .iris-word {
-  opacity: 0;
-  animation: iris-word-in 240ms cubic-bezier(0.2, 0.7, 0.2, 1) var(--at, 0ms) forwards;
-}
-
-@keyframes iris-line-in {
-  from { opacity: 0; transform: translateY(10px); }
-}
-
-@keyframes iris-word-in {
-  0% { opacity: 0; filter: blur(3px); transform: translateY(0.15em); }
-  60% { opacity: 1; filter: blur(0); transform: none; }
-  100% { opacity: 1; filter: none; transform: none; }
-}
-
-/* Thinking: three dots rise and brighten in a slow wave, like a thought forming, beside a sweeping label. */
-.iris-thinking {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.iris-thinking-dots {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 14px;
-}
-
-.iris-thinking-dots i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--workspace-accent, #38bdf8);
-  opacity: 0.25;
-  animation: iris-thought 1.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-}
-
-.iris-thinking-dots i:nth-child(2) { animation-delay: 0.18s; }
-.iris-thinking-dots i:nth-child(3) { animation-delay: 0.36s; }
-
-@keyframes iris-thought {
-  0%, 70%, 100% { opacity: 0.25; transform: translateY(0) scale(0.8); }
-  35% { opacity: 1; transform: translateY(-4px) scale(1.1); }
-}
-
-.iris-thinking-label {
-  animation: iris-shimmer 2.4s linear infinite, iris-musing-in 360ms ease-out both;
-}
-
-@keyframes iris-musing-in {
-  from { opacity: 0; transform: translateY(3px); }
-}
-
-/* "Thinking…" while the reply is prepared: a soft sweep across the label. */
-.iris-thinking-shimmer {
-  background: linear-gradient(90deg, currentColor 0%, currentColor 35%, rgba(255, 255, 255, 0.95) 50%, currentColor 65%, currentColor 100%);
-  background-size: 250% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: iris-shimmer 1.8s linear infinite;
-}
-
-:root:not(.dark) .iris-thinking-shimmer {
-  background-image: linear-gradient(90deg, currentColor 0%, currentColor 35%, rgba(15, 23, 42, 0.95) 50%, currentColor 65%, currentColor 100%);
-}
-
-@keyframes iris-shimmer {
-  from { background-position: 100% 0; }
-  to { background-position: -150% 0; }
-}
-
-/* First-run download of the natural voice. */
-.iris-voice-download {
-  position: relative;
-  overflow: hidden;
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  background: rgba(255, 255, 255, 0.07);
-  opacity: 0.8;
-}
-
-.iris-voice-download > span {
+/* Voice settings */
+.iris-voice-popover {
   position: absolute;
-  inset: 0 auto 0 0;
-  background: rgba(56, 189, 248, 0.22);
-  transition: width 300ms ease;
-  z-index: -1;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 40;
+  width: min(320px, calc(100vw - 32px));
+  max-height: calc(100dvh - 96px);
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-radius: 16px;
+  border: 1px solid var(--workspace-line);
+  background: var(--workspace-panel);
+  color: var(--workspace-ink);
+  box-shadow: 0 16px 40px rgb(0 0 0 / .24);
+  font-size: 13px;
+  transform-origin: top right;
+  animation: iris-pop 160ms var(--voice-out) both;
 }
+@keyframes iris-pop { from { opacity: 0; transform: translateY(-4px) scale(.98); } }
+.iris-popover-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.iris-segmented { display: inline-flex; padding: 2px; border-radius: 10px; background: var(--workspace-raised); }
+.iris-segmented button { min-height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; color: var(--workspace-secondary); transition: background-color 140ms ease-out, color 140ms ease-out; }
+.iris-segmented button.is-selected { color: var(--workspace-ink); font-weight: 500; background: var(--workspace-line-strong); }
+.iris-popover-field { display: flex; flex-direction: column; gap: 4px; }
+.iris-popover-field select, .iris-groq select, .iris-groq-form input {
+  height: 36px;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--workspace-line-strong);
+  background: var(--workspace-raised);
+  color: inherit;
+  font-size: 13px;
+}
+.iris-popover-field input[type="range"] { width: 100%; accent-color: var(--workspace-accent); }
+.iris-popover-check { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.iris-popover-check input { accent-color: var(--workspace-accent); }
+.iris-popover-note { font-size: 12px; line-height: 1.4; color: var(--workspace-muted); }
+.iris-test-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 36px; border-radius: 10px; background: var(--workspace-raised); font-weight: 500; transition: background-color 140ms ease-out; }
+.iris-test-btn:hover { background: var(--workspace-line); }
 
-:root:not(.dark) .iris-voice-download {
-  background: rgba(15, 23, 42, 0.06);
-}
+/* First-run download of the natural voice */
+.iris-voice-download { position: relative; overflow: hidden; display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border-radius: 8px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--workspace-secondary); background: var(--workspace-raised); isolation: isolate; }
+.iris-voice-download > span { position: absolute; inset: 0; z-index: -1; background: var(--workspace-line-strong); transform-origin: left; transition: transform 300ms ease-out; }
 
-.iris-popover-note {
-  font-size: 11px;
-  opacity: 0.6;
-}
+/* Groq key and model, inside voice settings */
+.iris-groq { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 10px; border: 1px solid var(--workspace-line); }
+.iris-groq-form, .iris-groq-row { display: flex; align-items: center; gap: 8px; }
+.iris-groq-row { justify-content: space-between; }
+.iris-groq-form input, .iris-groq select { flex: 1; }
+.iris-groq-form button { height: 36px; min-width: 52px; padding: 0 12px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; background: var(--iris-action-fill); color: var(--iris-action-ink); font-weight: 500; }
+.iris-groq-form button:disabled { opacity: .45; }
+.iris-groq-key { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.iris-groq-link { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; text-decoration: underline; text-underline-offset: 2px; }
+.iris-groq-error { font-size: 12px; color: var(--workspace-danger, #b91c1c); }
 
 @media (max-width: 640px) {
-  .iris-subtitle-line {
-    font-size: 19px;
-  }
-  .iris-caption-text {
-    font-size: 16px;
-  }
-  .iris-response-prose {
-    font-size: 15.5px;
-  }
+  .iris-voice-stage { padding-inline: 16px; }
+  .iris-control-row { grid-template-columns: repeat(5, minmax(0, 72px)); gap: 0; width: 100%; }
+}
+/* A short window: the labels give way to the orb. */
+@media (max-height: 520px) {
+  .iris-ctrl-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .iris-ctrl.is-primary .iris-ctrl-face, .iris-ctrl.is-primary:hover .iris-ctrl-face { width: 56px; height: 56px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .iris-subtitle-line,
-  .iris-thinking-shimmer,
-  .iris-thinking-dots i {
-    animation: none;
-    transition: none;
-  }
-  .iris-subtitle-line.is-live .iris-word {
-    animation-name: iris-word-fade;
-    animation-duration: 1ms;
-  }
-  @keyframes iris-word-fade { to { opacity: 1; } }
-  .workspace-overlay.iris-voice-backdrop,
-  .workspace-overlay.iris-voice-backdrop.is-leaving {
-    animation: none !important;
-    transition: none;
-  }
-}
-
-/* Groq key and model, inside voice settings. */
-.iris-groq {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  margin-top: -4px;
-  padding: 10px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.05);
-}
-
-:root:not(.dark) .iris-groq {
-  background: rgba(15, 23, 42, 0.04);
-}
-
-.iris-groq-form,
-.iris-groq-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.iris-groq-row {
-  justify-content: space-between;
-}
-
-.iris-groq-form input,
-.iris-groq select {
-  flex: 1;
-  min-width: 0;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
-  color: inherit;
-  font-size: 12px;
-}
-
-:root:not(.dark) .iris-groq-form input,
-:root:not(.dark) .iris-groq select {
-  border-color: rgba(15, 23, 42, 0.14);
-  background: #fff;
-}
-
-.iris-groq-form button {
-  height: 30px;
-  min-width: 52px;
-  padding: 0 10px;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(96, 165, 250, 0.2);
-  color: #93c5fd;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-:root:not(.dark) .iris-groq-form button {
-  background: rgba(37, 99, 235, 0.1);
-  color: #1d4ed8;
-}
-
-.iris-groq-form button:disabled {
-  opacity: 0.45;
-}
-
-.iris-groq-key {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-}
-
-.iris-groq-key svg {
-  color: #4ade80;
-}
-
-.iris-groq-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 11.5px;
-  color: #93c5fd;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-:root:not(.dark) .iris-groq-link {
-  color: #1d4ed8;
-}
-
-.iris-groq-error {
-  font-size: 11.5px;
-  color: #f87171;
-}
-
-:root:not(.dark) .iris-groq-error {
-  color: #b91c1c;
-}
-
-/* Whisper is refining what the browser heard: show it, settling. */
-.iris-live-speech.is-refining .iris-caption-text {
-  opacity: 0.7;
-  transition: opacity 200ms ease;
+  .iris-voice-backdrop, .iris-voice-backdrop * { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+  .workspace-overlay.iris-voice-backdrop { animation: none !important; }
 }

@@ -15,8 +15,10 @@ import {
   Keyboard,
   MessageCircle,
   Mic,
+  Pause,
   RotateCcw,
   SlidersHorizontal,
+  Square,
   Volume2,
   VolumeX,
   X,
@@ -88,6 +90,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   }, [externalError]);
 
   const inputRef = useRef<HTMLInputElement>(null);
+  const primaryRef = useRef<HTMLButtonElement>(null);
   const audioMenuRef = useRef<HTMLDivElement>(null);
   const handsFreeTimer = useRef<number | undefined>(undefined);
   const conversationRef = useRef(conversation);
@@ -520,11 +523,38 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
     void runPrompt(text, false);
   };
 
+  const closeTextInput = () => {
+    setShowTextInput(false);
+    primaryRef.current?.focus();
+  };
+
+  /** The big button always does the one useful thing right now, and says what that is. */
+  const primary: { label: string; hint: string; icon: React.ReactNode; tone?: "live" | "stop"; off?: boolean; run: () => void } = (() => {
+    const mic = <Mic size={24} strokeWidth={1.75} />, stop = <Square size={18} fill="currentColor" strokeWidth={0} />;
+    if (liveMode) {
+      if (liveState === "on") return { label: "Pause", hint: "Pause live conversation", icon: <Pause size={22} strokeWidth={1.75} />, tone: "live", run: toggleLive };
+      return liveState === "connecting"
+        ? { label: "Connecting", hint: "Connecting", icon: mic, off: true, run: () => {} }
+        : { label: "Start", hint: "Start live conversation", icon: mic, run: toggleLive };
+    }
+    if (voice.isListening) return { label: "Send", hint: "Send now", icon: <ArrowUp size={24} strokeWidth={2} />, tone: "live", run: handleMicToggle };
+    if (voice.isTranscribing) return { label: "Sending", hint: "Sending what you said", icon: <ArrowUp size={24} strokeWidth={2} />, off: true, run: () => {} };
+    if (voice.isSpeaking) return { label: "Interrupt", hint: "Interrupt Iris and talk", icon: stop, tone: "stop", run: handleOrbClick };
+    if (conversation.busy) return { label: "Stop", hint: "Stop this reply", icon: stop, tone: "stop", run: () => conversation.stop() };
+    return { label: "Talk", hint: "Talk to Iris", icon: mic, off: !voice.sttSupported, run: handleMicToggle };
+  })();
+
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
       e.stopPropagation();
       onClose();
+      return;
+    }
+    // Space talks and sends from anywhere, except where it types or presses something else.
+    if (e.key === " " && !e.repeat && !(e.target as HTMLElement).closest("button, a, input, select, textarea, [contenteditable]")) {
+      e.preventDefault();
+      primary.run();
       return;
     }
     if (e.key === "Escape") {
@@ -537,7 +567,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
       if (showTextInput) {
         e.preventDefault();
         e.stopPropagation();
-        setShowTextInput(false);
+        closeTextInput();
         return;
       }
       e.preventDefault();
@@ -556,6 +586,14 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
   };
 
   const combinedError = error || voice.error;
+  const muted = voice.prefs.voiceMode === "off";
+  const isWorking = phase === "thinking" || phase === "working" || phase === "transcribing";
+  const hearing = !liveMode && (voice.isListening || (voice.isTranscribing && !!voice.liveTranscript));
+  const showsAnswer = !liveMode && !hearing && !showSubtitles && !waitingForVoice && !!displayAnswer;
+  const asksUser = conversation.busy && !!(conversation.browserConfirm || conversation.userQuestion);
+  const showsCards = !hearing && (!!liveApprovals.length || (!conversation.busy && !voice.speechActive && !!displayApprovals?.length));
+  /** Text to read or a card to answer: the orb steps up and out of the way. */
+  const reading = showsAnswer || asksUser || showsCards || (!hearing && !voice.speechActive && (pillActions?.length || 0) > 2);
 
   return (
     <DialogBackdrop
@@ -563,18 +601,17 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
       label="Iris Voice Assistant"
       onKeyDown={handleKeyDown}
       active={isOpen}
+      initialFocusRef={primaryRef}
       className={`iris-voice-backdrop fixed inset-0 flex flex-col ${isOpen ? "" : "is-leaving"}`}
     >
       <div className="iris-voice-stage">
-        {/* Minimal Corner Top Bar */}
         <header className="iris-voice-topbar">
           <div className="iris-voice-brand">
             <span className="iris-voice-title">Iris</span>
-            <span className={`iris-voice-state is-${phase}`}>{statusLabel}</span>
             {voice.prefs.engine === "neural" && voice.neural.status === "loading" && (
               <span className="iris-voice-download" title="The natural voice downloads once, then runs on this device">
-                <span style={{ width: `${Math.max(4, Math.round(voice.neural.progress * 100))}%` }} />
-                Voice {Math.round(voice.neural.progress * 100)}%
+                <span style={{ transform: `scaleX(${Math.max(0.04, voice.neural.progress)})` }} />
+                Getting voice {Math.round(voice.neural.progress * 100)}%
               </span>
             )}
           </div>
@@ -589,7 +626,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                 aria-label="Voice settings"
                 title="Voice settings"
               >
-                <SlidersHorizontal size={16} />
+                <SlidersHorizontal size={18} strokeWidth={1.5} />
               </button>
 
               {audioMenuOpen && (
@@ -811,28 +848,15 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
               aria-label="Start fresh session"
               title="New voice session"
             >
-              <RotateCcw size={15} />
-            </button>
-
-            <button
-              type="button"
-              className="iris-ghost-btn"
-              onClick={() => {
-                onClose();
-                onOpenFullChat();
-              }}
-              aria-label="Back to chat"
-              title="Back to chat"
-            >
-              <MessageCircle size={16} />
+              <RotateCcw size={18} strokeWidth={1.5} />
             </button>
           </div>
         </header>
 
-        {/* Centered Pure Voice Stage */}
-        <main className="iris-voice-center">
+        <main className="iris-voice-center" data-reading={reading || undefined}>
           <div className="iris-orb-stage">
             <IrisOrb
+              stage
               phase={phase}
               audioLevel={voice.level}
               paused={!isOpen}
@@ -842,8 +866,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
             />
           </div>
 
-          {/* Live Readout: Spoken Transcript, Active Status, or Immediate Iris Response */}
           <div className="iris-voice-readout" aria-live="polite">
+            <IrisStatus label={statusLabel} busy={isWorking} musing={!liveMode && phase === "thinking" && !liveReply.progress} />
             {combinedError && (
               <div role="alert" className="iris-voice-error">
                 <span>{combinedError}</span>
@@ -862,38 +886,21 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
 
             {liveMode ? (
               <div className="iris-subtitle-wrap">
-                {liveState === "connecting" ? (
-                  <IrisThinking label="Connecting to Gemini Live…" musing={false} />
-                ) : (
-                  <>
-                    {voice.liveTranscript && <p className="iris-heard-line">“{voice.liveTranscript}”</p>}
-                    {hasCaptions && <IrisSubtitles lines={voice.captions} quiet={!voice.isSpeaking} />}
-                    {voice.live.working && <IrisThinking label={statusLabel} musing={false} />}
-                    {!voice.liveTranscript && !hasCaptions && !voice.live.working && (
-                      <p className="iris-caption-hint">
-                        {liveState === "on" ? "Go ahead, I'm listening" : "Tap the orb to start a live conversation"}
-                      </p>
-                    )}
-                  </>
+                {voice.liveTranscript && <p className="iris-heard-line">“{voice.liveTranscript}”</p>}
+                {hasCaptions && <IrisSubtitles lines={voice.captions} quiet={!voice.isSpeaking} />}
+                {!voice.liveTranscript && !hasCaptions && !voice.live.working && liveState !== "connecting" && (
+                  <p className="iris-caption-hint">{liveState === "on" ? "Go ahead, talk any time" : "Press Start to begin a live conversation"}</p>
                 )}
                 {replyExtras}
               </div>
-            ) : voice.isListening || (voice.isTranscribing && voice.liveTranscript) ? (
+            ) : hearing ? (
               <div className={`iris-live-speech ${voice.isTranscribing ? "is-refining" : ""}`}>
                 {voice.liveTranscript ? (
-                  <p className="iris-caption-text">
-                    <span>{voice.finalTranscript}</span>
-                    {voice.interimTranscript && (
-                      <span className="iris-caption-interim">
-                        {voice.finalTranscript ? " " : ""}
-                        {voice.interimTranscript}
-                      </span>
-                    )}
-                  </p>
+                  <SpokenWords settled={voice.finalTranscript} interim={voice.interimTranscript} />
                 ) : hasCaptions ? (
                   <IrisSubtitles lines={voice.captions} quiet />
                 ) : (
-                  <p className="iris-caption-hint">Listening…</p>
+                  <p className="iris-caption-hint">{voice.prefs.autoSendSilence ? "Go ahead, I’ll answer when you pause" : "Go ahead, then press Send"}</p>
                 )}
               </div>
             ) : showSubtitles ? (
@@ -906,7 +913,6 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
                 {latestUser?.content && (
                   <p className="iris-heard-line">“{latestUser.content}”</p>
                 )}
-                <IrisThinking label={statusLabel} musing={phase === "thinking" && !liveReply.progress} />
               </div>
             ) : displayAnswer ? (
               <div className="iris-response-scroll">
@@ -921,7 +927,7 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
               </div>
             ) : (
               <p className="iris-caption-hint">
-                {voice.isTranscribing ? "Transcribing…" : voice.sttSupported ? "Tap the orb and start talking" : "Use the keyboard to send a message"}
+                {voice.isTranscribing ? "One moment" : voice.sttSupported ? "Press Talk and ask about your day" : "Voice input isn’t available here. Press Type instead"}
               </p>
             )}
 
@@ -949,7 +955,6 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
           </div>
         </main>
 
-        {/* Bottom ChatGPT-Voice-Mode Control Bar */}
         <footer className="iris-voice-controls">
           {showTextInput && (
             <form onSubmit={handleTextSubmit} className="iris-quiet-input-bar">
@@ -974,49 +979,64 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
           <div className="iris-control-row">
             <button
               type="button"
-              className={`iris-ctrl-btn ${voice.prefs.voiceMode === "off" ? "is-muted" : ""}`}
+              className="iris-ctrl"
               onClick={toggleSpeakerMute}
-              aria-label={voice.prefs.voiceMode === "off" ? "Unmute Iris voice" : "Mute Iris voice"}
-              title={voice.prefs.voiceMode === "off" ? "Unmute Iris voice" : "Mute Iris voice"}
+              aria-pressed={muted}
+              aria-label={muted ? "Unmute Iris voice" : "Mute Iris voice"}
             >
-              {voice.prefs.voiceMode === "off" ? <VolumeX size={19} /> : <Volume2 size={19} />}
+              <span className={`iris-ctrl-face ${muted ? "is-on" : ""}`}>
+                {muted ? <VolumeX size={20} strokeWidth={1.5} /> : <Volume2 size={20} strokeWidth={1.5} />}
+              </span>
+              <span className="iris-ctrl-label">{muted ? "Muted" : "Sound"}</span>
             </button>
 
             <button
               type="button"
-              className={`iris-ctrl-primary ${voice.isListening || (liveMode && liveState === "on") ? "is-listening" : ""}`}
-              onClick={handleMicToggle}
-              disabled={liveMode ? liveState === "connecting" : conversation.busy || voice.isTranscribing}
-              aria-label={liveMode ? (liveState === "off" ? "Start live conversation" : "Pause live conversation") : voice.isListening ? "Send now" : "Talk"}
-              title={liveMode ? (liveState === "off" ? "Start live conversation" : "Pause (hang up)") : voice.isListening ? "Send now (or just pause)" : "Talk"}
-            >
-              <Mic size={22} />
-            </button>
-
-            <button
-              type="button"
-              className={`iris-ctrl-btn ${showTextInput ? "is-active" : ""}`}
+              className={`iris-ctrl ${showTextInput ? "is-active" : ""}`}
               onClick={() => {
-                if (!showTextInput) {
-                  window.clearTimeout(handsFreeTimer.current);
-                  voice.cancelListening();
-                }
-                setShowTextInput(!showTextInput);
+                if (showTextInput) { closeTextInput(); return; }
+                window.clearTimeout(handsFreeTimer.current);
+                voice.cancelListening();
+                setShowTextInput(true);
               }}
-              aria-label="Toggle keyboard input"
-              title="Type instead"
+              aria-expanded={showTextInput}
+              aria-label="Type instead"
             >
-              <Keyboard size={19} />
+              <span className={`iris-ctrl-face ${showTextInput ? "is-on" : ""}`}><Keyboard size={20} strokeWidth={1.5} /></span>
+              <span className="iris-ctrl-label">Type</span>
+            </button>
+
+            {/* aria-disabled, not disabled: a disabled button would drop the keyboard focus and Space with it. */}
+            <button
+              ref={primaryRef}
+              type="button"
+              className="iris-ctrl is-primary"
+              data-tone={primary.tone}
+              onClick={() => { if (!primary.off) primary.run(); }}
+              aria-disabled={primary.off || undefined}
+              aria-label={primary.hint}
+              title={`${primary.hint} (Space)`}
+            >
+              <span className="iris-ctrl-face"><span key={primary.label} className="iris-ctrl-icon">{primary.icon}</span></span>
+              <span className="iris-ctrl-label">{primary.label}</span>
             </button>
 
             <button
               type="button"
-              className="iris-ctrl-close"
-              onClick={onClose}
-              aria-label="Close Iris voice mode"
-              title="Close (Esc)"
+              className="iris-ctrl"
+              onClick={() => {
+                onClose();
+                onOpenFullChat();
+              }}
+              aria-label="Back to chat"
             >
-              <X size={21} />
+              <span className="iris-ctrl-face"><MessageCircle size={20} strokeWidth={1.5} /></span>
+              <span className="iris-ctrl-label">Chat</span>
+            </button>
+
+            <button type="button" className="iris-ctrl is-end" onClick={onClose} aria-label="Close Iris voice mode" title="Close (Esc)">
+              <span className="iris-ctrl-face"><X size={20} strokeWidth={1.5} /></span>
+              <span className="iris-ctrl-label">End</span>
             </button>
           </div>
         </footer>
@@ -1036,8 +1056,8 @@ export const IrisVoiceOverlay: React.FC<IrisVoiceOverlayProps> = ({
 
 const MUSINGS = ["Thinking…", "Mulling it over…", "Pulling it together…", "Almost there…"];
 
-/** Iris thinking: a slow wave of dots, and a label that drifts on while she takes her time. */
-function IrisThinking({ label, musing }: { label: string; musing: boolean }) {
+/** What Iris is doing, in one place under the orb. While she works, three dots breathe and the label drifts on. */
+function IrisStatus({ label, busy, musing }: { label: string; busy: boolean; musing: boolean }) {
   const [step, setStep] = useState(0);
   useEffect(() => {
     setStep(0);
@@ -1047,9 +1067,21 @@ function IrisThinking({ label, musing }: { label: string; musing: boolean }) {
   }, [musing]);
   const text = musing ? MUSINGS[step] : label;
   return (
-    <div className="iris-thinking" role="status">
-      <span className="iris-thinking-dots" aria-hidden="true"><i /><i /><i /></span>
-      <span key={text} className="iris-caption-hint iris-thinking-shimmer iris-thinking-label">{text}</span>
+    <div className="iris-status" role="status">
+      {busy && <span className="iris-status-dots" aria-hidden="true"><i /><i /><i /></span>}
+      <span key={text} className="iris-status-label">{text}</span>
     </div>
   );
 }
+
+/** What the user is saying. Each word fades in once, as it's heard; words still being worked out are dimmer. */
+const SpokenWords = React.memo(function SpokenWords({ settled, interim }: { settled: string; interim: string }) {
+  const sure = settled.split(/\s+/).filter(Boolean), guess = interim.split(/\s+/).filter(Boolean);
+  return (
+    <p className="iris-caption-text">
+      {[...sure, ...guess].map((word, i) => (
+        <React.Fragment key={i}><span className={i < sure.length ? "iris-heard-word" : "iris-heard-word is-guess"}>{word}</span>{" "}</React.Fragment>
+      ))}
+    </p>
+  );
+});

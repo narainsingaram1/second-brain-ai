@@ -2,6 +2,7 @@ import "../iris-orb.css";
 import React, { useEffect, useRef, type RefObject } from "react";
 import { createGlDots, create2dDots, type DotRenderer } from "./orb/orbDots";
 import { OrbSignals, orbRotation, toSphere, type Vec3 } from "./orb/orbSignals";
+import { VoiceWave } from "./orb/voiceWave";
 import { MOODS, OrbFace, type OrbPhase } from "./orb/orbFace";
 
 export type IrisOrbPhase = OrbPhase;
@@ -19,14 +20,21 @@ interface IrisOrbProps {
   face?: boolean;
   /** Home's orb: gathers itself from loose dots, has motes drifting around it, and reacts to typing and pointing. */
   lively?: boolean;
+  /** Voice mode's orb: gathers itself quickly, and the voice travels through rings of dots around it. */
+  stage?: boolean;
 }
 
 /** How much wider than the orb the dots' canvas is on Home, so motes and signals have somewhere to be. */
 const ROOM = 2.4;
+/** The same for voice mode, where the voice rings need it. */
+const STAGE_ROOM = 2.2;
 /** The full entrance plays once each time the app opens. Coming back to Home gets a short one. */
 let introduced = false;
 export const orbIntroduced = () => introduced;
-const GATHER_SECONDS = { first: 1.7, again: 0.8 };
+const GATHER_SECONDS = { first: 1.7, again: 0.8, stage: 0.75 };
+/** Slower than this, on average, and the dots are drawn at a lower resolution to keep the motion smooth. */
+const SLOW_FRAME_MS = 24;
+const LEAST_QUALITY = 0.5;
 
 const MOTION: Record<IrisOrbPhase, { speed: number; intensity: number; pulse: number }> = {
   idle: { speed: 0.2, intensity: 0.86, pulse: 0.015 },
@@ -43,8 +51,9 @@ const MIN_FRAME_MS = 1000 / 62;
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
 export const IrisOrb = React.memo(function IrisOrb({
-  phase, level = 0, audioLevel, paused = false, onClick, disabled, label, face = true, lively = false,
+  phase, level = 0, audioLevel, paused = false, onClick, disabled, label, face = true, lively = false, stage = false,
 }: IrisOrbProps) {
+  const room = lively ? ROOM : stage ? STAGE_ROOM : 1;
   const button = useRef<HTMLButtonElement>(null);
   const dotsCanvas = useRef<HTMLCanvasElement>(null);
   const faceCanvas = useRef<HTMLCanvasElement>(null);
@@ -63,9 +72,10 @@ export const IrisOrb = React.memo(function IrisOrb({
     const faceModel = new OrbFace();
     const signals = new OrbSignals();
     const rotation = orbRotation(0.32, 0);
-    const gatherSeconds = introduced ? GATHER_SECONDS.again : GATHER_SECONDS.first;
-    let gather = lively ? 0 : 1;
-    if (lively) faceModel.awake = 0;
+    const wave = stage ? new VoiceWave() : null;
+    const gatherSeconds = stage ? GATHER_SECONDS.stage : introduced ? GATHER_SECONDS.again : GATHER_SECONDS.first;
+    let gather = lively || stage ? 0 : 1;
+    if (gather < 1) faceModel.awake = 0;
     /** Extra spin from brushing the cursor across the orb, in radians per second. */
     let spin = 0;
     const lean = { x: 0, y: 0 };
@@ -76,6 +86,9 @@ export const IrisOrb = React.memo(function IrisOrb({
     let inView = typeof IntersectionObserver === "undefined";
     let last = 0;
     let lastDraw = 0;
+    let pace = MIN_FRAME_MS;
+    let paced = 0;
+    let quality = 1;
     let angle = 0.32;
     let elapsed = 0;
     let speed = MOTION.idle.speed;
@@ -178,7 +191,7 @@ export const IrisOrb = React.memo(function IrisOrb({
       if (gather < 1) {
         gather = still ? 1 : Math.min(1, gather + delta / gatherSeconds);
         faceModel.awake = clamp((gather - 0.62) / 0.38, 0, 1);
-        if (gather === 1) { introduced = true; if (!still) { faceModel.smile(now); signals.ripple([0, 0, 1]); } }
+        if (gather === 1) { if (lively) introduced = true; if (!still) { faceModel.smile(now); signals.ripple([0, 0, 1]); } }
       }
       const fresh = !still && now - pointer.at < 2500 ? pointer : null;
       const follow = 1 - Math.exp(-delta * 5);
@@ -193,6 +206,7 @@ export const IrisOrb = React.memo(function IrisOrb({
         touch.y += (pointer.overY - touch.y) * jump;
       }
       touch.strength += ((over ? 1 : 0) - touch.strength) * press;
+      wave?.update(delta, audio, current.phase !== "speaking");
       if (!still) signals.update(gather < 1 ? 0 : delta, current.phase);
       orbRotation(angle + lean.x, -lean.y, rotation);
 
@@ -200,7 +214,7 @@ export const IrisOrb = React.memo(function IrisOrb({
       const w = Math.round(width * ratio);
       const h = Math.round(height * ratio);
       if (!w || !h) return false;
-      const room = lively ? ROOM : 1, dw = Math.round(w * room), dh = Math.round(h * room);
+      const dotRoom = room * quality, dw = Math.round(w * dotRoom), dh = Math.round(h * dotRoom);
       if (dotsEl.width !== dw || dotsEl.height !== dh) { dotsEl.width = dw; dotsEl.height = dh; }
       if (faceEl.width !== w || faceEl.height !== h) { faceEl.width = w; faceEl.height = h; faceModel.invalidate(); }
       const scale = Math.min(w, h) / 2;
@@ -215,8 +229,9 @@ export const IrisOrb = React.memo(function IrisOrb({
         faceAt = faceModel.center(radius, bob);
       }
 
-      dots.draw({ w: dw, h: dh, scale, radius, rotation, time: elapsed, pulse: still ? 0 : pulse, exposure: still ? target.intensity : intensity,
-        dark, face: faceAt, gather, touch, ripples: signals.ripples, arcFrom: signals.arcFrom, arcTo: signals.arcTo });
+      if (faceAt && quality < 1) faceAt = { x: faceAt.x * quality, y: faceAt.y * quality };
+      dots.draw({ w: dw, h: dh, scale: scale * quality, radius: radius * quality, rotation, time: elapsed, pulse: still ? 0 : pulse, exposure: still ? target.intensity : intensity,
+        dark, face: faceAt, gather, touch, ripples: signals.ripples, arcFrom: signals.arcFrom, arcTo: signals.arcTo, wave, level: wave ? audio : 0 });
 
       faceCtx ??= faceEl.getContext("2d");
       if (faceCtx) {
@@ -233,6 +248,11 @@ export const IrisOrb = React.memo(function IrisOrb({
       if (animate && lastDraw && now - lastDraw < MIN_FRAME_MS) {
         frame = requestAnimationFrame(render);
         return;
+      }
+      // A machine that can't keep up gets fewer pixels, not fewer frames.
+      if (stage && animate && lastDraw && now - lastDraw < 200) {
+        pace += (now - lastDraw - pace) * 0.08;
+        if (++paced > 40 && pace > SLOW_FRAME_MS && quality > LEAST_QUALITY) { quality = Math.max(LEAST_QUALITY, quality * 0.75); paced = 0; pace = MIN_FRAME_MS; }
       }
       lastDraw = now;
       if (!draw(now) || !animate) return;
@@ -277,8 +297,8 @@ export const IrisOrb = React.memo(function IrisOrb({
       syncAnimation();
     };
     // Setting up the renderer and the first draw can wait until the welcome screen has painted.
-    const idle = typeof requestIdleCallback === "function";
-    const startup = idle ? requestIdleCallback(start, { timeout: 500 }) : window.setTimeout(start, 120);
+    const idle = !stage && typeof requestIdleCallback === "function";
+    const startup = idle ? requestIdleCallback(start, { timeout: 500 }) : window.setTimeout(start, stage ? 0 : 120);
     return () => {
       sync.current = undefined;
       if (idle) cancelIdleCallback(startup);
@@ -297,7 +317,7 @@ export const IrisOrb = React.memo(function IrisOrb({
       document.removeEventListener("pointerover", onOver);
       dots?.dispose();
     };
-  }, [lively]);
+  }, [lively, stage]);
 
   useEffect(() => {
     sync.current?.();
@@ -313,11 +333,12 @@ export const IrisOrb = React.memo(function IrisOrb({
       data-phase={phase}
       data-paused={paused || undefined}
       data-lively={lively || undefined}
+      data-stage={stage || undefined}
       className="iris-voice-orb"
     >
-      <span className="iris-orb-halo" aria-hidden="true" />
-      <span className="iris-orb-ripple" aria-hidden="true" />
-      <canvas ref={dotsCanvas} aria-hidden="true" className="iris-orb-dots" style={lively ? { inset: `${(1 - ROOM) * 50}%`, width: `${ROOM * 100}%`, height: `${ROOM * 100}%` } : undefined} />
+      {!stage && <span className="iris-orb-halo" aria-hidden="true" />}
+      {!stage && <span className="iris-orb-ripple" aria-hidden="true" />}
+      <canvas ref={dotsCanvas} aria-hidden="true" className="iris-orb-dots" style={room > 1 ? { inset: `${(1 - room) * 50}%`, width: `${room * 100}%`, height: `${room * 100}%` } : undefined} />
       <canvas ref={faceCanvas} className="iris-orb-face" aria-hidden="true" />
     </button>
   );

@@ -4,6 +4,7 @@
  * so a frame costs the main thread almost nothing. Where WebGL isn't available, Canvas 2D draws a simpler version.
  */
 import { SIGNALS } from "./orbSignals";
+import { WAVE_SAMPLES, type VoiceWave } from "./voiceWave";
 
 const POINT_COUNT = 5600;
 /** The Canvas 2D fallback pays for each dot on the main thread, so it draws fewer. */
@@ -11,8 +12,10 @@ const POINT_COUNT_2D = 2400;
 const MOTE_COUNT = 320;
 const ARC_POINTS = 56;
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
-/** Point kinds: front-only sphere dot, sphere dot also drawn faintly from behind, drifting mote, dot of an arc. */
-const KIND_FRONT = 0, KIND_REAR = 1, KIND_MOTE = 2, KIND_ARC = 3;
+/** Point kinds: front-only sphere dot, sphere dot also drawn faintly from behind, drifting mote, dot of an arc, dot of a voice ring. */
+const KIND_FRONT = 0, KIND_REAR = 1, KIND_MOTE = 2, KIND_ARC = 3, KIND_WAVE = 4;
+/** The rings around the orb in voice mode. */
+const WAVE_RINGS = 20, WAVE_DOTS = 132;
 const STRIDE = 6; // x, y, z, seed, shimmer, kind
 
 export interface DotFrame {
@@ -39,6 +42,9 @@ export interface DotFrame {
   ripples: Float32Array;
   arcFrom: Float32Array;
   arcTo: Float32Array;
+  /** Voice mode: the voice as rings around the orb, and how loud it is now (0..1). */
+  wave?: VoiceWave | null;
+  level?: number;
 }
 
 export interface DotRenderer {
@@ -54,7 +60,7 @@ const built = new Map<number, Float32Array>();
 function dotVertices(points: number): Float32Array {
   const known = built.get(points);
   if (known) return known;
-  const v = new Float32Array((points + MOTE_COUNT + SIGNALS * ARC_POINTS) * STRIDE);
+  const v = new Float32Array((points + MOTE_COUNT + SIGNALS * ARC_POINTS + WAVE_RINGS * WAVE_DOTS) * STRIDE);
   let o = 0;
   const add = (...values: number[]) => { v.set(values, o); o += STRIDE; };
   for (let i = 0; i < points; i++) {
@@ -71,6 +77,12 @@ function dotVertices(points: number): Float32Array {
   }
   for (let i = 0; i < SIGNALS; i++) {
     for (let k = 0; k < ARC_POINTS; k++) add(k / (ARC_POINTS - 1), i, 0, 0, 0, KIND_ARC);
+  }
+  // Last, so they are only drawn in voice mode. Every other ring is turned half a step, like a woven grid.
+  for (let r = 0; r < WAVE_RINGS; r++) {
+    for (let k = 0; k < WAVE_DOTS; k++) {
+      add(((k + (r % 2) / 2) / WAVE_DOTS) * Math.PI * 2, r / (WAVE_RINGS - 1), 0, noise(r * WAVE_DOTS + k), 0, KIND_WAVE);
+    }
   }
   built.set(points, v);
   return v;
@@ -92,9 +104,20 @@ uniform vec3 uTouch;
 uniform vec4 uRipple[${SIGNALS}];
 uniform vec4 uArcFrom[${SIGNALS}];
 uniform vec3 uArcTo[${SIGNALS}];
+uniform float uWave[${WAVE_SAMPLES}];
+uniform float uWaveOffset, uInward, uLevel;
 varying float vAlpha, vBright, vSize;
 
 vec2 turn(vec2 p, float a) { float c = cos(a), s = sin(a); return vec2(p.x * c + p.y * s, p.y * c - p.x * s); }
+
+/** How loud the voice was, "age" samples ago. */
+float loudness(float age) {
+  float at = age < uWaveOffset ? age / max(uWaveOffset, 0.001) : 1.0 + age - uWaveOffset;
+  at = clamp(at, 0.0, ${WAVE_SAMPLES - 1}.0);
+  int i = int(at);
+  int j = i < ${WAVE_SAMPLES - 1} ? i + 1 : i;
+  return mix(uWave[i], uWave[j], fract(at));
+}
 
 /** How much room the face leaves: 0 in the middle of it, 1 outside. */
 float clearOfFace(vec2 p, float depth) {
@@ -107,7 +130,20 @@ void main() {
   float seed = aMeta.x, shimmer = aMeta.y, kind = aMeta.z;
   vec2 p; float size; float alpha; float bright = 0.0;
 
-  if (kind > 2.5) {
+  if (kind > 3.5) {
+    // A voice ring: nearly invisible at rest, lifting and brightening as the voice passes through it.
+    float a = aPos.x, out01 = aPos.y;
+    float loud = loudness(mix(out01, 1.0 - out01, uInward) * ${WAVE_SAMPLES - 2}.0);
+    loud *= 0.72 + 0.28 * sin(a * 3.0 + uTime * 0.7) * sin(a * 2.0 - uTime * 0.45);
+    float away = 1.17 + out01 * 1.2 + loud * 0.07;
+    float turned = a + uTime * 0.02;
+    p = vec2(cos(turned), sin(turned)) * away * uRadius;
+    size = uScale * (0.0058 + 0.0135 * loud);
+    alpha = (0.1 + 0.95 * loud) * pow(1.0 - out01, 1.15) * (0.75 + 0.25 * seed);
+    alpha *= smoothstep(0.55, 1.0, uGather) * (1.0 - 0.65 * smoothstep(1.0, 1.7, p.y / uRadius));
+    alpha = min(alpha, 1.0);
+    bright = loud;
+  } else if (kind > 2.5) {
     // A signal: a bright head with a fading tail, on a path that lifts off the surface.
     int i = int(aPos.y + 0.5);
     vec4 from = uArcFrom[i];
@@ -167,7 +203,7 @@ void main() {
     float spec = pow(light, 13.0);
     float rim = pow(1.0 - min(1.0, abs(depth)), 4.0);
     float wave = sin(v.y * 8.0 + depth * 3.0 - uTime * 2.4) * uPulse * 0.44;
-    float lift = 1.0 + wave + (ridge - 1.0) * 0.05 + min(lit, 1.2) * 0.045 + touch * 0.1 + loose * (1.3 + seed * 1.5);
+    float lift = 1.0 + wave + (ridge - 1.0) * 0.05 + min(lit, 1.2) * 0.045 + (ridge - 0.45) * uLevel * 0.1 + touch * 0.1 + loose * (1.3 + seed * 1.5);
     p = v.xy * uRadius * lift;
     size = uScale * (0.0062 + ridge * 0.0016 + light * 0.0035 + spec * 0.008 + rim * 0.0015 + min(lit, 1.0) * 0.007 + touch * 0.005);
     alpha = (0.25 + 0.36 * light + 0.5 * spec + 0.34 * rim) * (0.78 + 0.22 * shimmer) * mix(0.12, 1.3, ridge);
@@ -242,7 +278,7 @@ export function createGlDots(canvas: HTMLCanvasElement): DotRenderer | null {
     gl.enableVertexAttribArray(meta);
     gl.vertexAttribPointer(meta, 3, gl.FLOAT, false, STRIDE * 4, 12);
     loc = Object.fromEntries(["uRes", "uScale", "uRadius", "uRot", "uTime", "uPulse", "uExposure", "uFaceOn", "uDark", "uFace",
-      "uVisor", "uGather", "uTouch", "uRipple", "uArcFrom", "uArcTo", "uColor", "uBright"].map((name) => [name, gl.getUniformLocation(program!, name)]));
+      "uVisor", "uGather", "uTouch", "uRipple", "uArcFrom", "uArcTo", "uColor", "uBright", "uWave", "uWaveOffset", "uInward", "uLevel"].map((name) => [name, gl.getUniformLocation(program!, name)]));
     gl.disable(gl.DEPTH_TEST);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -281,13 +317,22 @@ export function createGlDots(canvas: HTMLCanvasElement): DotRenderer | null {
       const base = f.dark ? DARK : LIGHT;
       gl.uniform3f(loc.uColor, base[0], base[1], base[2]);
       gl.uniform3f(loc.uBright, DARK_BRIGHT[0], DARK_BRIGHT[1], DARK_BRIGHT[2]);
-      gl.drawArrays(gl.POINTS, 0, count);
+      gl.uniform1f(loc.uLevel, f.level ?? 0);
+      if (f.wave) {
+        gl.uniform1fv(loc.uWave, f.wave.levels);
+        gl.uniform1f(loc.uWaveOffset, f.wave.offset);
+        gl.uniform1f(loc.uInward, f.wave.inward);
+      }
+      gl.drawArrays(gl.POINTS, 0, f.wave ? count + WAVE_RINGS * WAVE_DOTS : count);
     },
     dispose() {
       canvas.removeEventListener("webglcontextlost", onLost);
       canvas.removeEventListener("webglcontextrestored", onRestored);
       if (buffer) gl.deleteBuffer(buffer);
       if (program) gl.deleteProgram(program);
+      // Browsers keep only so many WebGL contexts and drop the oldest, which would be Home's orb. Hand this one back
+      // once its canvas has really left the page.
+      window.setTimeout(() => { if (!canvas.isConnected) gl.getExtension("WEBGL_lose_context")?.loseContext(); }, 0);
     },
   };
 }
