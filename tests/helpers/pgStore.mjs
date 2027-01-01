@@ -27,6 +27,8 @@ export function pgTransport(db, sent, PreferencesConflict = Error, sentPrefs) {
 }
 
 
+const connection = r => ({ provider: r.provider, label: r.label || (r.provider === 'google' ? 'Google' : r.provider), watch: r.watch, config: r.config, accountEmail: r.account_email, scopes: r.scopes, status: r.status, connectedAt: String(r.connected_at), lastUsedAt: r.last_used_at && String(r.last_used_at), lastError: r.last_error });
+
 /** A ServerStore (server/lib/store.ts) for one user, backed by PGlite. Call asUser(userId) before using it. */
 export function pgStore(db, userId, PreferencesConflict, HttpError) {
   const one = async (sql, params = []) => (await db.query(sql, params)).rows[0];
@@ -73,16 +75,33 @@ export function pgStore(db, userId, PreferencesConflict, HttpError) {
     async putEmbeddings(entries) { for (const [key, vector] of entries) await this.putEmbedding(key, vector); },
     async getConnection(provider) {
       const r = await one('select * from public.connections where provider = $1', [provider]);
-      return r ? { provider: r.provider, accountEmail: r.account_email, scopes: r.scopes, status: r.status, connectedAt: String(r.connected_at), lastUsedAt: r.last_used_at && String(r.last_used_at), lastError: r.last_error } : null;
+      return r ? connection(r) : null;
     },
+    async listConnections() { return (await db.query('select * from public.connections order by connected_at')).rows.map(connection); },
+    async claimChecks(before) { return (await db.query("update public.connections set checked_at = now() where status = 'active' and (checked_at is null or checked_at < $1) returning provider", [before])).rows.map(r => r.provider); },
+    async knownUpdates(source, ids) { return new Set((await db.query('select external_id from public.app_updates where source = $1 and external_id = any($2::text[])', [source, ids])).rows.map(r => r.external_id)); },
+    async addUpdates(updates) {
+      let added = 0;
+      for (const u of updates) added += (await db.query(`insert into public.app_updates (source, external_id, kind, title, detail, link, ref, importance, why, next, happened_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        on conflict (user_id, source, external_id) do nothing returning id`, [u.source, u.externalId, u.kind, u.title, u.detail, u.link ?? null, u.ref ?? null, u.importance, u.why, u.next, u.happenedAt])).rows.length;
+      return added;
+    },
+    async listUpdates(limit) {
+      return (await db.query("select * from public.app_updates where status <> 'done' order by created_at desc limit $1", [limit])).rows.map(r => ({ id: r.id, source: r.source, kind: r.kind, title: r.title, detail: r.detail, link: r.link ?? undefined, ref: r.ref ?? undefined,
+        importance: r.importance, why: r.why, next: r.next, status: r.status, happenedAt: new Date(r.happened_at).toISOString(), createdAt: new Date(r.created_at).toISOString() }));
+    },
+    async setUpdates(ids, status) { return (await db.query('update public.app_updates set status = $2 where id = any($1::uuid[]) returning id', [ids, status])).rows.length; },
+    async pruneUpdates(before) { await db.query('delete from public.app_updates where created_at < $1', [before]); },
+    async listFollowUps() { return (await db.query("select data, revision from public.brain_records where collection = 'followUps' and not deleted order by id")).rows.map(r => ({ data: r.data, revision: Number(r.revision) })); },
     async putConnection(row) {
-      await db.query(`insert into public.connections (user_id, provider, account_email, scopes, status) values ($1, $2, $3, $4, $5)
-        on conflict (user_id, provider) do update set account_email = excluded.account_email, scopes = excluded.scopes, status = excluded.status, connected_at = now(), last_error = null`,
-        [userId, row.provider, row.accountEmail, row.scopes, row.status]);
+      await db.query(`insert into public.connections (user_id, provider, account_email, scopes, status, label, config) values ($1, $2, $3, $4, $5, $6, $7::jsonb)
+        on conflict (user_id, provider) do update set account_email = excluded.account_email, scopes = excluded.scopes, status = excluded.status, connected_at = now(), last_error = null, label = coalesce(excluded.label, connections.label), config = coalesce(excluded.config, connections.config)`,
+        [userId, row.provider, row.accountEmail, row.scopes, row.status, row.label ?? null, row.config ? JSON.stringify(row.config) : null]);
     },
     async markConnection(provider, patch) {
       if (patch.status) await db.query('update public.connections set status = $2 where provider = $1', [provider, patch.status]);
       if (patch.lastError !== undefined) await db.query('update public.connections set last_error = $2 where provider = $1', [provider, patch.lastError]);
+      if (patch.watch !== undefined) await db.query('update public.connections set watch = $2 where provider = $1', [provider, patch.watch]);
       if (patch.used) await db.query('update public.connections set last_used_at = now() where provider = $1', [provider]);
     },
     async deleteConnection(provider) { await db.query('delete from public.connections where provider = $1', [provider]); },

@@ -2,7 +2,8 @@ import { describeExternal, toolTier } from "../../src/services/actionPolicy";
 import { productionDeps, secretsAvailable, type Deps } from "../lib/context";
 import { completeGoogleConnection, connectionStatus, disconnectGoogle, googleSession, startGoogleConnection, type GoogleAccess } from "../lib/google";
 import { listEvents, validTimeZone } from "../lib/googleApi";
-import { googleToolset } from "../lib/googleTools";
+import { connectedToolset, connectorRequest } from "../lib/connectors";
+import { inZone } from "../lib/zone";
 import { HttpError, json, readJson, route } from "../lib/http";
 
 /**
@@ -17,14 +18,15 @@ export function googleHandlers(deps: Deps = productionDeps) {
   };
   return {
     GET: route(async request => {
+      const connector = await connectorRequest(deps, request);
+      if (connector) return connector;
       const params = new URL(request.url).searchParams;
       const action = params.get("action") || "status";
       const { userId, store } = await deps.caller(request);
       if (action === "status") return json({ configured: !!deps.google?.(), ...connectionStatus(await store.getConnection("google")) });
       if (action === "tools") {
-        if (!deps.google?.() || !(await secretsAvailable(deps))) return json({ connected: false, definitions: [], instructions: "" });
-        const google = await googleSession(deps, store);
-        const tools = google && googleToolset(google, store, validTimeZone(params.get("timeZone")) || "UTC");
+        if (!(await secretsAvailable(deps))) return json({ connected: false, definitions: [], instructions: "" });
+        const tools = await connectedToolset(deps, store, validTimeZone(params.get("timeZone")));
         if (!tools) return json({ connected: false, definitions: [], instructions: "" });
         return json({ connected: true, definitions: tools.definitions, instructions: tools.instructions });
       }
@@ -44,8 +46,10 @@ export function googleHandlers(deps: Deps = productionDeps) {
       throw new HttpError(400, "Unknown request.");
     }),
     POST: route(async request => {
-      await requireConfigured();
+      const connector = await connectorRequest(deps, request);
+      if (connector) return connector;
       const action = new URL(request.url).searchParams.get("action") || "complete";
+      if (action !== "tool" && action !== "propose") await requireConfigured();
       const { store } = await deps.caller(request);
       const text = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max ? v : "";
       if (action === "tool" || action === "propose") {
@@ -53,12 +57,12 @@ export function googleHandlers(deps: Deps = productionDeps) {
         const toolName = text(body.tool, 100);
         const toolArgs = body.args && typeof body.args === "object" && !Array.isArray(body.args) ? (body.args as Record<string, unknown>) : {};
         const timeZone = validTimeZone(body.timeZone) || "UTC";
-        const google = await googleSession(deps, store);
-        const tools = google && googleToolset(google, store, timeZone);
-        if (!tools?.definitions.some(t => t.function.name === toolName)) throw new HttpError(403, "Connect Google in Settings to use this tool.");
+        const tools = await connectedToolset(deps, store, timeZone);
+        if (!tools?.definitions.some(t => t.function.name === toolName)) throw new HttpError(403, `Connect ${toolName.startsWith("app_") ? "this app" : "Google"} in Settings to use this tool.`);
         if (action === "tool") {
           if (toolName === "send_email" || toolName === "send_draft") throw new HttpError(403, "Sending email needs the user's approval.");
-          return json(await tools.execute(toolName, toolArgs, request.signal));
+          if (toolName.startsWith("app_") && toolTier(toolName) !== "read") throw new HttpError(403, "This needs the user's approval.");
+          return json(await inZone(timeZone, () => tools.execute(toolName, toolArgs, request.signal)));
         }
         const prepared = await tools.prepare?.(toolName, toolArgs, request.signal);
         const finalArgs = prepared?.args ?? toolArgs;
@@ -92,6 +96,8 @@ export function googleHandlers(deps: Deps = productionDeps) {
       return json(await completeGoogleConnection(deps, request, store, input));
     }),
     DELETE: route(async request => {
+      const connector = await connectorRequest(deps, request);
+      if (connector) return connector;
       const { store } = await deps.caller(request);
       await disconnectGoogle(deps, store);
       return json({ connected: false });

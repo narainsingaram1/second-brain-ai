@@ -9,7 +9,7 @@ import { FILE_KIND_LABELS, fileSummary } from "../utils/studioFiles";
 export type ToolTier = "read" | "internal" | "external_reversible" | "external_irreversible" | "browser";
 
 const READ = new Set(["list_resume_versions", "health_summary", "body_summary", "training_summary", "nutrition_summary", "search_foods", "search_exercises", "review_queue", "weak_spots", "whats_slipping", "week_digest", "plan_day", "suggest_note_filing", "email_suggestions", "list_deleted", "note_versions", "query_records", "read_record", "read_records", "search_records", "search_conversations", "recall_conversation", "search_memories",
-  "list_calendar_events", "search_email", "read_email", "read_url", "web_search",
+  "list_calendar_events", "list_updates", "list_follow_ups", "search_email", "read_email", "read_url", "web_search",
   // Saved logins: sites and partly hidden usernames only.
   "vault_list",
   // Runs in a sandbox with no network and no way back into the app; it only ever returns results.
@@ -17,7 +17,13 @@ const READ = new Set(["list_resume_versions", "health_summary", "body_summary", 
   // These move what is on screen (open a note, switch pages). They change none of the user's data and leave the app nowhere else.
   "open_in_app", "control_app"]);
 /** Actions outside Synapse that can be undone there (a draft is not sent; an event without guests notifies no one). */
-const EXTERNAL_REVERSIBLE = new Set(["create_email_draft", "create_calendar_event"]);
+const EXTERNAL_REVERSIBLE = new Set(["create_email_draft", "create_calendar_event", "mark_updates_done", "set_app_watching"]);
+/**
+ * Tools of connected apps carry their risk level at the start of their name, put there by the server when the app was
+ * connected (server/lib/connectors.ts): reading runs by itself, a change that can be undone takes one approval, and
+ * anything else, including whatever the app doesn't vouch for, is approved and then confirmed.
+ */
+export const CONNECTED_TIERS = { read: "app_read_", edit: "app_edit_", send: "app_send_" } as const;
 const MEMORY = new Set(["remember_memory", "update_memory", "forget_memory", "organize_memory"]);
 const INTERNAL = new Set(["create_task", "update_task", "delete_task", "complete_habit", "create_habit", "log_journal",
   "create_note", "create_note_from_link", "update_note", "create_event", "update_event", "delete_event", "create_tracker_item", "update_tracker_item", "create_course",
@@ -29,7 +35,7 @@ const INTERNAL = new Set(["create_task", "update_task", "delete_task", "complete
   "create_workout_plan", "update_workout_plan", "delete_workout_plan", "log_progress_photo", "update_progress_photo", "delete_progress_photo",
   "log_food", "update_food_log", "delete_food_log", "create_custom_food", "update_custom_food", "delete_custom_food",
   "create_routine", "update_routine", "delete_routine", "save_day_plan", "update_planning_settings", "put_off_slipping", "update_reminder_settings", "update_email_suggestions", "restore_deleted", "restore_note_version",
-  "create_file", "update_file", "delete_file"]);
+  "create_file", "update_file", "delete_file", "create_follow_up", "update_follow_up", "delete_follow_up"]);
 /** Every tool that changes the user's own data, for the coverage check. */
 export const INTERNAL_TOOLS: ReadonlySet<string> = INTERNAL;
 
@@ -38,7 +44,8 @@ export const INTERNAL_TOOLS: ReadonlySet<string> = INTERNAL;
  * Some tiers depend on the arguments: an event with guests makes Google email invitations.
  */
 export function toolTier(name: string, args: Record<string, unknown> = {}): ToolTier {
-  if (READ.has(name)) return "read";
+  if (READ.has(name) || name.startsWith(CONNECTED_TIERS.read)) return "read";
+  if (name.startsWith(CONNECTED_TIERS.edit)) return "external_reversible";
   // Work in the user's Chrome. The extension gates each step itself: user-only fields are refused and steps that
   // commit something wait for the user's live go-ahead, so these never become stored approvals.
   if (name.startsWith("browser_")) return "browser";
@@ -55,7 +62,7 @@ export function toolTier(name: string, args: Record<string, unknown> = {}): Tool
 
 /** Reads whose content came from somewhere other than the user's own words in this conversation. */
 export function readsUntrustedContent(tool: string, sourceTypes: string[]): boolean {
-  return tool.startsWith("browser_") || tool.startsWith("desktop_") || tool === "recall_conversation" || tool === "search_conversations" || tool === "search_email" || tool === "read_email" || tool === "email_suggestions" || tool === "read_url" || tool === "web_search" || sourceTypes.includes("document");
+  return tool.startsWith("app_") || tool === "list_updates" || tool.startsWith("browser_") || tool.startsWith("desktop_") || tool === "recall_conversation" || tool === "search_conversations" || tool === "search_email" || tool === "read_email" || tool === "email_suggestions" || tool === "read_url" || tool === "web_search" || sourceTypes.includes("document");
 }
 
 export interface TurnContext {
@@ -74,6 +81,8 @@ export function approvalReason(tool: string, ctx: TurnContext, args: Record<stri
   if (tier === "read" || tier === "browser" || MEMORY.has(tool)) return null; // Memory has its own review controls; the browser asks live.
   if (tool === "create_calendar_event" && tier === "external_irreversible") return "Google will email invitations to the guests.";
   if (tool === "send_email" || tool === "send_draft") return "Sending email always needs your approval. It cannot be unsent.";
+  if (tool.startsWith(CONNECTED_TIERS.edit)) return "This changes something in a connected app.";
+  if (tool.startsWith(CONNECTED_TIERS.send)) return "Other people may see this, or it may not be possible to undo.";
   if (tier === "external_irreversible") return "Actions outside Synapse always need your approval.";
   if (tool.startsWith("delete_")) return "Deleting needs your approval.";
   if (tool === "update_note" && typeof args.replaceTranscript === "string" && !args.replaceTranscript.trim()) return "Deleting a recording's transcript needs your approval.";
@@ -87,7 +96,7 @@ export function approvalReason(tool: string, ctx: TurnContext, args: Record<stri
 const LABELS: Record<string, string> = {
   remindAt: "Reminder", title: "Title", name: "Name", status: "Status", dueDate: "Due date", dueTime: "Due time", description: "Description", section: "Section",
   subsection: "Subsection", priority: "Priority", date: "Date", startTime: "Start", endTime: "End", location: "Location", content: "Content",
-  progress: "Progress", targetDate: "Target date", completed: "Completed", notes: "Notes", transcript: "Transcript",
+  checkOn: "Comes up", waitingOn: "Waiting on", progress: "Progress", targetDate: "Target date", completed: "Completed", notes: "Notes", transcript: "Transcript",
 };
 const show = (value: unknown) => {
   if (value === undefined || value === null || value === "") return "—";
@@ -96,7 +105,7 @@ const show = (value: unknown) => {
 };
 const recordName = (m: Mutation) => ("name" in m.record ? m.record.name : (m.record as { title?: string }).title) || (m.record as { date?: string }).date || "Untitled";
 const NOUNS: Record<string, string> = { task: "task", habit: "habit", journal: "journal entry", knowledge: "note", tracker: "tracker entry", event: "event", health: "health day", workout: "workout", workout_plan: "training plan", progress_photo: "progress photo", nutrition_log: "food log", custom_food: "custom food", course: "course", deck: "flashcard deck", quiz: "quiz", document: "document",
-  workspace: "workspace", folder: "note folder", section: "section", routine: "routine", file: "file" };
+  workspace: "workspace", folder: "note folder", section: "section", routine: "routine", file: "file", follow_up: "follow-up" };
 const SECTION_SUMMARIES: Record<string, (before: string, after: string) => string> = {
   create_section: (_, a) => `Add section "${a}"`, rename_section: (b, a) => `Rename section "${b}" to "${a}"`, delete_section: b => `Delete section "${b}"`,
   rename_subsection: b => `Rename a subsection in "${b}"`, delete_subsection: b => `Delete a subsection in "${b}"`,
@@ -167,6 +176,7 @@ export function describeMutation(tool: string, m: Mutation): { summary: string; 
   if (m.remove && m.type === "workspace") return { summary: `Delete workspace "${recordName(m)}"`, details: ["Removes the workspace with all of its tracker entries, or its courses with their decks, quizzes and grades."] };
   if (m.remove && m.type === "course") return { summary: `Delete course "${recordName(m)}"`, details: ["Removes the course with its flashcard decks, quizzes and grades. Tasks stay."] };
   if (m.remove && m.type === "folder") return { summary: `Delete note folder "${recordName(m)}"`, details: ["Its notes and subfolders move up a level; no notes are deleted."] };
+  if (m.remove && m.type === "follow_up") return { summary: `Stop waiting on "${recordName(m)}"`, details: [] };
   if (m.remove) return { summary: `Delete ${noun} "${recordName(m)}"`, details: ["Removes it from your workspace. It stays in Recently deleted on this device for 30 days."] };
   if (!m.expected) return { summary: `Create ${noun} "${recordName(m)}"`, details: [] };
   const before = m.expected as unknown as Record<string, unknown>, after = m.record as unknown as Record<string, unknown>;

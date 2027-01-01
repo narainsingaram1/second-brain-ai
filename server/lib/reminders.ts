@@ -37,7 +37,7 @@ function list(title: string, lines: string[]) {
 }
 
 /** What the morning brief adds when it is known: classes that day, and how much is due for review. */
-export interface BriefExtras { courses?: Course[]; review?: string; slipping?: string[] }
+export interface BriefExtras { courses?: Course[]; review?: string; slipping?: string[]; updates?: string[] }
 /** What should go out right now. Plain rules over the user's own records, so reminders cost no AI usage. */
 export function dueReminders(tasks: Task[], events: CalendarEvent[], prefs: ReminderPrefs, now: Date, more: BriefExtras = {}): Reminder[] {
   const clock = localClock(now, prefs.timeZone);
@@ -52,6 +52,7 @@ export function dueReminders(tasks: Task[], events: CalendarEvent[], prefs: Remi
       list("Overdue", overdue.map(t => `${t.title} (${shortDate(t.dueDate)})`)),
       list("Classes", classesOn({ study: { courses: more.courses || [] } as unknown as StudyState }, clock.date).map(c => `${c.title}, ${formatTime(c.start)}${c.location ? ` at ${c.location}` : ""}`)),
       list("On your calendar", todayEvents.map(e => e.startTime ? `${e.title}, ${formatTime(e.startTime)}` : e.title)),
+      list("New and needs you", more.updates || []),
       list("Might slip", more.slipping || []),
       more.review ? `To review\n• ${more.review}. Reply "quiz me" to do it here.` : "",
     ].filter(Boolean);
@@ -95,7 +96,8 @@ export async function runReminders(telegram: TelegramClient, admin: AdminStore, 
           // Late tasks have their own list in the brief.
           return { review: reviewSummary(state, date).label, slipping: slips.filter(s => s.kind !== "overdue" && s.kind !== "stale" && s.urgency >= 40).slice(0, 4).map(s => `${s.title}: ${s.why[0].toLowerCase()}${s.why.slice(1)}`) };
         }).catch(() => null);
-        if (extras) due = dueReminders(tasks, events, account, now, { courses, ...extras });
+        const updates = await admin.briefUpdates?.(account.userId, new Date(now.getTime() - 86_400_000).toISOString()).catch(() => []) || [];
+        if (extras || updates.length) due = dueReminders(tasks, events, account, now, { courses, ...extras, updates });
       }
       if (!due.length) continue;
       let alertsLeft = ALERTS_PER_DAY - await admin.countNotifications(account.userId, new Date(now.getTime() - 86_400_000).toISOString());

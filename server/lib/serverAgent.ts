@@ -125,6 +125,12 @@ async function runTurn(store: ServerStore, key: string, input: AgentRequest, emi
     emit({ type: "saved", ...saved, action, entityType, title });
   };
 
+  const connected = externalTools && { ...externalTools, execute: async (...call: Parameters<ExternalToolset["execute"]>) => {
+    const done = await externalTools.execute(...call);
+    // A follow-up saved with an email shows in the open app at once.
+    if (done.records?.length) emit({ type: "saved", records: done.records, preferences: {}, action: "follow_up", entityType: "memory", title: "Follow-up" });
+    return done;
+  } };
   const result = await AutonomousBrainAgent.execute(input.message.content, state, key, state.selectedModel, {
     signal,
     temporary: input.temporary,
@@ -155,7 +161,7 @@ async function runTurn(store: ServerStore, key: string, input: AgentRequest, emi
     app: input.app ? command => emit({ type: "app", command }) : undefined,
     canHandOff: input.page,
     budget: input.budget,
-    externalTools: combineToolsets(web ? webToolset(web, key, state.selectedModel, input.providerBase) : undefined, externalTools),
+    externalTools: combineToolsets(web ? webToolset(web, key, state.selectedModel, input.providerBase) : undefined, connected),
     retrieval: {
       documentText: id => texts.get(id),
       prepare: loadTexts,

@@ -4,8 +4,7 @@ import { plainIrisUi } from "../../src/utils/irisUi";
 import { conditionHolds, dueSlot, localClock, ROUTINE_CHANNEL_NOTE, routinePrompt, routineThread, routineZone } from "../../src/utils/routines";
 import type { AdminStore } from "./admin";
 import { providerKey, type Deps } from "./context";
-import { googleSession } from "./google";
-import { googleToolset } from "./googleTools";
+import { connectedToolset } from "./connectors";
 import { HttpError } from "./http";
 import { runServerAgent } from "./serverAgent";
 import type { ServerStore } from "./store";
@@ -46,8 +45,7 @@ export async function runRoutine(deps: Deps, store: ServerStore, routine: Routin
     if (await store.countRoutineRuns(new Date(Date.now() - 86_400_000).toISOString()) > ROUTINE_RUNS_PER_DAY)
       return await finish({ status: "failed", summary: `Routines ran ${ROUTINE_RUNS_PER_DAY} times in the last day, the daily limit. This run was skipped.` });
     const key = await providerKey(deps, store);
-    const google = await googleSession(deps, store).catch(() => null);
-    const tools = google ? googleToolset(google, store, routine.timeZone) : undefined;
+    const tools = await connectedToolset(deps, store, routine.timeZone);
     const message: AIMessage = { id: crypto.randomUUID(), role: "user", content: routinePrompt(routine, options.date), timestamp: new Date().toISOString() };
     let result: AgentExecutionResult | undefined;
     await runServerAgent(store, key, {

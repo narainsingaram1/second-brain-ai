@@ -218,6 +218,28 @@ $$);
 
 A routine runs once per scheduled day, up to three hours late if a wake is missed. Its condition (for example "only when tasks are overdue") is checked first with plain rules, so quiet days use no AI credits. Each account is limited to 24 runs a day; each run is capped at 16 model rounds and about 3 minutes. Routines in Suggest mode, deletions, and changes made after reading email or web pages always wait for approval. A routine can't create or change routines.
 
+## Connected apps, news and follow-ups
+
+1. Apply `supabase/migrations/202701010001_connected_apps.sql` in the Supabase SQL editor before deploying. It is additive.
+2. No new environment variables or functions. News is looked for on the same wake as routines (`/api/routines`, every 15 minutes), so the routine schedule above must be set up for news and replies to be found while the app is closed. While the app is open it also asks every 5 minutes; the server looks at most once every 10.
+3. In the app, open Settings > Connections. "Tell me what's new" is off for every app until the user turns it on.
+
+**Risk levels.** The server puts a connected tool's risk level at the start of its name when the app is connected, and `src/services/actionPolicy.ts` reads it. `app_read_` runs by itself. `app_edit_` waits for one approval, in the app or Telegram. `app_send_` waits for an approval and a confirmation, in the app only. A tool the app does not label is `app_send_`. Reading a connected app counts as reading untrusted content for the rest of the turn.
+
+**MCP apps** need a public `https://` server using Streamable HTTP, with a bearer token, a sign-in page, or neither. The tool list is read when the app is connected; connect it again to pick up new tools.
+
+**Signing in to an MCP app** follows the MCP authorization spec (OAuth 2.1 with PKCE; the app must support `S256`). The user returns to `<origin>/connect/app`. Synapse introduces itself in one of three ways:
+
+- With its public page, `<PUBLIC_APP_URL>/connect/client.json`, when the app supports that and the user is on that address. `PUBLIC_APP_URL` defaults to the Vercel production domain. The page must open without a login, so don't put Deployment Protection on production.
+- Otherwise by registering itself with the app, if the app allows it.
+- Otherwise the user registers Synapse in the app's developer settings and enters the client ID and secret in Settings > Connections.
+
+Tokens, and any client secret, are sealed in `user_secrets`. They are renewed when they run out, and revoked at the app on disconnect where it supports that.
+
+**News** covers unread inbox mail, calendar changes made by others, and GitHub review requests, assignments and mentions. New email's sender, subject and first line go to the account's AI provider to be sorted; mail that looks automatic is not sent. Urgent news is texted between 7:00 and 22:00 in the user's time zone when Telegram is linked with alerts on.
+
+**Follow-ups.** An email sent or drafted by the assistant is watched for a reply, 3 days by default, whether or not news is on. A reply closes the follow-up. One with no reply shows in Catch up and the morning brief.
+
 ## Remove the aggregate snapshot cap
 
 Apply `supabase/migrations/202611130001_remove_snapshot_limit.sql` in the Supabase SQL editor, then deploy the updated frontend. It removes the `brains.brain_size` constraint and the size checks in the installed `save_brain` and (when present) `save_brain_prefs` functions. It supports both snapshot-only and per-record databases and can be reapplied. Existing validation, account isolation, revision checks, and per-record limits remain in force. Export pending changes before reloading, and retry the failed save after applying the migration.

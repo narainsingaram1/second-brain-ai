@@ -62,7 +62,7 @@ test('sending always waits for approval, shows the full message, and goes out ex
     const [reply, stranger] = result.approvals;
     assert.equal(reply.summary, 'Send email to smith@gatech.edu: "Re: Meeting"');
     assert.equal(reply.preview, longBody, 'the full message is shown, not a snippet');
-    assert.deepEqual(reply.details, ['Sent as a reply in the same thread.']);
+    assert.deepEqual(reply.details, ['Sent as a reply in the same thread.', "If nobody replies in 3 days, you'll be reminded."]);
     assert.equal(reply.warnings, undefined, 'a known correspondent raises no warning');
     assert.deepEqual(stranger.warnings, ['You have never emailed stranger@evil.example or received email from them. Check the address.']);
 

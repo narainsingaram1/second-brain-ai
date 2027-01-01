@@ -44,6 +44,24 @@ export async function listEvents(google: GoogleSession, from: string, to: string
   }).filter(e => e.date <= to && (e.endDate || e.date) >= from);
 }
 
+export interface ChangedEvent { id: string; title: string; updated: string; start: string; when: string; link?: string; cancelled: boolean; invited: boolean }
+/** Events in the next two weeks that someone else changed, cancelled or invited the user to in the last few hours. */
+export async function changedEvents(google: GoogleSession, timeZone: string, now: Date): Promise<ChangedEvent[]> {
+  const params = new URLSearchParams({ updatedMin: new Date(now.getTime() - 6 * 3_600_000).toISOString(), timeMin: now.toISOString(), timeMax: new Date(now.getTime() + 14 * 86_400_000).toISOString(),
+    singleEvents: "true", showDeleted: "true", orderBy: "updated", timeZone, maxResults: "50" });
+  const body = await google.json<{ items?: any[] }>(`${CAL}?${params}`), series = new Set<string>();
+  return (body.items || []).flatMap(e => {
+    const start = e.start?.dateTime || e.start?.date;
+    // The user's own edits are not news to them, and a changed series is one change.
+    if (!start || !e.updated || !e.organizer || e.organizer.self || (e.recurringEventId && series.has(e.recurringEventId))) return [];
+    if (e.recurringEventId) series.add(e.recurringEventId);
+    const day = new Date(e.start.date ? `${start}T12:00:00Z` : start).toLocaleString("en-US", { timeZone: e.start.date ? "UTC" : timeZone, weekday: "short", month: "short", day: "numeric", ...(e.start.date ? {} : { hour: "numeric", minute: "2-digit" }) });
+    return [{ id: String(e.recurringEventId || e.id), title: String(e.summary || "(No title)").slice(0, 250), updated: new Date(e.updated).toISOString(), start: new Date(start).toISOString(), when: `${day}${e.location ? `, ${String(e.location).slice(0, 120)}` : ""}`,
+      ...(typeof e.htmlLink === "string" && e.htmlLink.startsWith("https://") ? { link: e.htmlLink } : {}), cancelled: e.status === "cancelled",
+      invited: (e.attendees || []).some((a: any) => a.self && a.responseStatus === "needsAction") }];
+  });
+}
+
 export interface NewEvent { title: string; date: string; startTime?: string; endTime?: string; timeZone: string; location?: string; description?: string; attendees?: string[] }
 const EMAIL = /^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[^\s@<>(),;:"]+$/;
 
@@ -84,13 +102,25 @@ const decodeEntities = (text: string) => text.replace(/&nbsp;/g, " ").replace(/&
 
 /** Messages matching a Gmail search (same syntax as the Gmail search box). Metadata and snippet only. */
 export async function searchEmail(google: GoogleSession, query: string, max = 10): Promise<EmailSummary[]> {
+  return Promise.all((await emailIds(google, query, max)).map(id => emailSummary(google, id)));
+}
+export async function emailIds(google: GoogleSession, query: string, max: number): Promise<string[]> {
   const list = await google.json<{ messages?: Array<{ id: string }> }>(`${GMAIL}/messages?${new URLSearchParams({ q: query.slice(0, 500), maxResults: String(Math.min(Math.max(max, 1), 25)) })}`);
-  return Promise.all((list.messages || []).map(async ({ id }) => {
+  return (list.messages || []).map(m => m.id);
+}
+export async function emailSummary(google: GoogleSession, id: string): Promise<EmailSummary> {
     const m = await google.json<any>(`${GMAIL}/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=To&metadataHeaders=Subject&metadataHeaders=Date`);
     const h = m.payload?.headers;
     return { id: String(m.id), threadId: String(m.threadId), from: header(h, "From").slice(0, 300), to: header(h, "To").slice(0, 500), subject: header(h, "Subject").slice(0, 300),
       date: header(h, "Date"), snippet: decodeEntities(String(m.snippet || "")).slice(0, 300), unread: Array.isArray(m.labelIds) && m.labelIds.includes("UNREAD") };
-  }));
+}
+/** The messages of a thread, oldest first, by who wrote them. Null when the thread is gone. */
+export async function threadMessages(google: GoogleSession, threadId: string): Promise<Array<{ id: string; from: string; at: number; sent: boolean; draft: boolean; snippet: string }> | null> {
+  let thread: any;
+  try { thread = await google.json<any>(`${GMAIL}/threads/${encodeURIComponent(threadId)}?format=metadata&metadataHeaders=From`); }
+  catch (error) { if (error instanceof HttpError && /HTTP 404/.test(error.message)) return null; throw error; }
+  return (thread.messages || []).map((m: any) => ({ id: String(m.id), from: header(m.payload?.headers, "From"), at: Number(m.internalDate) || 0, sent: (m.labelIds || []).includes("SENT"), draft: (m.labelIds || []).includes("DRAFT"),
+    snippet: decodeEntities(String(m.snippet || "")).slice(0, 300) })).sort((a: { at: number }, b: { at: number }) => a.at - b.at);
 }
 
 const decodeBody = (data?: string) => {
@@ -181,7 +211,7 @@ export function rawMessage(m: ComposedMessage): string {
 export async function createDraft(google: GoogleSession, draft: NewDraft) {
   const m = await composeMessage(google, draft);
   const created = await google.json<any>(`${GMAIL}/drafts`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ message: { raw: rawMessage(m), ...(m.threadId ? { threadId: m.threadId } : {}) } }) });
-  return { draftId: String(created.id), messageId: String(created.message?.id || ""), to: m.to, subject: m.subject, link: "https://mail.google.com/mail/u/0/#drafts" };
+  return { draftId: String(created.id), messageId: String(created.message?.id || ""), threadId: String(created.message?.threadId || m.threadId || ""), to: m.to, subject: m.subject, link: "https://mail.google.com/mail/u/0/#drafts" };
 }
 
 export const MAX_SEND_BODY = 10_000;

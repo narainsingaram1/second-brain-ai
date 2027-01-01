@@ -3,6 +3,7 @@ import { HttpError, json, readJson, route } from "../lib/http";
 import { loadWorkspace } from "../lib/serverAgent";
 import { runDueRoutines, runRoutine } from "../lib/routines";
 import { sameSecret } from "../lib/telegram";
+import { runUpdates } from "../lib/updates";
 import { localClock, routineZone } from "../../src/utils/routines";
 
 const RECENT_RUNS = 40;
@@ -20,7 +21,8 @@ export function routinesHandlers(deps: Deps = productionDeps) {
   const schedule = async () => {
     const admin = deps.admin?.();
     if (!admin) throw new HttpError(503, "Routines need the server's service role key.");
-    const work = runDueRoutines(deps, admin);
+    // The same wake looks for news in connected apps. Neither waits for the other, and one failing doesn't stop the other.
+    const work = Promise.all([runDueRoutines(deps, admin), runUpdates(deps, admin).catch(error => { console.error("[updates] tick failed", error instanceof Error ? error.message : error); return null; })]).then(([routines, updates]) => ({ ...routines, updates }));
     // Answer the scheduler at once; the runs continue in the background for up to the function's time limit.
     if (deps.background) { deps.background(work.catch(error => console.error("[routines] tick failed", error instanceof Error ? error.message : error))); return json({ started: true }); }
     return json(await work);

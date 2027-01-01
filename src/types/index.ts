@@ -951,7 +951,7 @@ export interface AuditLogEntry {
   timestamp: string;
   timeString: string;
   action: string;
-  entityType: 'task' | 'habit' | 'journal' | 'knowledge' | 'section' | 'tracker' | 'event' | 'course' | 'document' | 'deck' | 'quiz' | 'health' | 'workout' | 'workout_plan' | 'progress_photo' | 'nutrition_log' | 'custom_food' | 'file' | 'workspace' | 'folder' | 'routine' | 'plan' | 'email' | 'nudges';
+  entityType: 'task' | 'habit' | 'journal' | 'knowledge' | 'section' | 'tracker' | 'event' | 'course' | 'document' | 'deck' | 'quiz' | 'health' | 'workout' | 'workout_plan' | 'progress_photo' | 'nutrition_log' | 'custom_food' | 'file' | 'workspace' | 'folder' | 'routine' | 'plan' | 'email' | 'nudges' | 'follow_up' | 'connected_app';
   entityTitle: string;
   details?: string;
   canUndo: boolean;
@@ -1049,10 +1049,54 @@ export interface StudioFile {
   versions?: StudioFileVersion[];
 }
 
+/** Something the user is waiting on, brought up on its day (collection followUps). */
+export interface FollowUp {
+  id: string;
+  title: string;
+  kind: 'email' | 'task' | 'other';
+  /** Who or what it depends on. */
+  waitingOn?: string;
+  /** The Gmail thread watched for a reply. */
+  threadId?: string;
+  /** Written but not sent yet; the wait starts when it is. */
+  draft?: boolean;
+  taskId?: string;
+  /** Local date it comes up. */
+  checkOn: string;
+  /** Days to wait, counted again when a draft is sent. */
+  days: number;
+  status: 'waiting' | 'done';
+  sentAt?: string;
+  repliedAt?: string;
+  /** When the thread was last looked at. */
+  checkedAt?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Something new in a connected app. Kept on the server, not in the workspace: other people wrote it. */
+export interface AppUpdate {
+  id: string;
+  source: string;
+  kind: 'email' | 'reply' | 'event' | 'github';
+  title: string;
+  detail: string;
+  link?: string;
+  /** What to read it by in that app: a message ID, an event ID, owner/name#1. */
+  ref?: string;
+  importance: 'now' | 'today' | 'fyi';
+  why: string;
+  next: 'reply' | 'task' | 'event' | 'read' | 'none';
+  status: 'new' | 'seen' | 'done';
+  happenedAt: string;
+  createdAt: string;
+}
+
 export interface BrainState {
   agentMemory?: AgentMemory;
   studioFiles?: StudioFile[];
   routines?: Routine[];
+  followUps?: FollowUp[];
   userId?: string;
   tasks: Task[];
   sections: string[];

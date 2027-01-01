@@ -7,6 +7,10 @@
   "cleanUrls": true,
   "rewrites": [
     {
+      "source": "/connect/client.json",
+      "destination": "/api/google?action=client"
+    },
+    {
       "source": "/((?!api/|studio-sandbox).*)",
       "destination": "/index.html"
     }

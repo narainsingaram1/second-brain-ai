@@ -12,7 +12,7 @@ export const idToken = email => `${b64url({ alg: 'none' })}.${b64url({ email })}
 
 /** Google's OAuth, Calendar and Gmail endpoints, answering from in-memory fixtures and recording calls. */
 export const SEND_SCOPE = `${GMAIL_SCOPE} https://www.googleapis.com/auth/gmail.send`;
-export function mockGoogle({ scope = GMAIL_SCOPE, email = 'student@gatech.edu', events = [], messages = {}, drafts = {}, revokedRefresh = new Set() } = {}) {
+export function mockGoogle({ scope = GMAIL_SCOPE, email = 'student@gatech.edu', events = [], messages = {}, drafts = {}, threads = {}, revokedRefresh = new Set() } = {}) {
   const calls = [];
   const fetch = async (url, init = {}) => {
     const u = new URL(url);
@@ -34,6 +34,8 @@ export function mockGoogle({ scope = GMAIL_SCOPE, email = 'student@gatech.edu', 
       const ids = Object.keys(messages).filter(id => !address || JSON.stringify(messages[id].payload?.headers || []).toLowerCase().includes(address));
       return Response.json({ messages: ids.map(id => ({ id })) });
     }
+    const thread = u.pathname.match(/\/threads\/([^/]+)$/);
+    if (thread && threads[thread[1]]) return Response.json(threads[thread[1]]);
     const draft = u.pathname.match(/\/drafts\/([^/]+)$/);
     if (draft && drafts[draft[1]]) return Response.json(drafts[draft[1]]);
     const message = u.pathname.match(/\/messages\/([^/]+)$/);

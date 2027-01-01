@@ -17,6 +17,8 @@ export interface Deps {
   google?(): Omit<GoogleConfig, "redirectUri"> & { redirectUri?: string } | null;
   /** Network access to Google's APIs (mocked in tests). */
   googleFetch?: typeof fetch;
+  /** Network access to other connected apps (mocked in tests). */
+  appFetch?: typeof fetch;
   /** Network access for opening links the user shares; without it the assistant has no web tools. */
   web?: () => WebAccess;
   /** Telegram bot, or null when not configured. */
@@ -27,6 +29,8 @@ export interface Deps {
   /** Keeps work running after the response has been sent. */
   background?(work: Promise<unknown>): void;
   cronSecret?(): string;
+  /** The app's public address, where a sign-in service can look up who Synapse is. */
+  publicUrl?(): string;
 }
 
 export const productionDeps: Deps = {
@@ -55,6 +59,7 @@ export const productionDeps: Deps = {
   },
   background: work => waitUntil(work),
   cronSecret: () => serverEnv().cronSecret,
+  publicUrl: () => serverEnv().publicAppUrl,
 };
 
 export async function secretsAvailable(deps: Deps): Promise<boolean> {

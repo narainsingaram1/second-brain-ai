@@ -38,10 +38,12 @@ type Database = {
     CompositeTypes: Record<string, never>;
   };
 };
+/** Where Google and other apps send the user back. The code in that address is theirs, not an account sign-in. */
+const APP_RETURN = /^\/connect\//;
 let client: SupabaseClient<Database> | undefined;
 export function getSupabase() {
   if (!managedAuthConfigured) throw new Error("Account service is not configured. Contact the app owner.");
-  if (!client) client = createClient<Database>(url, key, { auth: { flowType: "pkce", autoRefreshToken: true, persistSession: true, detectSessionInUrl: true } });
+  if (!client) client = createClient<Database>(url, key, { auth: { flowType: "pkce", autoRefreshToken: true, persistSession: true, detectSessionInUrl: !APP_RETURN.test(globalThis.location?.pathname || "") } });
   return client;
 }
 export function authSession(user: User): AuthSession {

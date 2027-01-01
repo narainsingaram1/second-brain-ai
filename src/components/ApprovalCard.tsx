@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, Send, ShieldAlert, Undo2, X } from "lucide-react";
 import type { ApprovalRequest } from "../types";
+import { CONNECTED_TIERS } from "../services/actionPolicy";
 
 const STATUS: Record<ApprovalRequest["status"], string> = {
   pending: "Waiting for your decision",
@@ -20,6 +21,9 @@ export function ApprovalCard({ approval, onDecide }: { approval: ApprovalRequest
   const timer = useRef<number | undefined>(undefined);
   const pending = approval.status === "pending";
   const send = isSend(approval.tool);
+  // Other people may see it and it may not come back, so one stray click is not enough.
+  const confirmFirst = approval.tool.startsWith(CONNECTED_TIERS.send);
+  const [confirming, setConfirming] = useState(false);
   useEffect(() => () => window.clearInterval(timer.current), []); // Leaving the page cancels an unsent message.
 
   const decide = async (decision: "approve" | "reject") => {
@@ -28,6 +32,7 @@ export function ApprovalCard({ approval, onDecide }: { approval: ApprovalRequest
     try { await onDecide(decision); } finally { setBusy(null); }
   };
   const approve = () => {
+    if (confirmFirst && !confirming) return setConfirming(true);
     if (!send) return decide("approve");
     let left = SEND_DELAY_SECONDS;
     setCountdown(left);
@@ -52,10 +57,11 @@ export function ApprovalCard({ approval, onDecide }: { approval: ApprovalRequest
         <span className="approval-countdown">Sending in {countdown}s…</span>
         <button type="button" className="approval-reject" onClick={undo}><Undo2 size={14} />Undo</button>
       </> : <>
+        {confirming && !busy && <span className="approval-countdown">This goes out as you. Sure?</span>}
         <button type="button" className="approval-approve" disabled={!!busy || !onDecide} onClick={approve}>
-          {send ? <Send size={14} /> : <Check size={14} />}{busy === "approve" ? (send ? "Sending…" : "Applying…") : send ? "Send" : "Approve"}
+          {send ? <Send size={14} /> : <Check size={14} />}{busy === "approve" ? (send ? "Sending…" : "Applying…") : send ? "Send" : confirming ? "Yes, do it" : "Approve"}
         </button>
-        <button type="button" className="approval-reject" disabled={!!busy || !onDecide} onClick={() => decide("reject")}><X size={14} />{busy === "reject" ? "Rejecting…" : send ? "Don’t send" : "Reject"}</button>
+        <button type="button" className="approval-reject" disabled={!!busy || !onDecide} onClick={() => confirming ? setConfirming(false) : decide("reject")}><X size={14} />{busy === "reject" ? "Rejecting…" : confirming ? "Go back" : send ? "Don’t send" : "Reject"}</button>
       </>}
     </div> : <p role="status" className="approval-status">{send && approval.status === "executed" ? "Sent" : STATUS[approval.status]}{approval.error ? ` · ${approval.error}` : ""}</p>}
   </section>;

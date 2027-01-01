@@ -8,20 +8,20 @@ export function lastLook(user: string, now = Date.now()): string {
 }
 export function markLooked(user: string): void { try { localStorage.setItem(key(user), new Date().toISOString()); } catch { /* Shown again next time. */ } }
 
-const LISTS = ["tasks", "habits", "trackerItems"] as const;
+const LISTS = ["tasks", "habits", "trackerItems", "followUps"] as const;
 /** Opens Catch up from anywhere. */
 export const openCatchUp = () => window.dispatchEvent(new Event("synapse-catch-up"));
 
 /** Reverses exactly what one step changed, so undoing it later keeps everything done since. */
 export function undoOf(before: BrainState, after: BrainState): (state: BrainState) => BrainState {
   const lists = LISTS.filter((l) => before[l] !== after[l]).map((l) => {
-    const old = new Map((before[l] as { id: string }[]).map((r) => [r.id, r])), now = after[l] as { id: string }[];
+    const old = new Map(((before[l] || []) as { id: string }[]).map((r) => [r.id, r])), now = (after[l] || []) as { id: string }[];
     return { l, added: new Set(now.filter((r) => !old.has(r.id)).map((r) => r.id)), changed: new Map(now.flatMap((r) => { const was = old.get(r.id); return was && was !== r ? [[r.id, was] as const] : []; })) };
   });
   const radar = before.preferences?.radar !== after.preferences?.radar ? { was: before.preferences?.radar?.snoozed || {}, set: Object.keys(after.preferences?.radar?.snoozed || {}).filter((k) => before.preferences?.radar?.snoozed?.[k] !== after.preferences?.radar?.snoozed?.[k]) } : null;
   return (state) => {
     let next = state;
-    for (const { l, added, changed } of lists) next = { ...next, [l]: (next[l] as { id: string }[]).filter((r) => !added.has(r.id)).map((r) => changed.get(r.id) || r) } as BrainState;
+    for (const { l, added, changed } of lists) next = { ...next, [l]: ((next[l] || []) as { id: string }[]).filter((r) => !added.has(r.id)).map((r) => changed.get(r.id) || r) } as BrainState;
     if (radar) {
       const snoozed = { ...next.preferences?.radar?.snoozed };
       for (const k of radar.set) { if (radar.was[k]) snoozed[k] = radar.was[k]; else delete snoozed[k]; }

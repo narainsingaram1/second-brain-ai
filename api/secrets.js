@@ -617,6 +617,8 @@ typeof window !== "undefined" && Boolean(window.__TAURI_INTERNALS__ || window.__
 const url = {}.VITE_SUPABASE_URL || "";
 const key = {}.VITE_SUPABASE_PUBLISHABLE_KEY || "";
 const managedAuthConfigured = Boolean(url && key);
+/** Where Google and other apps send the user back. The code in that address is theirs, not an account sign-in. */
+const APP_RETURN = /^\/connect\//;
 let client;
 function getSupabase() {
 	if (!managedAuthConfigured) throw new Error("Account service is not configured. Contact the app owner.");
@@ -624,7 +626,7 @@ function getSupabase() {
 		flowType: "pkce",
 		autoRefreshToken: true,
 		persistSession: true,
-		detectSessionInUrl: true
+		detectSessionInUrl: !APP_RETURN.test(globalThis.location?.pathname || "")
 	} });
 	return client;
 }
@@ -742,6 +744,48 @@ const routineRun = (r) => ({
 	approvals: Number(r.approvals) || 0,
 	startedAt: new Date(r.started_at).toISOString(),
 	finishedAt: r.finished_at ? new Date(r.finished_at).toISOString() : null
+});
+/** Works before the migration that adds label, watch and config too: they are simply absent. */
+const connectionRow = (r) => ({
+	provider: r.provider,
+	label: r.label || (r.provider === "google" ? "Google" : r.provider),
+	watch: r.watch === true,
+	config: r.config ?? null,
+	accountEmail: r.account_email,
+	scopes: r.scopes,
+	status: r.status,
+	connectedAt: r.connected_at,
+	lastUsedAt: r.last_used_at,
+	lastError: r.last_error
+});
+const time = (v) => new Date(v).toISOString();
+const updateRow = (r) => ({
+	id: r.id,
+	source: r.source,
+	kind: r.kind,
+	title: r.title,
+	detail: r.detail,
+	...r.link ? { link: r.link } : {},
+	...r.ref ? { ref: r.ref } : {},
+	importance: r.importance,
+	why: r.why,
+	next: r.next,
+	status: r.status,
+	happenedAt: time(r.happened_at),
+	createdAt: time(r.created_at)
+});
+const updateColumns = (u) => ({
+	source: u.source,
+	external_id: u.externalId,
+	kind: u.kind,
+	title: u.title.slice(0, 300),
+	detail: u.detail.slice(0, 500),
+	link: u.link?.startsWith("https://") ? u.link.slice(0, 2e3) : null,
+	ref: u.ref?.slice(0, 300) ?? null,
+	importance: u.importance,
+	why: u.why.slice(0, 200),
+	next: u.next,
+	happened_at: u.happenedAt
 });
 function supabaseStore(userId, client) {
 	return {
@@ -876,15 +920,12 @@ function supabaseStore(userId, client) {
 		async getConnection(provider) {
 			const { data, error } = await client.from("connections").select("*").eq("user_id", userId).eq("provider", provider).maybeSingle();
 			if (error) rpcError(error, "Could not read your connections.");
-			return data ? {
-				provider: data.provider,
-				accountEmail: data.account_email,
-				scopes: data.scopes,
-				status: data.status,
-				connectedAt: data.connected_at,
-				lastUsedAt: data.last_used_at,
-				lastError: data.last_error
-			} : null;
+			return data ? connectionRow(data) : null;
+		},
+		async listConnections() {
+			const { data, error } = await client.from("connections").select("*").eq("user_id", userId).order("connected_at");
+			if (error) rpcError(error, "Could not read your connections.");
+			return (data || []).map(connectionRow);
 		},
 		async putConnection(row) {
 			const { error } = await client.from("connections").upsert({
@@ -894,7 +935,9 @@ function supabaseStore(userId, client) {
 				scopes: row.scopes,
 				status: row.status,
 				connected_at: (/* @__PURE__ */ new Date()).toISOString(),
-				last_error: null
+				last_error: null,
+				...row.label ? { label: row.label } : {},
+				...row.config ? { config: row.config } : {}
 			});
 			if (error) rpcError(error, "Could not save the connection.");
 		},
@@ -903,11 +946,59 @@ function supabaseStore(userId, client) {
 			if (patch.status) update.status = patch.status;
 			if (patch.lastError !== void 0) update.last_error = patch.lastError?.slice(0, 500) ?? null;
 			if (patch.used) update.last_used_at = (/* @__PURE__ */ new Date()).toISOString();
-			if (Object.keys(update).length) await client.from("connections").update(update).eq("user_id", userId).eq("provider", provider);
+			if (patch.watch !== void 0) update.watch = patch.watch;
+			if (!Object.keys(update).length) return;
+			const { error } = await client.from("connections").update(update).eq("user_id", userId).eq("provider", provider);
+			if (error && patch.watch !== void 0) rpcError(error, "Could not change what is watched.");
 		},
 		async deleteConnection(provider) {
 			const { error } = await client.from("connections").delete().eq("user_id", userId).eq("provider", provider);
 			if (error) rpcError(error, "Could not remove the connection.");
+		},
+		async claimChecks(beforeIso) {
+			const { data, error } = await client.from("connections").update({ checked_at: (/* @__PURE__ */ new Date()).toISOString() }).eq("user_id", userId).eq("status", "active").or(`checked_at.is.null,checked_at.lt.${beforeIso}`).select("provider");
+			if (error) rpcError(error, "Could not check your apps.");
+			return (data || []).map((r) => r.provider);
+		},
+		async knownUpdates(source, externalIds) {
+			if (!externalIds.length) return /* @__PURE__ */ new Set();
+			const { data, error } = await client.from("app_updates").select("external_id").eq("user_id", userId).eq("source", source).in("external_id", externalIds);
+			if (error) rpcError(error, "Could not read your updates.");
+			return new Set((data || []).map((r) => r.external_id));
+		},
+		async addUpdates(updates) {
+			if (!updates.length) return 0;
+			const { data, error } = await client.from("app_updates").upsert(updates.map((u) => ({
+				user_id: userId,
+				...updateColumns(u)
+			})), {
+				onConflict: "user_id,source,external_id",
+				ignoreDuplicates: true
+			}).select("id");
+			if (error) rpcError(error, "Could not save your updates.");
+			return data?.length || 0;
+		},
+		async listUpdates(limit) {
+			const { data, error } = await client.from("app_updates").select("*").eq("user_id", userId).neq("status", "done").order("created_at", { ascending: false }).limit(limit);
+			if (error) rpcError(error, "Could not load your updates.");
+			return (data || []).map(updateRow);
+		},
+		async setUpdates(ids, status) {
+			if (!ids.length) return 0;
+			const { data, error } = await client.from("app_updates").update({ status }).eq("user_id", userId).in("id", ids).select("id");
+			if (error) rpcError(error, "Could not change your updates.");
+			return data?.length || 0;
+		},
+		async pruneUpdates(beforeIso) {
+			await client.from("app_updates").delete().eq("user_id", userId).lt("created_at", beforeIso);
+		},
+		async listFollowUps() {
+			const { data, error } = await client.from("brain_records").select("data,revision").eq("user_id", userId).eq("collection", "followUps").eq("deleted", false).order("id").limit(1e3);
+			if (error) rpcError(error, "Could not read your follow-ups.");
+			return (data || []).map((r) => ({
+				data: r.data,
+				revision: Number(r.revision)
+			}));
 		},
 		async getTelegramLink() {
 			const { data, error } = await client.from("telegram_links").select("chat_id,username,time_zone,brief_enabled,brief_hour,alerts_enabled").eq("user_id", userId).maybeSingle();
@@ -1130,12 +1221,14 @@ function supabaseAdminStore(url, anonKey, serviceKey, jwtSecret = "") {
 				"knowledgeItems",
 				"study.courses",
 				"study.decks",
-				"trackerItems"
+				"trackerItems",
+				"followUps"
 			]).order("collection").order("id").range(from, to));
 			const of = (collection) => rows.filter((r) => r.collection === collection).map((r) => r.data);
 			return {
 				knowledgeItems: of("knowledgeItems"),
 				trackerItems: of("trackerItems"),
+				followUps: of("followUps"),
 				study: {
 					courses: of("study.courses"),
 					folders: [],
@@ -1213,6 +1306,31 @@ function supabaseAdminStore(url, anonKey, serviceKey, jwtSecret = "") {
 				routines: byUser.get(userId),
 				chatId: chats.get(userId) ?? null
 			}));
+		},
+		async updateOwners() {
+			const watching = await allRows("list watched apps", (from, to) => admin.from("connections").select("user_id,provider").eq("watch", true).eq("status", "active").order("user_id").order("provider").range(from, to));
+			const waiting = await allRows("list follow-ups", (from, to) => admin.from("brain_records").select("user_id,id").eq("collection", "followUps").eq("deleted", false).eq("data->>status", "waiting").eq("data->>kind", "email").order("user_id").order("id").range(from, to));
+			const users = [...new Set([...watching, ...waiting].map((r) => r.user_id))], linked = /* @__PURE__ */ new Map();
+			for (let i = 0; i < users.length; i += 100) {
+				const { data } = check(await links().select(LINK_COLUMNS).in("user_id", users.slice(i, i + 100)), "read chat links");
+				for (const r of data || []) linked.set(r.user_id, {
+					...account(r),
+					chatId: r.chat_id === null ? NaN : Number(r.chat_id)
+				});
+			}
+			return users.map((userId) => {
+				const a = linked.get(userId);
+				return {
+					userId,
+					chatId: a && Number.isFinite(a.chatId) ? a.chatId : null,
+					timeZone: a?.timeZone || "UTC",
+					alertsEnabled: !!a?.alertsEnabled
+				};
+			});
+		},
+		async briefUpdates(userId, sinceIso) {
+			const { data } = check(await admin.from("app_updates").select("title,why").eq("user_id", userId).neq("status", "done").in("importance", ["now", "today"]).gte("created_at", sinceIso).order("created_at", { ascending: false }).limit(12), "read updates");
+			return (data || []).map((r) => r.why ? `${r.title} (${r.why})` : r.title);
 		},
 		async session(userId) {
 			if (jwtSecret) {
@@ -1370,7 +1488,8 @@ const productionDeps = {
 		return env.supabaseServiceRoleKey ? supabaseAdminStore(env.supabaseUrl, env.supabaseAnonKey, env.supabaseServiceRoleKey, env.supabaseJwtSecret) : null;
 	},
 	background: (work) => waitUntil(work),
-	cronSecret: () => serverEnv().cronSecret
+	cronSecret: () => serverEnv().cronSecret,
+	publicUrl: () => serverEnv().publicAppUrl
 };
 async function secretsAvailable(deps) {
 	try {

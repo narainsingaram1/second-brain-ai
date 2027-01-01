@@ -29,6 +29,10 @@ export interface AdminStore {
   session(userId: string): Promise<UserSession>;
   /** Every account with enabled routines, with its Telegram chat when one is linked. */
   routineOwners(): Promise<Array<{ userId: string; routines: Routine[]; chatId: number | null }>>;
+  /** Accounts that watch an app for news or wait for a reply, with where and when to tell them (optional in test stores). */
+  updateOwners?(): Promise<Array<{ userId: string; chatId: number | null; timeZone: string; alertsEnabled: boolean }>>;
+  /** Titles of news that needs the user, for the morning brief. */
+  briefUpdates?(userId: string, sinceIso: string): Promise<string[]>;
   /** The account a phone sync token belongs to, or null. */
   healthAccount(tokenHash: string): Promise<string | null>;
   /** Stored health days with their revisions, for merging a sync into them. */
@@ -113,9 +117,9 @@ export function supabaseAdminStore(url: string, anonKey: string, serviceKey: str
     },
     async reviewData(userId) {
       const rows = await allRows("read reviews", (from, to) => admin.from("brain_records").select("collection,data").eq("user_id", userId).eq("deleted", false)
-        .in("collection", ["knowledgeItems", "study.courses", "study.decks", "trackerItems"]).order("collection").order("id").range(from, to));
+        .in("collection", ["knowledgeItems", "study.courses", "study.decks", "trackerItems", "followUps"]).order("collection").order("id").range(from, to));
       const of = (collection: string) => (rows as { collection: string; data: unknown }[]).filter(r => r.collection === collection).map(r => r.data);
-      return { knowledgeItems: of("knowledgeItems"), trackerItems: of("trackerItems"), study: { courses: of("study.courses"), folders: [], documents: [], decks: of("study.decks"), quizzes: [] } } as unknown as BrainState;
+      return { knowledgeItems: of("knowledgeItems"), trackerItems: of("trackerItems"), followUps: of("followUps"), study: { courses: of("study.courses"), folders: [], documents: [], decks: of("study.decks"), quizzes: [] } } as unknown as BrainState;
     },
     async claimNotification(userId, key, body) {
       const { data } = check(await admin.from("telegram_notifications").upsert({ user_id: userId, key, body: body.slice(0, 8000) }, { onConflict: "user_id,key", ignoreDuplicates: true }).select("key"), "record the notification");
@@ -165,6 +169,22 @@ export function supabaseAdminStore(url: string, anonKey: string, serviceKey: str
         for (const r of linked || []) chats.set(r.user_id as string, Number(r.chat_id));
       }
       return users.map(userId => ({ userId, routines: byUser.get(userId)!, chatId: chats.get(userId) ?? null }));
+    },
+    async updateOwners() {
+      const watching = await allRows("list watched apps", (from, to) =>
+        admin.from("connections").select("user_id,provider").eq("watch", true).eq("status", "active").order("user_id").order("provider").range(from, to));
+      const waiting = await allRows("list follow-ups", (from, to) =>
+        admin.from("brain_records").select("user_id,id").eq("collection", "followUps").eq("deleted", false).eq("data->>status", "waiting").eq("data->>kind", "email").order("user_id").order("id").range(from, to));
+      const users = [...new Set([...watching, ...waiting].map(r => r.user_id as string))], linked = new Map<string, TelegramAccount>();
+      for (let i = 0; i < users.length; i += 100) {
+        const { data } = check(await links().select(LINK_COLUMNS).in("user_id", users.slice(i, i + 100)), "read chat links");
+        for (const r of data || []) linked.set((r as LinkRow).user_id, { ...account(r as LinkRow), chatId: (r as LinkRow).chat_id === null ? NaN : Number((r as LinkRow).chat_id) });
+      }
+      return users.map(userId => { const a = linked.get(userId); return { userId, chatId: a && Number.isFinite(a.chatId) ? a.chatId : null, timeZone: a?.timeZone || "UTC", alertsEnabled: !!a?.alertsEnabled }; });
+    },
+    async briefUpdates(userId, sinceIso) {
+      const { data } = check(await admin.from("app_updates").select("title,why").eq("user_id", userId).neq("status", "done").in("importance", ["now", "today"]).gte("created_at", sinceIso).order("created_at", { ascending: false }).limit(12), "read updates");
+      return (data || []).map(r => r.why ? `${r.title} (${r.why})` : r.title as string);
     },
     async session(userId) {
       if (jwtSecret) {

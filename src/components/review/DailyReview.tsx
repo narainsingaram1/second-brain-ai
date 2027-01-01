@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
-import { GraduationCap, Layers, Radar, Target } from "lucide-react";
+import { GraduationCap, Inbox, Layers, Radar, Target } from "lucide-react";
 import type { BrainState } from "../../types";
+import { needsYou, useAppUpdates } from "../../services/appUpdates";
 import { getLocalDateString } from "../../utils/habitStreaks";
 import { reviewSummary } from "../../utils/review";
 import { lastLook, openCatchUp } from "../../utils/catchUp";
@@ -26,11 +27,14 @@ export function DailyReview({ state, onChange }: { state: BrainState; onChange: 
   const { pressing, quiet } = useMemo(() => {
     const slips = slipping(state);
     return { pressing: slips.filter((s) => s.urgency >= WORTH_A_LOOK).length, quiet: slips.length > 0 || newReports(state, lastLook(state.userId || "guest")).length > 0 };
-  }, [state.tasks, state.events, state.knowledgeItems, state.journalEntries, state.habits, state.trackerItems, state.study, state.conversations, state.chatHistory, state.preferences?.radar, today, hour]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state.tasks, state.events, state.knowledgeItems, state.journalEntries, state.habits, state.trackerItems, state.study, state.conversations, state.chatHistory, state.preferences?.radar, state.followUps, today, hour]); // eslint-disable-line react-hooks/exhaustive-deps
+  const news = useAppUpdates(state.userId || "guest").filter(needsYou);
   const due = summary.cards + summary.problems;
   return <div className="home-tools">
     {(pressing > 0 || quiet) && <button type="button" className={pressing ? "is-current" : undefined} onClick={openCatchUp} title={pressing ? "See what's about to be forgotten" : "See where everything stands"}>
       <Radar size={15} aria-hidden="true" /><span>{pressing ? `${pressing} slipping` : "Catch up"}</span></button>}
+    {news.length > 0 && <button type="button" className={news.some((u) => u.importance === "now") ? "is-current" : undefined} onClick={openCatchUp} title={news.slice(0, 5).map((u) => u.title).join("\n")}>
+      <Inbox size={15} aria-hidden="true" /><span>{news.length} new</span></button>}
     <DayPlanCard state={state} onChange={onChange} />
     {(due > 0 || weak) && <button type="button" onClick={() => setOpen("review")} title={due ? `${summary.label} due` : "Go over what you've been missing"}>
       {due ? <GraduationCap size={15} aria-hidden="true" /> : <Target size={15} aria-hidden="true" />}<span>{due ? `Review ${due}` : "Practice weak spots"}</span></button>}

@@ -60,8 +60,8 @@ export async function readPdfOnServer(url: string, signal: AbortSignal): Promise
   } catch (error) { if (signal.aborted) throw error; return null; }
 }
 
-export interface ServerFeatures { secrets: boolean; agent: boolean; approvals: boolean; google: boolean; telegram: boolean }
-const NONE: ServerFeatures = { secrets: false, agent: false, approvals: false, google: false, telegram: false };
+export interface ServerFeatures { secrets: boolean; agent: boolean; approvals: boolean; connectors: boolean; google: boolean; telegram: boolean }
+const NONE: ServerFeatures = { secrets: false, agent: false, approvals: false, connectors: false, google: false, telegram: false };
 let features: Promise<ServerFeatures> | undefined;
 /**
  * What the server offers. Hosts without the API (desktop, static previews) report nothing, and the app
@@ -73,7 +73,7 @@ export function serverFeatures(): Promise<ServerFeatures> {
     .then(async response => {
       if (!response.ok || !(response.headers.get("content-type") || "").includes("application/json")) return NONE;
       const body = await response.json();
-      return { secrets: body.secrets === true, agent: body.agent === true, approvals: body.approvals === true, google: body.google === true, telegram: body.telegram === true };
+      return { secrets: body.secrets === true, agent: body.agent === true, approvals: body.approvals === true, connectors: body.connectors === true, google: body.google === true, telegram: body.telegram === true };
     })
     .catch(() => { features = undefined; return NONE; });
 }

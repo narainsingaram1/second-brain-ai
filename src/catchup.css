@@ -23,6 +23,9 @@
 button.catch-what:hover strong { text-decoration: underline; text-decoration-color: var(--workspace-line-strong); text-underline-offset: 3px; }
 .catch-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 2px; }
 .catch-actions button { min-height: 28px; padding: 0 8px; border-radius: 7px; font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--workspace-ink); transition: background 150ms; }
+/* Links to where an update came from sit with the buttons. */
+.catch-actions a { display: grid; place-items: center; width: 28px; min-height: 28px; border-radius: 7px; color: var(--workspace-muted); }
+.catch-actions a:hover { background: var(--workspace-hover); color: var(--workspace-ink); }
 .catch-actions button:hover { background: var(--workspace-hover); }
 .catch-actions .is-quiet { font-weight: 400; color: var(--workspace-muted); }
 .catch-actions .catch-drop { display: grid; place-items: center; width: 28px; padding: 0; }

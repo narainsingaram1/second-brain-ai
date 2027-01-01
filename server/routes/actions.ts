@@ -5,9 +5,8 @@ import { productionDeps, type Deps } from "../lib/context";
 import { HttpError, json, readJson, route } from "../lib/http";
 import { loadWorkspace, saveWorkspace } from "../lib/serverAgent";
 import type { ServerStore } from "../lib/store";
-import { googleSession } from "../lib/google";
+import { connectedToolset } from "../lib/connectors";
 import { validTimeZone } from "../lib/googleApi";
-import { googleToolset } from "../lib/googleTools";
 import { inZone } from "../lib/zone";
 
 /** JSON with object keys sorted, so records compare equal regardless of how the database ordered them. */
@@ -28,12 +27,11 @@ async function runAction(deps: Deps, store: ServerStore, id: string, action: Awa
     const tool = String(payload.tool || "");
     if (toolTier(tool, payload.args) !== "internal") {
       // Actions in connected services run with the same tools the assistant uses, as the user, once.
-      const google = await googleSession(deps, store);
-      const tools = google && googleToolset(google, store, validTimeZone(payload.timeZone));
-      if (!tools?.definitions.some(t => t.function.name === tool)) throw new Error("Connect Google in Settings to run this action.");
+      const tools = await connectedToolset(deps, store, validTimeZone(payload.timeZone));
+      if (!tools?.definitions.some(t => t.function.name === tool)) throw new Error(`Connect ${tool.startsWith("app_") ? "this app" : "Google"} in Settings to run this action.`);
       const result = await tools.execute(tool, payload.args || {}, new AbortController().signal, { approvedActionId: id });
       await store.completeAction(id, true, { summary: result.summary ?? null, link: result.link ?? null });
-      return { status: "executed" as const, records: [], preferences: {}, action: tool, entityType: tool === "create_email_draft" ? "email_draft" : tool.startsWith("send_") ? "email" : "google_event",
+      return { status: "executed" as const, records: result.records || [], preferences: {}, action: tool, entityType: tool.startsWith("app_") ? "connected_app" : tool === "create_email_draft" ? "email_draft" : tool.startsWith("send_") ? "email" : "google_event",
         title: result.summary || action.summary, ...(result.link ? { link: result.link } : {}) };
     }
     const { engine, workspace } = await loadWorkspace(store);

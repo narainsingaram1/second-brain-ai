@@ -3,8 +3,7 @@ import type { AgentExecutionResult } from "../../src/services/agentDispatcher";
 import type { AdminStore, TelegramAccount, UserSession } from "./admin";
 import type { PreparedImage } from "../../src/utils/imageInput";
 import { providerKey, type Deps } from "./context";
-import { googleSession } from "./google";
-import { googleToolset } from "./googleTools";
+import { connectedToolset } from "./connectors";
 import { HttpError } from "./http";
 import { runServerAgent } from "./serverAgent";
 import { plainIrisUi } from "../../src/utils/irisUi";
@@ -82,8 +81,7 @@ async function converse(deps: Deps, telegram: TelegramClient, admin: AdminStore,
         throw new HttpError(429, "That's a lot of messages this hour. Give me a little while and try again.");
       await store.appendAudit({ actor: "user", action: "telegram message", entityType: "conversation", entityId: TELEGRAM_THREAD.id, title: "Telegram message" });
       const key = await providerKey(deps, store);
-      const google = await googleSession(deps, store).catch(() => null);
-      const tools = google ? googleToolset(google, store, account.timeZone) : undefined;
+      const tools = await connectedToolset(deps, store, account.timeZone);
       // Reminders are sent without the assistant, so it is told about them to make "done with that" work.
       const recent = await admin.recentNotifications(account.userId, new Date(Date.now() - RECENT_NOTIFICATION_MS).toISOString());
       const quoted = incoming.reply_to_message?.text;

@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, BriefcaseBusiness, CalendarClock, Check, CircleAlert, FileText, Flame, Loader2, MessageCircle, Mic, X, type LucideIcon } from "lucide-react";
-import type { BrainState, Task } from "../../types";
+import { BookOpen, BriefcaseBusiness, CalendarClock, Check, CircleAlert, ExternalLink, FileText, Flame, GitPullRequest, Hourglass, Loader2, Mail, MessageCircle, Mic, X, type LucideIcon } from "lucide-react";
+import type { AppUpdate, BrainState, FollowUp, Task } from "../../types";
 import { DialogBackdrop } from "../workspace/DialogBackdrop";
 import { catchUpSummary } from "../../services/catchUpAI";
+import { helpWith, needsYou, setUpdateStatus, useAppUpdates } from "../../services/appUpdates";
 import { askForNotifications, canAskForNotifications } from "../../services/deviceNotifications";
 import { fixedBlocks, isDone } from "../../utils/dayPlan";
 import { formatTime } from "../../utils/events";
+import { isOpenFollowUp, mailThreadLink } from "../../utils/followUps";
 import { getLocalDateString, syncHabitStreaks } from "../../utils/habitStreaks";
 import { lastLook, markLooked, undoOf } from "../../utils/catchUp";
 import { dayLabel, remindIn, shiftDay } from "../../utils/nudges";
@@ -17,7 +19,7 @@ import { normalizeTask, setTaskStatus } from "../../utils/taskState";
 import "../../catchup.css";
 
 const FIRST = 7;
-const ICONS: Record<Slip["kind"], LucideIcon> = { overdue: CircleAlert, stale: CircleAlert, reminder: CircleAlert, start: CircleAlert, undated: CircleAlert, exam: CalendarClock, graded: BookOpen, promise: FileText, streak: Flame, habit: Flame, follow_up: BriefcaseBusiness, approval: MessageCircle, recording: Mic };
+const ICONS: Record<Slip["kind"], LucideIcon> = { overdue: CircleAlert, stale: CircleAlert, reminder: CircleAlert, start: CircleAlert, undated: CircleAlert, exam: CalendarClock, graded: BookOpen, promise: FileText, streak: Flame, habit: Flame, follow_up: BriefcaseBusiness, waiting: Hourglass, approval: MessageCircle, recording: Mic };
 const TICKABLE = new Set<Slip["kind"]>(["overdue", "reminder", "start", "undated", "streak", "habit"]);
 const SORT_OUT = "Help me get back on top of things. Call whats_slipping and look at my calendar, then tell me the one thing to do first and give me a short, realistic plan: what to do today, what to move and to when, and what I can let go of. Suggest the changes and wait for my yes before making them.";
 
@@ -29,6 +31,17 @@ export default function CatchUp({ state, onChange, onClose, onAsk, onOpenChat, o
   const user = state.userId || "guest", today = getLocalDateString();
   const [since] = useState(() => lastLook(user));
   const slips = useMemo(() => slipping(state), [state]), reports = useMemo(() => newReports(state, since), [state.conversations, since]); // eslint-disable-line react-hooks/exhaustive-deps
+  const news = useAppUpdates(user), needed = news.filter(needsYou), other = news.filter((u) => !needsYou(u));
+  const [allNews, setAllNews] = useState(false), [newsError, setNewsError] = useState("");
+  // Shown here, so it needs no alert card or text any more. Tried once each: a failed save puts it back.
+  const shownNews = useRef(new Set<string>());
+  useEffect(() => {
+    const fresh = news.filter((u) => u.status === "new" && !shownNews.current.has(u.id)).map((u) => u.id);
+    if (!fresh.length) return;
+    fresh.forEach((id) => shownNews.current.add(id));
+    void setUpdateStatus(fresh, "seen").catch(() => { /* Its card stays. */ });
+  }, [news]);
+  const clearNews = (list: AppUpdate[]) => { setNewsError(""); void setUpdateStatus(list.map((u) => u.id), "done").catch(() => setNewsError("That couldn't be saved. Try again.")); };
   const [all, setAll] = useState(false);
   const [done, setDone] = useState<{ text: string; undo: Update } | null>(null);
   const [asking, setAsking] = useState(canAskForNotifications);
@@ -59,7 +72,13 @@ export default function CatchUp({ state, onChange, onClose, onAsk, onOpenChat, o
   const tick = (slip: Slip) => slip.type === "habit"
     ? act(`${slip.title} done today`, (s) => ({ ...s, habits: s.habits.map((h) => (h.id === slip.id ? syncHabitStreaks({ ...h, history: { ...h.history, [today]: true } }) : h)) }))
     : patchTask(`Finished “${slip.title}”`, slip.id, (t) => setTaskStatus(t, "completed"));
+  const patchFollowUp = (text: string, id: string, patch: Partial<FollowUp>) => act(text, (s) => ({ ...s, followUps: (s.followUps || []).map((f) => (f.id === id ? { ...f, ...patch, updatedAt: new Date().toISOString() } : f)) }));
   const open = (slip: Slip) => {
+    if (slip.type === "follow_up") {
+      const f = state.followUps?.find((x) => x.id === slip.id);
+      if (f?.threadId) window.open(mailThreadLink(f.threadId), "_blank", "noopener"); else if (f?.taskId) { onClose(); navigateToRecord("task", f.taskId, undefined, state); }
+      return;
+    }
     onClose();
     if (slip.kind === "stale") onOpenTasks(); else if (slip.type === "chat") onOpenChat(slip.id); else navigateToRecord(slip.type, slip.id, undefined, state);
   };
@@ -78,6 +97,11 @@ export default function CatchUp({ state, onChange, onClose, onAsk, onOpenChat, o
       case "graded": return [["Add task", () => addTask(slip)]];
       case "promise": return slip.task ? [["Add task", () => addTask(slip)]] : [["Open note", () => open(slip)]];
       case "follow_up": return [["Followed up", () => act("Next follow-up in a week", (s) => ({ ...s, trackerItems: s.trackerItems.map((t) => (t.id === slip.id ? { ...t, fields: { ...t.fields, followUpDate: shiftDay(today, 7) }, updatedAt: new Date().toISOString() } : t)) }))]];
+      case "waiting": {
+        const f = state.followUps?.find((x) => x.id === slip.id);
+        return [...(f?.threadId && !f.draft ? [["Draft a nudge", () => { onClose(); onAsk(`I'm still waiting for a reply to an email. Find it with search_email (thread ID ${f.threadId}), check nobody has replied, then save a short, friendly follow-up draft in the same thread for me to check.`); }] as [string, () => void]] : []),
+          ["Settled", () => patchFollowUp(`Settled “${slip.title}”`, slip.id, { status: "done" })]]; // "Later" moves its date.
+      }
       case "approval": return [["Review", () => open(slip)]];
       case "recording": return [["Open note", () => open(slip)]];
       default: return [];
@@ -92,6 +116,7 @@ export default function CatchUp({ state, onChange, onClose, onAsk, onOpenChat, o
       ...state.tasks.filter((t) => t.dueDate === today && !isDone(t)).map((t) => ({ key: t.id, time: t.dueTime || "", title: t.title, task: t as Task | undefined, detail: t.subsection || t.section }))]
       .sort((a, b) => (a.time || "99").localeCompare(b.time || "99"));
   }, [state, today]);
+  const waiting = (state.followUps || []).filter((f) => isOpenFollowUp(f) && f.checkOn > today).sort((a, b) => a.checkOn.localeCompare(b.checkOn)).slice(0, 20);
   const shown = all ? slips : slips.slice(0, FIRST);
 
   return <DialogBackdrop label="Catch up" onClose={onClose} className="ws-overlay">
@@ -103,6 +128,23 @@ export default function CatchUp({ state, onChange, onClose, onAsk, onOpenChat, o
       <div className="ws-form-body catch-body">
         {(summary.loading || summary.text) && <p className="catch-summary" aria-live="polite">{summary.loading ? <span className="catch-wait"><Loader2 size={14} className="animate-spin" aria-hidden="true" />Reading through everything…</span> : summary.text}</p>}
 
+        {news.length > 0 && <section aria-labelledby="catch-news" data-iris-untrusted>
+          <h3 id="catch-news">New in your apps</h3>
+          <ul className="catch-list">{(allNews ? [...needed, ...other] : needed.slice(0, FIRST)).map((u) => { const help = helpWith(u), Icon = u.kind === "github" ? GitPullRequest : u.kind === "event" ? CalendarClock : Mail; return <li key={u.id} className={`catch-row${u.importance === "now" ? " is-pressing" : ""}`}>
+            <span className="catch-icon"><Icon size={16} aria-hidden="true" /></span>
+            <span className="catch-what"><strong>{u.title}</strong><small>{u.why || u.detail}</small></span>
+            <span className="catch-actions">
+              {help && <button type="button" onClick={() => { clearNews([u]); onClose(); onAsk(help.prompt); }}>{help.label}</button>}
+              {u.link && <a href={u.link} target="_blank" rel="noopener noreferrer" aria-label={`Open: ${u.title}`} title="Open it there"><ExternalLink size={14} aria-hidden="true" /></a>}
+              <button type="button" className="is-quiet catch-drop" title="Done with this" aria-label={`Clear: ${u.title}`} onClick={() => clearNews([u])}><X size={14} aria-hidden="true" /></button>
+            </span>
+          </li>; })}</ul>
+          {!needed.length && !allNews && <p className="catch-empty">Nothing new needs you.</p>}
+          {newsError && <p role="alert" className="catch-empty">{newsError}</p>}
+          {!allNews && news.length > Math.min(needed.length, FIRST) && <button type="button" className="catch-more" onClick={() => setAllNews(true)}>Show {news.length - Math.min(needed.length, FIRST)} that can wait</button>}
+          {allNews && <button type="button" className="catch-more" onClick={() => clearNews(news)}>Clear all</button>}
+        </section>}
+
         <section aria-labelledby="catch-slipping">
           <h3 id="catch-slipping">Don't let these slip</h3>
           {!slips.length ? <p className="catch-empty">Nothing is slipping. You're on top of it.</p> : <ul className="catch-list">{shown.map((slip) => {
@@ -112,13 +154,19 @@ export default function CatchUp({ state, onChange, onClose, onAsk, onOpenChat, o
               <button type="button" className="catch-what" onClick={() => open(slip)}><strong>{slip.title}</strong><small>{slip.why}</small></button>
               <span className="catch-actions">
                 {actions(slip).map(([label, run]) => <button key={label} type="button" onClick={run}>{label}</button>)}
-                <button type="button" className="is-quiet" title="Bring it back in 3 days" onClick={() => putOff(slip, snoozeUntil(3), "Back in 3 days")}>Later</button>
+                <button type="button" className="is-quiet" title="Bring it back in 3 days" onClick={() => slip.type === "follow_up" ? patchFollowUp("Back in 3 days", slip.id, { checkOn: shiftDay(today, 3) }) : putOff(slip, snoozeUntil(3), "Back in 3 days")}>Later</button>
                 <button type="button" className="is-quiet catch-drop" title="Don't show this again" aria-label={`Don't show again: ${slip.title}`} onClick={() => putOff(slip, FOREVER, "Won't come up again")}><X size={14} aria-hidden="true" /></button>
               </span>
             </li>;
           })}</ul>}
           {slips.length > shown.length && <button type="button" className="catch-more" onClick={() => setAll(true)}>Show {slips.length - shown.length} more</button>}
         </section>
+
+        {waiting.length > 0 && <section aria-labelledby="catch-waiting"><h3 id="catch-waiting">Waiting on</h3><ul className="catch-list">{waiting.map((f) => <li key={f.id} className="catch-row">
+          <span className="catch-icon"><Hourglass size={16} aria-hidden="true" /></span>
+          <span className="catch-what"><strong>{f.title}</strong><small>{f.waitingOn ? `${f.waitingOn} · ` : ""}{f.draft ? "Draft not sent yet" : `Comes up ${dayLabel(f.checkOn, today)}`}</small></span>
+          <span className="catch-actions"><button type="button" onClick={() => patchFollowUp(`Settled “${f.title}”`, f.id, { status: "done" })}>Settled</button></span>
+        </li>)}</ul></section>}
 
         {day.length > 0 && <section aria-labelledby="catch-today"><h3 id="catch-today">Today</h3><ul className="catch-list">{day.map((item) => <li key={item.key} className={`catch-row is-day${!item.task && item.time && item.time < minute ? " is-past" : ""}`}>
           <time>{item.time ? formatTime(item.time) : item.task ? "Any time" : "All day"}</time>

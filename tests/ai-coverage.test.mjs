@@ -36,6 +36,7 @@ const COVERAGE = {
   workouts: { create: 'log_workout', update: 'update_workout', delete: 'delete_workout' },
   workoutPlans: { create: 'create_workout_plan', update: 'update_workout_plan', delete: 'delete_workout_plan' },
   routines: { create: 'create_routine', update: 'update_routine', delete: 'delete_routine' },
+  followUps: { create: 'create_follow_up', update: 'update_follow_up', delete: 'delete_follow_up' },
   progressPhotos: { create: 'log_progress_photo', update: 'update_progress_photo', delete: 'delete_progress_photo' },
   nutritionLogs: { create: 'log_food', update: 'update_food_log', delete: 'delete_food_log' },
   customFoods: { create: 'create_custom_food', update: 'update_custom_food', delete: 'delete_custom_food' },

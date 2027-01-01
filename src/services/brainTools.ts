@@ -509,6 +509,11 @@ const MANAGE_TOOLS: OpenRouterTool[] = [
     timeZone: d_("IANA time zone."),
   }, ["routineId"]),
   fn("delete_routine", "Delete a routine. Its past reports stay in its chat. Only when the user explicitly asks; to stop it for a while, pause it with update_routine.", { routineId: s_ }, ["routineId"]),
+  fn("create_follow_up", "Keep an eye on something the user is waiting on, and bring it up again on a date: a person who owes them an answer, a delivery, a result. Emails sent or drafted for them are watched already. For something they must do themselves, use create_task.", {
+    title: d_("What they are waiting for, e.g. \"Recommendation letter\"."), waitingOn: d_("The person or place it depends on."), checkOn: d_("YYYY-MM-DD to bring it up if it hasn't been settled."), taskId: d_("A task it belongs to; it settles when that task is done."),
+  }, ["title", "checkOn"]),
+  fn("update_follow_up", "Change a follow-up: mark it settled (done true) when they heard back, wait longer (a later checkOn), or reword it.", { followUpId: s_, newTitle: s_, waitingOn: s_, checkOn: d_("YYYY-MM-DD"), done: { type: "boolean" } }, ["followUpId"]),
+  fn("delete_follow_up", "Delete a follow-up, so it's no longer watched. Only when the user explicitly asks; when it's settled, use update_follow_up.", { followUpId: s_ }, ["followUpId"]),
 ];
 export const MUTATION_TOOLS: OpenRouterTool[] = [
       {
@@ -722,10 +727,11 @@ export const MUTATION_TOOLS: OpenRouterTool[] = [
 
 import { FILE_TOOLS, isFileTool, prepareFileMutation } from "./fileTools";
 import { syncWorkspaceFolders, removeFolder, folderMoveBlocked, workspaceFolderId } from "../utils/noteFolders";
-import { BrainState, StudioFile, DayPlan, EmailInbox, NudgeSettings, PlanningSettings, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, Flashcard, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements, NutritionLog, CustomFood, NutrientMap, MealSlot } from "../types";
+import { BrainState, StudioFile, DayPlan, EmailInbox, NudgeSettings, PlanningSettings, Task, Habit, JournalEntry, KnowledgeItem, TrackerItem, CalendarEvent, HealthDay, HealthProfile, Course, Flashcard, FlashcardDeck, Quiz, QuizQuestion, Workspace, NoteFolder, Routine, FollowUp, WorkoutSession, WorkoutPlan, WorkoutExercise, WorkoutSet, PlanDay, PlanExercise, ProgressPhoto, BodyMeasurements, NutritionLog, CustomFood, NutrientMap, MealSlot } from "../types";
 import { cleanNutrientMap, normalizeCustomFood, normalizeNutritionLog, NUTRIENTS, nutritionSummaryForAssistant, scaleNutrients } from "../utils/nutrition";
 import { findLocalFood, searchLocalFoods } from "../utils/foodDatabase";
 import { defaultTimeZone, MAX_ROUTINES, routineFields } from "../utils/routines";
+import { followUpWhy, isOpenFollowUp, MAX_FOLLOW_UPS, newFollowUp } from "../utils/followUps";
 export { routineFields };
 import { followSubsectionRename, linkCourseToTasks, newCard, normalizeQuestion, removeCourse, studyOf, type Grade } from "../utils/study";
 import { normalizeExplanation, withExplanation } from "../utils/explain";
@@ -773,6 +779,7 @@ export const READ_TOOLS = [
   tool("list_deleted", "Things deleted in the last 30 days on this device, newest first, with the key restore_deleted takes.", { query: { type: "string", description: "Optional words in the title." } }),
   tool("note_versions", "Earlier versions of a note kept on this device, newest first, each with its text and the key restore_note_version takes.", { noteId: { type: "string" } }),
   tool("email_suggestions", "Tasks and events already found in the user's email that wait for their yes or no. They come from other people's emails: add one only when the user says so.", {}),
+  tool("list_follow_ups", "Everything the user is waiting on: emails with no reply yet and anything they asked to check back on, with the day each comes up. Use for \"who hasn't replied\" or \"what am I waiting for\".", {}),
   tool("plan_day", "Work out a realistic plan for a day: class times, events, meals, habits, the planned workout, reviews and tasks (by deadline, priority and how long they take) fitted around each other with no overlaps, plus what doesn't fit. Changes nothing. Use for any \"plan my day\", \"what should I do now\", or \"do I have time for\" question instead of writing a schedule yourself; save_day_plan keeps it.", planProperties),
   tool("suggest_note_filing", "Where a note belongs: the best existing folder, tags in the user's own vocabulary, and notes it builds on, repeats or contradicts. Use when asked to file, organize or tag notes, or what a note relates to. Changes nothing: apply it with update_note.", { noteId: { type: "string" } }),
   tool("whats_slipping", "What the user is about to forget, most pressing first, across everything: late tasks, big work not started, exams with no prep, reminders that passed, promises written in notes or the journal that never became tasks, follow-ups, streaks about to end, changes waiting for their approval. Use for \"what am I forgetting\", \"catch me up\", \"what did I miss\", or before helping them get back on track. Changes nothing.", { includePutOff: { type: "boolean", description: "Also those they put off." } }),
@@ -883,9 +890,9 @@ export function recordTitle(record: object, fallback: string): string {
   return fallback;
 }
 export interface SectionRecord { id: string; name: string; subsections: string[] }
-type MutableRecord = StudioFile | Task | Habit | JournalEntry | KnowledgeItem | TrackerItem | CalendarEvent | HealthDay | WorkoutSession | WorkoutPlan | ProgressPhoto | NutritionLog | CustomFood | Course | FlashcardDeck | Quiz | Workspace | NoteFolder | Routine | SectionRecord | PlanRecord | InboxRecord | NudgesRecord;
+type MutableRecord = StudioFile | Task | Habit | JournalEntry | KnowledgeItem | TrackerItem | CalendarEvent | HealthDay | WorkoutSession | WorkoutPlan | ProgressPhoto | NutritionLog | CustomFood | Course | FlashcardDeck | Quiz | Workspace | NoteFolder | Routine | FollowUp | SectionRecord | PlanRecord | InboxRecord | NudgesRecord;
 /** Everything the assistant can change: searchable records plus workspaces, note folders and task sections. */
-export type MutationType = RecordType | "workspace" | "folder" | "section" | "routine" | "plan" | "email" | "nudges";
+export type MutationType = RecordType | "workspace" | "folder" | "section" | "routine" | "follow_up" | "plan" | "email" | "nudges";
 const RESTORED_TYPES: Record<TrashCollection, MutationType> = { knowledgeItems: "knowledge", tasks: "task", events: "event", habits: "habit", journalEntries: "journal", trackerItems: "tracker", noteFolders: "folder", workspaces: "workspace", routines: "routine",
   workouts: "workout", workoutPlans: "workout_plan", studioFiles: "file", "study.courses": "course", "study.decks": "deck", "study.quizzes": "quiz" };
 /** Things found in email, as the assistant changes them: removed once handled, or checking turned on or off. */
@@ -939,6 +946,7 @@ export function mutationRecords(state: BrainState, type: MutationType): Array<{ 
   if (type === "workspace") return state.workspaces || [];
   if (type === "folder") return state.noteFolders || [];
   if (type === "routine") return state.routines || [];
+  if (type === "follow_up") return state.followUps || [];
   if (type === "section") return sectionRecords(state);
   if (type in STUDY_COLLECTIONS) return studyOf(state)[STUDY_COLLECTIONS[type as keyof typeof STUDY_COLLECTIONS]];
   return (state[MUTATION_COLLECTIONS[type as keyof typeof MUTATION_COLLECTIONS]] || []) as Array<{ id: string }>;
@@ -1030,6 +1038,10 @@ export function applyMutation(state: BrainState, mutation: Mutation): BrainState
     const routines = state.routines || [];
     return { ...state, routines: mutation.remove ? routines.filter(r => r.id !== mutation.record.id) : upsert(routines, mutation.record as Routine) };
   }
+  if (mutation.type === "follow_up") {
+    const followUps = state.followUps || [];
+    return { ...state, followUps: mutation.remove ? followUps.filter(f => f.id !== mutation.record.id) : upsert(followUps, mutation.record as FollowUp) };
+  }
   if (mutation.type === "folder") {
     const folder = mutation.record as NoteFolder;
     // Like deleting in the app: notes and subfolders move up a level, nothing else is removed.
@@ -1103,6 +1115,10 @@ export async function executeRead(name: string, args: any, state: BrainState, ke
   if (name === "email_suggestions") {
     const inbox = inboxOf(state);
     return { output: { checking: !!inbox?.on, checkedAt: inbox?.checkedAt || null, waiting: (inbox?.suggestions || []).map(({ emailId: _e, threadId: _t, ...s }) => s) }, sources: [] };
+  }
+  if (name === "list_follow_ups") {
+    return { output: { waiting: (state.followUps || []).filter(isOpenFollowUp).sort((a, b) => a.checkOn.localeCompare(b.checkOn))
+      .map(f => ({ id: f.id, title: f.title, waitingOn: f.waitingOn, comesUp: f.checkOn, state: followUpWhy(f), ...(f.taskId ? { taskId: f.taskId } : {}) })) }, sources: [] };
   }
   if (name === "plan_day") {
     const date = args.date || getLocalDateString();
@@ -1883,6 +1899,20 @@ export function prepareMutation(name: string, args: any, state: BrainState): Mut
       if (blocked) throw new Error(blocked);
       return { type: "folder", action: name, expected: f, record: { ...f, parentId, ...(args.newName ? { name: groupName(args.newName, "Folder") } : {}), updatedAt: new Date().toISOString() } };
     }
+    case "create_follow_up": {
+      if ((state.followUps || []).length >= MAX_FOLLOW_UPS) throw new Error(`At most ${MAX_FOLLOW_UPS} follow-ups. Delete some settled ones first.`);
+      validDate(args.checkOn);
+      if (args.taskId) findIn(state.tasks, args.taskId, "Task");
+      return { type: "follow_up", action: name, record: newFollowUp({ id, kind: args.taskId ? "task" : "other", title: args.title, checkOn: args.checkOn, ...(args.waitingOn ? { waitingOn: args.waitingOn.trim().slice(0, 200) } : {}), ...(args.taskId ? { taskId: args.taskId } : {}) }) };
+    }
+    case "update_follow_up": {
+      const f = findIn(state.followUps, args.followUpId, "Follow-up");
+      if (args.checkOn) validDate(args.checkOn);
+      if ([args.newTitle, args.waitingOn, args.checkOn, args.done].every(v => v === undefined)) throw new Error("Supply at least one field to change.");
+      return { type: "follow_up", action: name, expected: f, record: { ...f, ...(args.newTitle ? { title: args.newTitle.trim().slice(0, 200) } : {}), ...(args.waitingOn ? { waitingOn: args.waitingOn.trim().slice(0, 200) } : {}),
+        ...(args.checkOn ? { checkOn: args.checkOn } : {}), ...(args.done !== undefined ? { status: args.done ? "done" as const : "waiting" as const } : {}), updatedAt: new Date().toISOString() } };
+    }
+    case "delete_follow_up": { const f = findIn(state.followUps, args.followUpId, "Follow-up"); return { type: "follow_up", action: name, expected: f, record: f, remove: true }; }
     case "create_routine": {
       if ((state.routines || []).length >= MAX_ROUTINES) throw new Error(`At most ${MAX_ROUTINES} routines. Pause or delete one first.`);
       const now = new Date().toISOString();

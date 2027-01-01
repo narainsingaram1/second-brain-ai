@@ -116,12 +116,18 @@ export function describeCall(name: string, args: Record<string, any>): { kind: A
     case "create_calendar_event": return { kind: "calendar", label: `Adding ${quote(args.title)} to Google Calendar` };
     case "search_email": return { kind: "email", label: `Searching your email for ${quote(args.query)}` };
     case "read_email": return { kind: "email", label: "Reading an email" };
+    case "list_updates": return { kind: "email", label: "Checking what's new in your apps" };
+    case "mark_updates_done": return { kind: "change", label: "Clearing updates" };
+    case "set_app_watching": return { kind: "change", label: `${args.on ? "Watching" : "No longer watching"} ${args.app === "github" ? "GitHub" : "Google"}` };
+    case "list_follow_ups": return { kind: "records", label: "Checking what you're waiting on" };
     case "create_email_draft": return { kind: "email", label: "Drafting an email" };
     case "show_card": return { kind: "records", label: "Preparing a card" };
     case "use_tools": return { kind: "prepare", label: "Getting ready" };
     case "apply_changes": { const n = Array.isArray(args.changes) ? args.changes.length : 0; return { kind: "change", label: `Making ${n > 1 ? `${n} changes` : "a change"} together` }; }
     case "send_email": case "send_draft": return { kind: "email", label: "Preparing an email to send" };
   }
+  const app = name.match(/^app_(read|edit|send)_([a-z0-9]+)_(.+)$/);
+  if (app) return { kind: app[1] === "read" ? "records" : "change", label: `${app[2] === "github" ? "GitHub" : app[2][0].toUpperCase() + app[2].slice(1)}: ${app[3].replace(/[_-]+/g, " ")}` };
   const [verb, ...rest] = name.split("_");
   const target = args.title || args.name || args.newTitle || args.section || args.topic;
   const thing = rest.join(" ").replace(/\bitem\b/, "entry").replace("knowledge", "note");
@@ -158,6 +164,7 @@ export function describeResult(name: string, args: Record<string, any>, output: 
     case "read_url": return { label: `Read ${output.title ? quote(output.title) : host(output.url)}`, items: [`${output.title || host(output.url)}|${output.url}`] };
     case "list_calendar_events": return { detail: count(output.events?.length ?? 0, "event", "events"), items: titles(output.events) };
     case "search_email": return { detail: count(output.results?.length ?? 0, "email", "emails"), items: titles(output.results, "subject") };
+    case "list_updates": return { detail: count(output.updates?.length ?? 0, "update", "updates"), items: titles(output.updates) };
     case "read_email": return output.email?.subject ? { label: `Read ${quote(output.email.subject)}` } : {};
     case "browser_open": case "browser_look": case "browser_screenshot": return output.site ? { label: `${name === "browser_open" ? "Opened" : name === "browser_screenshot" ? "Took a screenshot of" : "Looked at"} ${output.site}`, items: [`${clip(output.title || output.site)}|${output.url}`] } : {};
     case "browser_find": return { label: `Searched ${output.query ? quote(output.query) : "the page"}` };

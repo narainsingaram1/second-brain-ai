@@ -2,6 +2,7 @@ import type { BrainState, Habit, Task } from "../types";
 import { habitDueOn, isDone, minutesLeft } from "./dayPlan";
 import { getLocalDateString, wallNow } from "./habitStreaks";
 import { dayLabel, isRemindAt, shiftDay } from "./nudges";
+import { dueFollowUps, followUpWhy } from "./followUps";
 import { minutesLabel } from "./repeat";
 import { studyOf } from "./study";
 import { field } from "./workspaces";
@@ -11,7 +12,7 @@ import { field } from "./workspaces";
  * written in a note or the journal and never made into a task. Worked out from the records each time, so nothing extra
  * is stored and an item goes away by itself once it's dealt with. Plain rules: instant, free, and the same offline.
  */
-export type SlipKind = "overdue" | "stale" | "reminder" | "start" | "exam" | "graded" | "promise" | "undated" | "streak" | "habit" | "follow_up" | "approval" | "recording";
+export type SlipKind = "overdue" | "stale" | "reminder" | "start" | "exam" | "graded" | "promise" | "undated" | "streak" | "habit" | "follow_up" | "waiting" | "approval" | "recording";
 export interface Slip {
   key: string;
   kind: SlipKind;
@@ -21,7 +22,7 @@ export interface Slip {
   /** 0 to 100. Fifty and up is worth interrupting for. */
   urgency: number;
   /** The record it is about; "chat" is a conversation. */
-  type: "task" | "event" | "course" | "knowledge" | "journal" | "habit" | "tracker" | "chat";
+  type: "task" | "event" | "course" | "knowledge" | "journal" | "habit" | "tracker" | "chat" | "follow_up";
   id: string;
   /** What to turn into a task, for things that aren't one yet. */
   task?: { title: string; dueDate: string; estimate?: number; courseId?: string };
@@ -135,6 +136,9 @@ export function slipping(state: BrainState, { now = wallNow(), all = false }: Sl
     if (follow && follow <= today) slips.push({ key: `follow:${t.id}:${follow}`, kind: "follow_up", title, why: follow === today ? "Follow up today" : `Follow-up was due ${dayLabel(follow, today)}`, urgency: 66, type: "tracker", id: t.id });
     else if (!follow && t.status === "applied" && applied && daysBetween(applied, today) >= 14 && daysBetween(applied, today) <= 45) slips.push({ key: `follow:${t.id}:${applied}`, kind: "follow_up", title, why: `Applied ${daysBetween(applied, today)} days ago, no follow-up planned`, urgency: 34, type: "tracker", id: t.id });
   }
+
+  // ---- Things the user is waiting on ----
+  for (const f of dueFollowUps(state, today)) slips.push({ key: `waiting:${f.id}:${f.checkOn}`, kind: "waiting", title: f.title, why: followUpWhy(f), urgency: 66, type: "follow_up", id: f.id });
 
   // ---- Things waiting on the user inside Synapse ----
   const since = shiftDay(today, -CHAT_DAYS);

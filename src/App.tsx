@@ -41,6 +41,7 @@ import { hydrateDocumentTexts } from "./services/studyDocuments";
 import type { PreparedImage } from "./utils/imageInput";
 import type { SettingsSectionId } from "./components/SettingsView";
 import { clearVectorVaultDB } from "./services/database";
+import { finishAppSignIn } from "./services/appUpdates";
 import { accessToken, finishGoogleConnect, getStoredKey, serverFeatures } from "./services/serverApi";
 import { isServerHeldKey, SERVER_HELD_KEY, setProviderProxyAuth } from "./services/providerTransport";
 import { Plus, CheckSquare, Flame, BookOpen, FolderPlus, X, MessageCircle, FileText, ArrowLeft } from "lucide-react";
@@ -720,6 +721,7 @@ export const App: React.FC = () => {
           setProviderProxyAuth(accessToken);
           // Returning from Google's consent screen: finish connecting, then show the result in Settings.
           finishGoogleConnect().then(result => { if (result && !disposed) openSettings("connections"); }).catch(() => {});
+          finishAppSignIn().then(back => { if (back && !disposed) openSettings("connections"); }).catch(() => {});
           serverFeatures().then(async features => {
             if (!features.secrets || disposed) return;
             const stored = await getStoredKey();
@@ -2164,7 +2166,7 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {!hydrating && <Suspense fallback={null}><BrowserCaptures notes={state.knowledgeItems} apiKey={state.openRouterKey} onSave={handleSaveKnowledge} /><NoteFiler state={state} onChange={updateState} /><Nudges state={state} onChange={updateState} /></Suspense>}
+      {!hydrating && <Suspense fallback={null}><BrowserCaptures notes={state.knowledgeItems} apiKey={state.openRouterKey} onSave={handleSaveKnowledge} /><NoteFiler state={state} onChange={updateState} /><Nudges state={state} onChange={updateState} onAsk={prompt => { void askAssistant(prompt); }} /></Suspense>}
       {!hydrating && <Suspense fallback={null}><IrisDock conversation={conversation} state={state} visible={!chatVisible && !isVoiceOpen} open={isIrisOpen} onOpenChange={setIsIrisOpen} follow={irisThread}
         viewing={viewingOf(focusedTab, focusedTarget)} onOpenChat={() => { if (conversation.openId) openChatThread(conversation.openId); }} onSaveNote={handleSaveKnowledge} /></Suspense>}
       {pageQuestion && !isVoiceOpen && document.querySelector("[aria-modal=true]") && createPortal(<div className="iris-ask"><BrowserConfirmCard request={conversation.browserConfirm!} onAnswer={conversation.answerBrowserConfirm!} /></div>, document.body)}

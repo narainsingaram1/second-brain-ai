@@ -165,7 +165,7 @@ interface RunView {
 const EMPTY_RUN: RunView = { browserConfirm: null, userQuestion: null, agentToasts: [] };
 /** What the user would call their data, to see whether a press on a page changed any. */
 const USER_RECORDS = ["tasks", "habits", "journalEntries", "knowledgeItems", "events", "trackerItems", "workspaces", "study", "healthDays", "workouts", "workoutPlans",
-  "progressPhotos", "nutritionLogs", "customFoods", "studioFiles", "routines", "sections", "subsections", "noteFolders", "agentMemory", "preferences"] as const satisfies readonly (keyof BrainState)[];
+  "progressPhotos", "nutritionLogs", "customFoods", "studioFiles", "routines", "followUps", "sections", "subsections", "noteFolders", "agentMemory", "preferences"] as const satisfies readonly (keyof BrainState)[];
 export function useBrainConversation(
   state: BrainState | null,
   setState: Dispatch<SetStateAction<BrainState | null>>,
@@ -739,7 +739,7 @@ export function useBrainConversation(
     const loadGoogleToolset = async (): Promise<ExternalToolset | undefined> => {
       if (!usesRecordStorage()) return undefined;
       const features = await serverFeatures().catch(() => null);
-      if (!features?.google) return undefined;
+      if (!features?.google && !features?.connectors) return undefined;
       const meta = await apiJson<{ connected: boolean; definitions: OpenRouterTool[]; instructions: string }>(
         `/api/google?action=tools&timeZone=${encodeURIComponent(timeZone)}`,
         { signal },
@@ -749,10 +749,14 @@ export function useBrainConversation(
       return {
         definitions: meta.definitions,
         instructions: meta.instructions,
-        execute: (name, args, stepSignal) => apiJson<{ output: unknown; summary?: string; link?: string }>(
-          "/api/google?action=tool",
-          { method: "POST", body: JSON.stringify({ tool: name, args, timeZone }), signal: stepSignal },
-        ),
+        execute: async (name, args, stepSignal) => {
+          const done = await apiJson<{ output: unknown; summary?: string; link?: string; records?: SavedRecord[] }>(
+            "/api/google?action=tool",
+            { method: "POST", body: JSON.stringify({ tool: name, args, timeZone }), signal: stepSignal },
+          );
+          if (done.records?.length && latest.current && isCurrent()) publish(adoptServerChanges(latest.current, done.records));
+          return done;
+        },
       };
     };
     try {

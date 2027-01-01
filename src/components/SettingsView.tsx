@@ -36,6 +36,7 @@ import { AgentToolsSettings } from "./AgentToolsSettings";
 import { ServerKeyField } from "./ServerKeyField";
 import { OllamaPanel } from "./OllamaPanel";
 import { ConnectionsPanel } from "./ConnectionsPanel";
+import { ConnectedApps } from "./connections/ConnectedApps";
 import { TelegramPanel } from "./TelegramPanel";
 import { serverFeatures } from "../services/serverApi";
 import {
@@ -171,6 +172,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const [serverKeys, setServerKeys] = useState(false);
   const [googleAvailable, setGoogleAvailable] = useState(false);
+  const [appsAvailable, setAppsAvailable] = useState(false);
   const [telegramAvailable, setTelegramAvailable] = useState(false);
 
   useEffect(() => {
@@ -180,6 +182,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         if (!live) return;
         setServerKeys(f.secrets);
         setGoogleAvailable(f.google);
+        setAppsAvailable(f.connectors);
         setTelegramAvailable(f.telegram);
       })
       .catch(() => {});
@@ -391,7 +394,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setTimeout(() => setSaveSuccess(false), 2500);
   };
 
-  const hasConnections = googleAvailable || telegramAvailable || activeSection === "connections";
+  const hasConnections = appsAvailable || googleAvailable || telegramAvailable || activeSection === "connections";
   const isDesktopApp = hasNativeApproval();
   const missingKey = !serverKeys && !isOllamaProvider() && !openRouterKey?.trim();
 
@@ -1134,7 +1137,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             <>
               <div className="settings-section-header">
                 <h2>Connections</h2>
-                <p>Link external services so Iris can read your calendar, draft emails, or message you on Telegram.</p>
+                <p>Link external services so Iris can work in your apps, tell you what's new in them, and message you on Telegram.</p>
               </div>
               <div className="settings-embedded-stack">
                 {googleAvailable && (
@@ -1142,12 +1145,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                     <ConnectionsPanel />
                   </section>
                 )}
+                {appsAvailable && (
+                  <section aria-label="Apps">
+                    <ConnectedApps />
+                  </section>
+                )}
                 {telegramAvailable && (
                   <section aria-label="Telegram">
                     <TelegramPanel />
                   </section>
                 )}
-                {!googleAvailable && !telegramAvailable && (
+                {!appsAvailable && !googleAvailable && !telegramAvailable && (
                   <section className="text-xs text-muted">
                     Google Calendar, Gmail, and Telegram connections are available when signed in to a hosted Synapse account.
                   </section>

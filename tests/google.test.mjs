@@ -23,7 +23,7 @@ test('connections table and the google secret are owner-only', async () => {
     await asUser(owner);
     await db.query("insert into public.connections (user_id, provider, account_email, scopes) values ($1, 'google', 'a@b.co', '{openid}')", [owner]);
     await db.query("insert into public.user_secrets (user_id, name, ciphertext, iv, key_version, hint) values ($1, 'google', 'c', 'i', 1, 'a@b')", [owner]);
-    await assert.rejects(db.query("insert into public.user_secrets (user_id, name, ciphertext, iv, key_version, hint) values ($1, 'github', 'c', 'i', 1, 'x')", [owner]), e => e.code === '23514');
+    await assert.rejects(db.query("insert into public.user_secrets (user_id, name, ciphertext, iv, key_version, hint) values ($1, 'unknown', 'c', 'i', 1, 'x')", [owner]), e => e.code === '23514');
     await asUser(other);
     assert.equal((await db.query('select * from public.connections')).rows.length, 0);
     await assert.rejects(db.query("insert into public.connections (user_id, provider, account_email, scopes) values ($1, 'google', 'x@y.co', '{openid}')", [owner]), e => e.code === '42501');

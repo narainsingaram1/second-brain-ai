@@ -2,9 +2,8 @@ import type { AIMessage } from "../../src/types";
 import { productionDeps, providerKey, type Deps } from "../lib/context";
 import { HttpError, readJson, route, safeProviderBase } from "../lib/http";
 import { runServerAgent, type AgentEvent, type AgentRequest } from "../lib/serverAgent";
-import { googleSession } from "../lib/google";
+import { connectedToolset } from "../lib/connectors";
 import { validTimeZone } from "../lib/googleApi";
-import { googleToolset } from "../lib/googleTools";
 import { IRIS_VOICE_CHANNEL_NOTE, VOICE_EXCLUDED_TOOLS } from "../../src/utils/voiceChannel";
 import { cleanViewing } from "../../src/utils/viewing";
 
@@ -72,9 +71,8 @@ export function agentHandlers(deps: Deps = productionDeps) {
             if (open) controller.enqueue(encoder.encode(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`));
           };
           try {
-            // Google tools are offered only when connected and only for the access granted.
-            const google = await googleSession(deps, store).catch(() => null);
-            const tools = google ? googleToolset(google, store, input.timeZone || "UTC") : undefined;
+            // Connected apps are offered only for the access the user granted.
+            const tools = await connectedToolset(deps, store, input.timeZone || "UTC");
             await runServerAgent(store, key, input, send, request.signal, tools, deps.web?.());
           } catch (error) {
             const status = error instanceof HttpError ? error.status : 500;
