@@ -18,6 +18,7 @@
     "bench:agent": "node scripts/agent-bench.mjs",
     "bench:views": "node scripts/agent-views.mjs",
     "bench:model": "node scripts/agent-model-bench.mjs",
+    "bench:everyday": "node scripts/everyday-bench.mjs",
     "bench:retrieval": "node scripts/retrieval-bench.mjs"
   },
   "dependencies": {
