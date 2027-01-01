@@ -53,7 +53,7 @@ function refusedCollection(error: unknown): string | undefined {
 }
 
 /** Collections added by the latest migrations, by the name a person knows them by. */
-const NEWER_COLLECTIONS: Record<string, string> = { studioFiles: "files", checkIns: "check-ins", experiments: "experiments" };
+const NEWER_COLLECTIONS: Record<string, string> = { studioFiles: "files" };
 
 /**
  * Keeps a workspace in sync with per-record cloud storage. Saves send only records that changed since the

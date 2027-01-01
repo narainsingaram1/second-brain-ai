@@ -10,7 +10,7 @@ export interface Viewing {
 
 const PAGES: Record<string, string> = {
   tasks: "Tasks", events: "Events", routines: "Routines", knowledge: "Notes", habits: "Habits", journal: "Journal",
-  settings: "Settings", workspace: "Workspaces", files: "Files", patterns: "Patterns",
+  settings: "Settings", workspace: "Workspaces", files: "Files",
 };
 const recordId = (value: unknown) => typeof value === "string" && /^[\w.:-]{1,120}$/.test(value) ? value : undefined;
 

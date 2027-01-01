@@ -40,8 +40,6 @@ const COVERAGE = {
   nutritionLogs: { create: 'log_food', update: 'update_food_log', delete: 'delete_food_log' },
   customFoods: { create: 'create_custom_food', update: 'update_custom_food', delete: 'delete_custom_food' },
   studioFiles: { create: 'create_file', update: 'update_file', delete: 'delete_file' },
-  checkIns: { create: 'log_check_in', update: 'update_check_in', delete: 'delete_check_in' },
-  experiments: { create: 'create_experiment', update: 'update_experiment', delete: 'delete_experiment' },
   // Left to the app, on purpose:
   'study.documents': { exempt: 'Uploaded files: the user uploads them; their text is stored apart from records and removed by the app.' },
   'study.folders': { exempt: 'Folders that organize uploaded course files, which only exist through uploads.' },

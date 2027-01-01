@@ -885,8 +885,6 @@ export interface BrainPreferences {
   nudges?: NudgeSettings;
   /** Things in Catch up the user put off (key to the date they come back). */
   radar?: { snoozed: Record<string, string> };
-  /** Patterns the user doesn't want to see (id to the date it was hidden). */
-  hiddenPatterns?: Record<string, string>;
 }
 export interface NudgeSettings { /** Reminders, due times and events. */ on: boolean; /** One look ahead in the evening: what's left today and due tomorrow. */ evening: boolean }
 /** A task or event an email seems to ask for. Added only when the user says so. */
@@ -953,7 +951,7 @@ export interface AuditLogEntry {
   timestamp: string;
   timeString: string;
   action: string;
-  entityType: 'task' | 'habit' | 'journal' | 'knowledge' | 'section' | 'tracker' | 'event' | 'course' | 'document' | 'deck' | 'quiz' | 'health' | 'workout' | 'workout_plan' | 'progress_photo' | 'nutrition_log' | 'custom_food' | 'file' | 'workspace' | 'folder' | 'routine' | 'plan' | 'email' | 'nudges' | 'checkin' | 'experiment' | 'patterns';
+  entityType: 'task' | 'habit' | 'journal' | 'knowledge' | 'section' | 'tracker' | 'event' | 'course' | 'document' | 'deck' | 'quiz' | 'health' | 'workout' | 'workout_plan' | 'progress_photo' | 'nutrition_log' | 'custom_food' | 'file' | 'workspace' | 'folder' | 'routine' | 'plan' | 'email' | 'nudges';
   entityTitle: string;
   details?: string;
   canUndo: boolean;
@@ -1051,65 +1049,9 @@ export interface StudioFile {
   versions?: StudioFileVersion[];
 }
 
-/** How one day felt, in the user's own ratings (collection checkIns, id "checkin-YYYY-MM-DD"). Ratings run 1 (low) to 5 (high). */
-export interface CheckIn {
-  id: string;
-  /** Local date, YYYY-MM-DD. */
-  date: string;
-  mood?: number;
-  energy?: number;
-  focus?: number;
-  stress?: number;
-  /** Things that were true that day and may matter: "Late caffeine", "Saw friends". */
-  factors: string[];
-  note?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
-/** How an experiment knows by itself whether the change happened: a signal and where it has to land. */
-export interface ExperimentTrack { signal: string; op: '>=' | '<='; value: number }
-/**
- * A change the user tries on some days and not on others, picked by chance, to see whether it does anything
- * (collection experiments). Days come in pairs of the same weekday, one with the change and one without.
- */
-export interface Experiment {
-  id: string;
-  title: string;
-  /** What to do on the days that call for it, e.g. "Be in bed by 11:30 PM". */
-  change: string;
-  /** What the other days look like. Missing means "as usual". */
-  otherwise?: string;
-  /** The signal it is judged by, e.g. "energy" or "habit:ID". */
-  outcome: string;
-  /** Kept so the result still reads well if the signal is later deleted. */
-  outcomeLabel: string;
-  /** Days between the change and where it should show: 0 the same day, 1 the next. */
-  lag: 0 | 1;
-  /** First day, YYYY-MM-DD. */
-  startsOn: string;
-  weeks: 2 | 4 | 6;
-  /** One character a day from startsOn: "1" make the change, "0" don't. */
-  plan: string;
-  track?: ExperimentTrack;
-  /** Whether the change happened, by date, where the user said so. */
-  done: Record<string, boolean>;
-  /** Days left out: ill, travelling. */
-  skipped: string[];
-  /** Ended early on this date. */
-  stoppedOn?: string;
-  /** The pattern it came from. */
-  patternId?: string;
-  note?: string;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface BrainState {
   agentMemory?: AgentMemory;
   studioFiles?: StudioFile[];
-  checkIns?: CheckIn[];
-  experiments?: Experiment[];
   routines?: Routine[];
   userId?: string;
   tasks: Task[];

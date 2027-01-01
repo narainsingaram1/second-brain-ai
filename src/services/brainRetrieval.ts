@@ -12,7 +12,7 @@ import { providerFetch } from "./providerTransport";
 import { fileForAssistant } from "./fileTools";
 import { hasInlineImages, hideNoteImages } from "../utils/noteImages";
 
-export type RecordType = "task" | "habit" | "journal" | "knowledge" | "tracker" | "event" | "course" | "document" | "deck" | "quiz" | "health" | "workout" | "workout_plan" | "progress_photo" | "nutrition_log" | "custom_food" | "file" | "checkin" | "experiment";
+export type RecordType = "task" | "habit" | "journal" | "knowledge" | "tracker" | "event" | "course" | "document" | "deck" | "quiz" | "health" | "workout" | "workout_plan" | "progress_photo" | "nutrition_log" | "custom_food" | "file";
 
 function trackerDate(item: TrackerItem): string | undefined {
   if (item.kind === "job_application" && typeof item.fields.appliedDate === "string") return item.fields.appliedDate;
@@ -127,8 +127,6 @@ export function recordProse(type: RecordType, d: any): string {
         d.note && `Note: ${d.note}`
       );
     }
-    case "checkin": return lines(`Check-in on ${d.date}`, ["mood", "energy", "focus", "stress"].filter(k => d[k]).map(k => `${k} ${d[k]} of 5`).join(", "), list(d.factors) && `That day: ${list(d.factors)}`, d.note && `Note: ${d.note}`);
-    case "experiment": return lines(`Experiment: ${d.title}`, `The change: ${d.change}`, d.otherwise && `Other days: ${d.otherwise}`, `Judged by ${d.outcomeLabel}, ${d.weeks} weeks from ${d.startsOn}${d.stoppedOn ? `, ended early on ${d.stoppedOn}` : ""}`, d.note && `Note: ${d.note}`);
     case "custom_food": {
       const n = d.nutrientsPer100g || {};
       return lines(
@@ -263,8 +261,6 @@ export function records(state: BrainState, type?: RecordType, ctx?: RetrievalCon
     ...(want("nutrition_log") ? state.nutritionLogs || [] : []).map(data => ({ type: "nutrition_log" as const, title: `${data.name} (${data.meal})`, date: data.date, data, source: data as unknown })),
     ...(want("custom_food") ? state.customFoods || [] : []).map(data => ({ type: "custom_food" as const, title: data.name, date: undefined, data, source: data as unknown })),
     ...(want("file") ? state.studioFiles || [] : []).map(file => ({ type: "file" as const, title: file.title, date: file.updatedAt.slice(0, 10), data: fileForAssistant(file) as Record<string, unknown> & { id: string }, source: file as unknown })),
-    ...(want("checkin") ? state.checkIns || [] : []).map(data => ({ type: "checkin" as const, title: `Check-in ${data.date}`, date: data.date, data, source: data as unknown })),
-    ...(want("experiment") ? state.experiments || [] : []).map(data => ({ type: "experiment" as const, title: data.title, date: data.startsOn, data, source: data as unknown })),
     ...(want("tracker") ? state.trackerItems || [] : []).map(data => ({
       type: "tracker" as const,
       title: data.title,

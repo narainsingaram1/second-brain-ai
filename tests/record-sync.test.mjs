@@ -194,3 +194,19 @@ test('a preference save that collides with another device keeps both changes, on
     }
   } finally { await db.close(); }
 });
+
+test('records of a kind this version does not know stay on the server', async () => {
+  const { db, asUser } = await supabaseLikeDatabase();
+  try {
+    await asUser(owner);
+    const sent = [], transport = pgTransport(db, sent, PreferencesConflict);
+    await transport.migrate();
+    await transport.saveRecords([{ collection: 'checkIns', id: 'checkin-2026-12-30', baseRevision: 0, data: { id: 'checkin-2026-12-30', date: '2026-12-30', factors: [], updatedAt: '2026-12-30T10:00:00Z' } }]);
+    sent.length = 0;
+    const sync = new RecordSync(transport), state = await sync.load();
+    assert.equal(sync.hasUnsavedChanges(state), false);
+    await sync.save({ ...state, tasks: [{ id: 't1', title: 'New' }] });
+    assert.deepEqual(sent.flat().map(c => c.collection), ['tasks']);
+    assert.equal((await db.query("select count(*)::int as n from public.brain_records where collection = 'checkIns' and not deleted")).rows[0].n, 1);
+  } finally { await db.close(); }
+});

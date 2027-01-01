@@ -80,7 +80,6 @@ const viewLoaders = {
   routines: () => import("./components/RoutinesView").then(m => ({ default: m.RoutinesView })),
   events: () => import("./components/EventsView").then(m => ({ default: m.EventsView })),
   files: () => import("./components/studio/FilesView").then(m => ({ default: m.FilesView })),
-  patterns: () => import("./components/patterns/PatternsView").then(m => ({ default: m.PatternsView })),
   memory: () => import("./components/MemoryModal").then(m => ({ default: m.MemoryModal })),
   settings: () => import("./components/SettingsView").then(m => ({ default: m.SettingsView })),
 };
@@ -92,7 +91,6 @@ const WorkspacesView = lazy(viewLoaders.workspace);
 const RoutinesView = lazy(viewLoaders.routines);
 const EventsView = lazy(viewLoaders.events);
 const FilesView = lazy(viewLoaders.files);
-const PatternsView = lazy(viewLoaders.patterns);
 const MemoryModal = lazy(viewLoaders.memory);
 const SettingsView = lazy(viewLoaders.settings);
 const IrisVoiceOverlay = lazy(() => import("./components/IrisVoiceOverlay").then(m => ({ default: m.IrisVoiceOverlay })));
@@ -118,7 +116,6 @@ const warmViews: Partial<Record<string, () => Promise<unknown>>> = {
   events: viewLoaders.events,
   routines: viewLoaders.routines,
   files: viewLoaders.files,
-  patterns: viewLoaders.patterns,
   knowledge: viewLoaders.knowledge,
   workspace: viewLoaders.workspace,
 };
@@ -1809,7 +1806,6 @@ export const App: React.FC = () => {
           )}
           {tab === "routines" && <RoutinesView state={state} onChange={update => setState(prev => prev ? update(prev) : prev)} />}
           {tab === "files" && <FilesView state={state} fileId={target.fileId} onOpen={fileId => patchPaneMeta(paneIndex, { fileId })} onChange={updateState} onSend={prompt => { void askAssistant(prompt); }} />}
-          {tab === "patterns" && <PatternsView state={state} onChange={updateState} onSend={prompt => { void askAssistant(prompt); }} />}
           {tab === "events" && (
             <EventsView events={state.events || []} study={state.study} onAddEvent={openNewEvent} onEditEvent={openEditEvent} />
           )}

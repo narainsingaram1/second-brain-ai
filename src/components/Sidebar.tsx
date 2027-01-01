@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CheckSquare, ChevronRight, FileText, Flame, FolderOpen, Layers, MessageCircle, PanelLeftClose, PanelLeftOpen, Plus, Shapes, Settings2, X, ChartSpline } from "lucide-react";
+import { CheckSquare, ChevronRight, FileText, Flame, FolderOpen, Layers, MessageCircle, PanelLeftClose, PanelLeftOpen, Plus, Shapes, Settings2, X } from "lucide-react";
 import type { Workspace } from "../types";
 import { PageBrowser } from "./PageBrowser";
 
@@ -27,7 +27,6 @@ const shortcuts = [
   { id: "habits", label: "Habits", Icon: Flame },
   { id: "knowledge", label: "Notes", Icon: FileText },
   { id: "files", label: "Files", Icon: Shapes },
-  { id: "patterns", label: "Patterns", Icon: ChartSpline },
   { id: "workspaces", label: "Workspaces", Icon: FolderOpen },
 ];
 

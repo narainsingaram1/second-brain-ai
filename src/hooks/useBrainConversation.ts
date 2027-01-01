@@ -165,7 +165,7 @@ interface RunView {
 const EMPTY_RUN: RunView = { browserConfirm: null, userQuestion: null, agentToasts: [] };
 /** What the user would call their data, to see whether a press on a page changed any. */
 const USER_RECORDS = ["tasks", "habits", "journalEntries", "knowledgeItems", "events", "trackerItems", "workspaces", "study", "healthDays", "workouts", "workoutPlans",
-  "progressPhotos", "nutritionLogs", "customFoods", "studioFiles", "checkIns", "experiments", "routines", "sections", "subsections", "noteFolders", "agentMemory", "preferences"] as const satisfies readonly (keyof BrainState)[];
+  "progressPhotos", "nutritionLogs", "customFoods", "studioFiles", "routines", "sections", "subsections", "noteFolders", "agentMemory", "preferences"] as const satisfies readonly (keyof BrainState)[];
 export function useBrainConversation(
   state: BrainState | null,
   setState: Dispatch<SetStateAction<BrainState | null>>,

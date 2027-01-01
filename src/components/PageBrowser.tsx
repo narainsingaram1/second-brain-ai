@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import {
-  BookOpen, Briefcase, CalendarDays, ChartSpline, CheckSquare, Columns2, FileText, Flame,
+  BookOpen, Briefcase, CalendarDays, CheckSquare, Columns2, FileText, Flame,
   FolderOpen, GraduationCap, HeartPulse, LayoutGrid, Plus, Repeat, Search, Shapes, X, type LucideIcon,
 } from "lucide-react";
 import type { Workspace } from "../types";
@@ -23,7 +23,6 @@ const pages: Destination[] = [
   { id: "knowledge", label: "Notes", icon: FileText, also: "knowledge writing documents" },
   { id: "journal", label: "Journal", icon: BookOpen, also: "diary reflection mood" },
   { id: "files", label: "Files", icon: Shapes, also: "studio documents" },
-  { id: "patterns", label: "Patterns", icon: ChartSpline, also: "insights check-in experiments" },
   { id: "routines", label: "Routines", icon: Repeat, also: "automations scheduled" },
 ];
 const workspaceActions: Destination[] = [

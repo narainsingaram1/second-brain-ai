@@ -58,8 +58,6 @@ export const SOURCES: Record<string, Source> = {
     rows: s => { const folders = new Map((s.noteFolders || []).map(f => [f.id, f.name])); return s.knowledgeItems.map(n => ({ id: `knowledge:${n.id}`, title: n.title || n.subject, folder: n.folderId && folders.get(n.folderId) || "Unfiled", tags: n.tags || [], status: n.status, date: day(n.createdAt || n.startDate), updated: day(n.updatedAt), words: (n.content || "").split(/\s+/).filter(Boolean).length })); } },
   health: { label: "Health", fields: "one row per day: date, tags, steps, sleepMin, sleepHours, deepMin, remMin, restingHr, hrv, exerciseMin, activeKcal, distanceKm, weightKg, weight (their unit), bodyFatPct, vo2max, waterMl, daylightMin",
     rows: s => { const lb = s.workspaces?.some(w => w.health?.weightUnit === "lb"); return (s.healthDays || []).map(d => ({ ...numbers(d.metrics), id: `health:${d.id}`, title: d.date, date: day(d.date), tags: d.tags || [], sleepHours: d.metrics?.sleepMin ? d.metrics.sleepMin / 60 : null, weight: d.metrics?.weightKg ? d.metrics.weightKg * (lb ? 2.20462 : 1) : null })); } },
-  check_ins: { label: "check-ins", fields: "date, mood, energy, focus, stress (each 1 to 5), factors",
-    rows: s => (s.checkIns || []).map(c => ({ id: `checkin:${c.id}`, title: c.date, date: day(c.date), mood: c.mood ?? null, energy: c.energy ?? null, focus: c.focus ?? null, stress: c.stress ?? null, factors: c.factors || [] })) },
   workouts: { label: "workouts", fields: "name, date, minutes, sets, volumeKg, exercises",
     rows: s => (s.workouts || []).map(w => ({ id: `workout:${w.id}`, name: w.name, title: w.name, date: day(w.date), minutes: w.durationMin ?? null, sets: sessionSets(w), volumeKg: sessionVolume(w), exercises: w.exercises.length })) },
   sets: { label: "workouts", fields: "one row per set lifted: exercise, date, reps, weightKg, weight (their unit), rpe",
@@ -77,7 +75,7 @@ export const SOURCES: Record<string, Source> = {
 };
 function text(fields: Record<string, unknown> | undefined): Row { return Object.fromEntries(Object.entries(fields || {}).filter(([, v]) => typeof v === "string" || typeof v === "number")) as Row; }
 const ALIASES: Record<string, string> = { task: "tasks", todos: "tasks", habit: "habits", habit_history: "habit_days", habit_completions: "habit_days", habithistory: "habit_days", event: "events", calendar: "events", journalentries: "journal", journal_entries: "journal", knowledge: "notes", note: "notes", knowledgeitems: "notes",
-  healthdays: "health", health_days: "health", sleep: "health", checkins: "check_ins", checkin: "check_ins", workout: "workouts", nutrition: "food", nutritionlogs: "food", nutrition_logs: "food", jobs: "applications", job_applications: "applications", tracker: "applications", leetcode: "problems", quizzes: "quiz_attempts", quiz: "quiz_attempts", cards: "flashcards", decks: "flashcards" };
+  healthdays: "health", health_days: "health", sleep: "health", workout: "workouts", nutrition: "food", nutritionlogs: "food", nutrition_logs: "food", jobs: "applications", job_applications: "applications", tracker: "applications", leetcode: "problems", quizzes: "quiz_attempts", quiz: "quiz_attempts", cards: "flashcards", decks: "flashcards" };
 export const sourceName = (value: unknown): string | undefined => {
   if (typeof value !== "string") return undefined;
   const key = value.trim().toLowerCase().replace(/[\s-]+/g, "_"), name = ALIASES[key] || key;
@@ -88,7 +86,7 @@ export const sourceName = (value: unknown): string | undefined => {
 const kept = new Map<string, { from: unknown[]; today: string; rows: Row[] }>();
 const FROM: Record<string, (s: BrainState) => unknown[]> = {
   tasks: s => [s.tasks], habits: s => [s.habits], habit_days: s => [s.habits], events: s => [s.events], journal: s => [s.journalEntries], notes: s => [s.knowledgeItems, s.noteFolders], health: s => [s.healthDays, s.workspaces],
-  check_ins: s => [s.checkIns], workouts: s => [s.workouts], sets: s => [s.workouts, s.workspaces], food: s => [s.nutritionLogs], applications: s => [s.trackerItems], problems: s => [s.trackerItems], quiz_attempts: s => [s.study], flashcards: s => [s.study],
+  workouts: s => [s.workouts], sets: s => [s.workouts, s.workspaces], food: s => [s.nutritionLogs], applications: s => [s.trackerItems], problems: s => [s.trackerItems], quiz_attempts: s => [s.study], flashcards: s => [s.study],
 };
 export function sourceRows(state: BrainState, source: string, today = getLocalDateString()): Row[] {
   const from = FROM[source](state), had = kept.get(source);

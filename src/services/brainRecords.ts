@@ -7,7 +7,7 @@ import type { BrainState, StudyState } from "../types";
 export const RECORD_COLLECTIONS = [
   "tasks", "habits", "journalEntries", "knowledgeItems", "events", "trackerItems", "workspaces", "healthDays",
   "workouts", "workoutPlans", "progressPhotos", "nutritionLogs", "customFoods",
-  "noteFolders", "routines", "studioFiles", "checkIns", "experiments", "conversations", "study.courses", "study.folders", "study.documents", "study.decks", "study.quizzes", "memory",
+  "noteFolders", "routines", "studioFiles", "conversations", "study.courses", "study.folders", "study.documents", "study.decks", "study.quizzes", "memory",
 ] as const;
 export type RecordCollection = typeof RECORD_COLLECTIONS[number];
 
@@ -131,6 +131,8 @@ export function diffRecords(state: Partial<BrainState>, synced: Map<string, Sync
   for (const [key, known] of synced) {
     if (known.json === null || present.has(key)) continue;
     const [collection, id] = key.split("\u0000") as [RecordCollection, string];
+    // A kind of record this version of the app doesn't know is missing here because it was never loaded, not because it was deleted.
+    if (!RECORD_COLLECTIONS.includes(collection)) continue;
     changes.push({ collection, id, data: null, baseRevision: known.revision, json: null });
   }
   return changes;

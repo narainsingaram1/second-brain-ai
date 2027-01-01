@@ -7,7 +7,7 @@ after(() => server.close());
 const load = path => server.ssrLoadModule(path);
 const R = await load('/src/utils/repeat.ts');
 const P = await load('/src/utils/dayPlan.ts');
-const { normalizeTask } = await load('/src/utils/taskState.ts');
+const { normalizeTask, setTaskStatus, withFinishTime } = await load('/src/utils/taskState.ts');
 const { normalizeStudy } = await load('/src/utils/study.ts');
 const { prepareMutation, applyMutation, executeRead } = await load('/src/services/brainTools.ts');
 const { describeMutation } = await load('/src/services/actionPolicy.ts');
@@ -183,4 +183,16 @@ test('a request in plain words only changes what was asked, and made-up or fixed
     answer = { minutes: { 1: 47, 2: -5 } };
     assert.deepEqual([...await AI.estimateTasks([task('a'), task('b')], [], 'k')], [['a', 45]]);
   } finally { globalThis.fetch = real; }
+});
+
+test('finishing a task keeps when, and reopening it forgets', () => {
+  const open = normalizeTask({ id: 'a', title: 'A' }), done = setTaskStatus(open, 'completed');
+  assert.match(done.completedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d$/); assert.equal(setTaskStatus(done, 'completed').completedAt, done.completedAt);
+  assert.equal(setTaskStatus(done, 'not_started').completedAt, undefined); assert.equal(normalizeTask(done).completedAt, done.completedAt);
+  const old = { ...open, status: 'completed', completed: true };
+  assert.equal(withFinishTime({ ...old, title: 'B' }, old).completedAt, undefined, 'renaming an old finished task does not date it today');
+  const rolled = R.rollRepeats([setTaskStatus({ ...open, dueDate: '2026-12-01', repeat: { every: 'day' } }, 'completed')]);
+  assert.equal(rolled.length, 2); assert.equal(rolled[0].completedAt, undefined); assert.ok(rolled[1].completedAt);
+  const state = { tasks: [open], habits: [], journalEntries: [], knowledgeItems: [], trackerItems: [], sections: [], subsections: {}, chatHistory: [] };
+  assert.ok(applyMutation(state, prepareMutation('update_task', { taskId: 'a', status: 'completed' }, state)).tasks[0].completedAt);
 });

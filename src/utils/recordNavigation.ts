@@ -112,10 +112,6 @@ export function getRecordLocation(
     case "file":
       return { tab: "files", breadcrumb: "Files", label: "File" };
 
-    case "checkin":
-    case "experiment":
-      return { tab: "patterns", breadcrumb: "Patterns", label: type === "checkin" ? "Check-in" : "Experiment" };
-
     case "routine":
       return { tab: "routines", breadcrumb: "Routines", label: "Routine" };
 

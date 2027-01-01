@@ -221,14 +221,6 @@ test('a real database without the files update says that, never a size limit, an
     assert.deepEqual((await stored()).sort(), ['noteFolders', 'studioFiles']);
   } finally { await db.close(); }
 });
-test('one kind the database does not know does not hold back another it does', async () => {
-  const { db, sync, stored } = await syncOver({ before: '202612300001' });
-  try {
-    const { state } = make(empty(), { kind: 'slides', title: 'Deck', content: '# Deck' });
-    await assert.rejects(sync.save({ ...state, checkIns: [{ id: 'checkin-2026-12-30', date: '2026-12-30', factors: [], updatedAt: '2026-12-30T10:00:00Z' }] }), /^Error: Check-ins can't be saved/);
-    assert.deepEqual(await stored(), ['studioFiles']);
-  } finally { await db.close(); }
-});
 test('a file may be as long as storage takes', () => {
   const { parameters } = BRAIN_TOOLS.find(t => t.function.name === 'create_file').function;
   const args = size => JSON.stringify({ kind: 'slides', title: 'Long', content: 'x'.repeat(size) });

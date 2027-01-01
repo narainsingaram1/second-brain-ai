@@ -56,7 +56,7 @@ const NOUN: Record<string, [string, string]> = {
   task: ["task", "tasks"], habit: ["habit", "habits"], journal: ["journal entry", "journal entries"], knowledge: ["note", "notes"],
   tracker: ["tracker entry", "tracker entries"], event: ["event", "events"], course: ["course", "courses"], document: ["course document", "course documents"],
   deck: ["flashcard deck", "flashcard decks"], quiz: ["quiz", "quizzes"],
-  health: ["health day", "health days"], workout: ["workout", "workouts"], workout_plan: ["training plan", "training plans"], progress_photo: ["progress photo", "progress photos"], nutrition_log: ["food log", "food logs"], custom_food: ["custom food", "custom foods"], file: ["file", "files"], checkin: ["check-in", "check-ins"], experiment: ["experiment", "experiments"],
+  health: ["health day", "health days"], workout: ["workout", "workouts"], workout_plan: ["training plan", "training plans"], progress_photo: ["progress photo", "progress photos"], nutrition_log: ["food log", "food logs"], custom_food: ["custom food", "custom foods"], file: ["file", "files"],
 };
 const noun = (type: unknown, many = false) => NOUN[String(type)]?.[many ? 1 : 0] || (many ? "records" : "record");
 const quote = (text: unknown) => `“${String(text).trim().slice(0, 80)}”`;
@@ -99,10 +99,6 @@ export function describeCall(name: string, args: Record<string, any>): { kind: A
     case "search_records": return { kind: "records", label: `Searching your ${args.type ? noun(args.type, true) : "records"} for ${quote(args.query)}` };
     case "read_record": return { kind: "records", label: `Reading a ${noun(args.type)}` };
     case "read_records": return { kind: "records", label: `Reading ${args.ids?.length || "several"} ${noun(args.type, (args.ids?.length || 2) > 1)}` };
-    case "life_patterns": return { kind: "records", label: args.about ? `Looking for patterns in ${quote(args.about)}` : "Looking for patterns across your days" };
-    case "log_check_in": return { kind: "change", label: "Saving your check-in" };
-    case "create_experiment": return { kind: "change", label: args.title ? `Setting up ${quote(args.title)}` : "Setting up an experiment" };
-    case "hide_pattern": return { kind: "change", label: "Updating Patterns" };
     case "whats_slipping": return { kind: "records", label: "Checking what's slipping" };
     case "put_off_slipping": return { kind: "change", label: "Updating Catch up" };
     case "update_reminder_settings": return { kind: "change", label: "Updating your reminders" };
